@@ -3,9 +3,9 @@
 //  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
 //    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
 //  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
-const CACHE = 'garagem-v3-3-0';
+const CACHE = 'garagem-v3-4-0';
 const SHELL = [
-  './', './index.html', './css/app.css?v=3.3.0', './js/app.js?v=3.3.0', './js/theme-boot.js?v=3.3.0',
+  './', './index.html', './css/app.css?v=3.4.0', './js/app.js?v=3.4.0', './js/theme-boot.js?v=3.4.0',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'
 ];
 const NETWORK_TIMEOUT_MS = 3000;
