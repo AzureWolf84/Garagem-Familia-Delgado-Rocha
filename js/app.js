@@ -473,7 +473,7 @@ function parseDec(v){const r=parseDecStr(v);return r===null||r===''?NaN:Number(r
 // O tempo é calculado pela hora de largada (Date.now), não por um contador: não atrasa com a tela apagada.
 // Por escolha do usuário, o trajeto em andamento NÃO é salvo se o app for fechado (fica só na memória).
 const TA_ORIENT_KEY='garagemTaOrientation';
-const ta={state:'idle',startAt:0,endAt:0,timer:null,wake:null,watch:null,gps:null,pending:null,hold:null,orient:'portrait',locked:false,startKm:null,vehicleId:null};
+const ta={state:'idle',startAt:0,endAt:0,timer:null,wake:null,watch:null,gps:null,pending:null,hold:null,orient:'portrait',locked:false,startKm:null,vehicleId:null,useMap:false,map:null,mapLine:null,mapOutline:null,mapMe:null,mapCenter:null,mapFixed:false,follow:true};
 const fmtDur=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`};
 const fmtDiff=ms=>{const s=Math.round(Math.abs(ms)/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;const body=h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`;return (ms<0?'−':'+')+body};
 const fmtClock=ts=>new Date(ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
@@ -488,26 +488,160 @@ function knownPlaces(){const seen=new Map();[...timedRuns()].sort((a,b)=>String(
 
 // --- distância pelo GPS (fica no aparelho; nada é enviado) ---
 function haversine(a,b){const R=6371000,r=x=>x*Math.PI/180;const dLat=r(b.lat-a.lat),dLon=r(b.lon-a.lon);const h=Math.sin(dLat/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
-function gpsReset(){ta.gps={status:'off',meters:0,anchor:null,lastTs:0,acc:null,fixes:0,gapMs:0,gaps:0,error:''}}
+function gpsReset(){ta.gps={status:'off',meters:0,anchor:null,lastTs:0,acc:null,fixes:0,gapMs:0,gaps:0,error:'',raw:[]}}
 function gpsOnPos(p){
   const g=ta.gps;if(!g||ta.state!=='running')return;
   const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now()};
   g.acc=c.accuracy;g.status='on';
   if(!(c.accuracy<=50)){g.status='weak';updateTaView();return}           // precisão ruim: ignora o ponto
-  g.fixes++;
-  if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;updateTaView();return}
+  g.fixes++;taMapFix(fix);
+  if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000)];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
   const dt=(fix.ts-g.lastTs)/1000;
   if(dt>60){g.gapMs+=dt*1000;g.gaps++}                                   // tela apagada/app em segundo plano
   g.lastTs=fix.ts;
   const d=haversine(g.anchor,fix),dtA=(fix.ts-g.anchor.ts)/1000;
   if(dtA>0&&d/dtA>70){g.rejects=(g.rejects||0)+1;if(g.rejects>=3){g.anchor=fix;g.rejects=0}updateTaView();return} // salto impossível (>250 km/h): descarta o ponto; após 3 seguidos, recomeça do ponto atual
   g.rejects=0;
-  if(d>=Math.max(10,(g.anchor.acc+fix.acc)/2*.5)){g.meters+=d;g.anchor=fix} // filtra a "dança" do GPS parado
+  if(d>=Math.max(10,(g.anchor.acc+fix.acc)/2*.5)){g.meters+=d;g.anchor=fix;const pn=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000)];g.raw.push(pn);taMapTrackPoint(pn)} // filtra a "dança" do GPS parado
   updateTaView();
 }
 function gpsOnErr(e){const g=ta.gps;if(!g)return;g.status=e&&e.code===1?'denied':'error';g.error=e&&e.code===1?'permissão negada':e&&e.code===3?'sem sinal':'indisponível';updateTaView()}
 function gpsStart(){gpsReset();if(!('geolocation' in navigator)){ta.gps.status='error';ta.gps.error='não suportado';return}ta.gps.status='wait';try{ta.watch=navigator.geolocation.watchPosition(gpsOnPos,gpsOnErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000})}catch(e){gpsOnErr(e)}}
 function gpsStop(){if(ta.watch!==null&&navigator.geolocation){try{navigator.geolocation.clearWatch(ta.watch)}catch(e){}}ta.watch=null}
+
+// --- trilha gravada (3.5.0): simplificação e desenho local, sem internet (opção A) ---
+function rdp(pts,eps){ // Ramer–Douglas–Peucker; pts=[[lat,lon,t],...]; eps em metros
+  if(pts.length<3)return pts.slice();
+  const kx=111320*Math.cos(pts[0][0]*Math.PI/180),ky=110540;
+  const P=pts.map(p=>[p[1]*kx,p[0]*ky]);
+  const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;
+  const stack=[[0,pts.length-1]];
+  while(stack.length){
+    const [a,b]=stack.pop();let max=0,idx=-1;
+    const ax=P[a][0],ay=P[a][1],dx=P[b][0]-ax,dy=P[b][1]-ay,len2=dx*dx+dy*dy;
+    for(let i=a+1;i<b;i++){let t=len2?((P[i][0]-ax)*dx+(P[i][1]-ay)*dy)/len2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(P[i][0]-(ax+t*dx),P[i][1]-(ay+t*dy));if(d>max){max=d;idx=i}}
+    if(max>eps&&idx>0){keep[idx]=1;stack.push([a,idx],[idx,b])}
+  }
+  return pts.filter((_,i)=>keep[i]);
+}
+function simplifyTrack(raw,maxPts=600){
+  let eps=5,out=rdp(raw,eps);
+  for(let i=0;i<8&&out.length>maxPts;i++){eps*=1.8;out=rdp(raw,eps)}
+  if(out.length>maxPts){const step=Math.ceil(out.length/maxPts);out=out.filter((_,i)=>i%step===0||i===out.length-1)}
+  return out.map(p=>[Math.round(p[0]*1e5)/1e5,Math.round(p[1]*1e5)/1e5,Math.round(p[2])]);
+}
+function sanitizeTimedRuns(a){
+  return (Array.isArray(a)?a:[]).filter(r=>r&&typeof r==='object'&&typeof r.id==='string'&&typeof r.from==='string'&&typeof r.to==='string'&&Number.isFinite(Number(r.durationMs))&&Number(r.durationMs)>=0&&Number.isFinite(Date.parse(r.startAt))&&Number.isFinite(Date.parse(r.endAt))).map(r=>{
+    r.durationMs=Number(r.durationMs);
+    r.track=Array.isArray(r.track)?r.track.slice(0,2000).filter(p=>Array.isArray(p)&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1]))&&Math.abs(Number(p[0]))<=90&&Math.abs(Number(p[1]))<=180).map(p=>[Number(p[0]),Number(p[1]),Number(p[2])||0]):[];
+    return r;
+  });
+}
+function trackSvg(track,o={}){
+  const pts=(Array.isArray(track)?track:[]).filter(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]));
+  if(pts.length<2)return '';
+  const W=o.w||340,H=o.h||230,padX=26,padT=36,padB=40;
+  const lat0=pts.reduce((s,p)=>s+p[0],0)/pts.length,kx=Math.cos(lat0*Math.PI/180);
+  const xs=pts.map(p=>p[1]*kx),ys=pts.map(p=>-p[0]);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const spanX=maxX-minX||1e-6,spanY=maxY-minY||1e-6;
+  const sc=Math.min((W-2*padX)/spanX,(H-padT-padB)/spanY),ox=(W-spanX*sc)/2,oy=padT+(H-padT-padB-spanY*sc)/2;
+  const X=i=>ox+(xs[i]-minX)*sc,Y=i=>oy+(ys[i]-minY)*sc;
+  const mpp=111320/sc;                       // metros por unidade de desenho
+  const sp=[];for(let i=1;i<pts.length;i++){const dt=pts[i][2]-pts[i-1][2];const d=haversine({lat:pts[i-1][0],lon:pts[i-1][1]},{lat:pts[i][0],lon:pts[i][1]});sp.push(dt>0?Math.min(d/dt*3.6,250):NaN)}
+  const val=sp.filter(Number.isFinite).sort((a,b)=>a-b);
+  const lo=val.length?val[Math.floor(val.length*.05)]:0,hi=val.length?val[Math.max(0,Math.ceil(val.length*.95)-1)]:0;
+  const col=v=>(!Number.isFinite(v)||hi-lo<3)?'hsl(200,85%,55%)':`hsl(${Math.round(Math.max(0,Math.min(1,(v-lo)/(hi-lo)))*130)},85%,50%)`;
+  const poly=pts.map((p,i)=>X(i).toFixed(1)+','+Y(i).toFixed(1)).join(' ');
+  const segs=sp.map((v,i)=>`<line x1="${X(i).toFixed(1)}" y1="${Y(i).toFixed(1)}" x2="${X(i+1).toFixed(1)}" y2="${Y(i+1).toFixed(1)}" stroke="${col(v)}" stroke-width="4.5" stroke-linecap="round"/>`).join('');
+  const steps=[20,50,100,200,500,1000,2000,5000,10000,20000,50000,100000];
+  let bar=steps.find(s=>s/mpp>=44&&s/mpp<=120)||steps.find(s=>s/mpp>=44)||steps[steps.length-1];
+  const bw=bar/mpp,barLabel=bar>=1000?(bar/1000)+' km':bar+' m';
+  const grid=[1,2,3].map(k=>`<line class="trk-grid" x1="${(W*k/4).toFixed(0)}" y1="0" x2="${(W*k/4).toFixed(0)}" y2="${H}"/>`).join('')+[1,2].map(k=>`<line class="trk-grid" x1="0" y1="${(H*k/3).toFixed(0)}" x2="${W}" y2="${(H*k/3).toFixed(0)}"/>`).join('');
+  const n=pts.length-1;
+  const svg=`<svg class="track-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Trilha do trajeto${o.from?' de '+esc(o.from)+' para '+esc(o.to):''}, ${pts.length} pontos"><rect class="trk-bg" width="${W}" height="${H}" rx="14"/>${grid}<polyline points="${poly}" fill="none" stroke="#000" stroke-opacity=".35" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>${segs}<circle cx="${X(0).toFixed(1)}" cy="${Y(0).toFixed(1)}" r="7.5" fill="#12b76a" stroke="#fff" stroke-width="2.5"/><circle cx="${X(n).toFixed(1)}" cy="${Y(n).toFixed(1)}" r="7.5" fill="#e5484d" stroke="#fff" stroke-width="2.5"/><g class="trk-text"><line x1="14" y1="${H-14}" x2="${(14+bw).toFixed(1)}" y2="${H-14}" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><text x="14" y="${H-20}" font-size="12">${barLabel}</text><text x="${W-14}" y="22" font-size="12" font-weight="800" text-anchor="end">N ↑</text></g></svg>`;
+  const legend=`<figcaption class="track-legend"><span><i class="dot go"></i>${esc(o.from||'Saída')}</span><span><i class="dot end"></i>${esc(o.to||'Chegada')}</span>${hi-lo>=3?`<span class="speedbar"><small>${Math.round(lo)}</small><i></i><small>${Math.round(hi)} km/h</small></span>`:''}</figcaption>`;
+  return `<figure class="track-fig">${svg}${legend}</figure>`;
+}
+
+// --- mapa ao vivo (opção B): LIGA SÓ SE O USUÁRIO ACEITAR, ANTES DE INICIAR. Usa internet (imagens do OpenStreetMap). ---
+const TILE_URL='https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TA_MAP={loading:null,tileErr:0,startMk:null};
+function loadLeaflet(){
+  if(window.L&&window.L.map)return Promise.resolve();
+  if(TA_MAP.loading)return TA_MAP.loading;
+  TA_MAP.loading=new Promise((res,rej)=>{
+    const l=document.createElement('link');l.rel='stylesheet';l.href='css/vendor/leaflet.css?v=1.9.4';document.head.appendChild(l);
+    const s=document.createElement('script');s.src='js/vendor/leaflet.js?v=1.9.4';
+    s.onload=()=>window.L&&window.L.map?res():rej(new Error('Leaflet ausente'));s.onerror=()=>rej(new Error('falha ao carregar'));document.head.appendChild(s);
+  }).catch(e=>{TA_MAP.loading=null;throw e});
+  return TA_MAP.loading;
+}
+async function taMapOn(){
+  if(ta.map)return;
+  try{await loadLeaflet()}catch(e){notify('Não foi possível carregar o mapa. Verifique a conexão e tente de novo.');ta.useMap=false;taMapApplyUi();return}
+  if(!ta.useMap||ta.map)return;
+  const L=window.L,c=ta.mapCenter;
+  const m=L.map($('#taMap'),{zoomControl:false,attributionControl:false,zoomSnap:.5,preferCanvas:true,worldCopyJump:false}).setView(c||[-14.2,-51.9],c?16:4);
+  TA_MAP.tileErr=0;
+  const layer=L.tileLayer(TILE_URL,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'});
+  layer.on('tileerror',()=>{TA_MAP.tileErr++;updateTaView()});layer.on('tileload',()=>{if(TA_MAP.tileErr){TA_MAP.tileErr=0;updateTaView()}});
+  layer.addTo(m);
+  ta.map=m;ta.follow=true;
+  ta.mapOutline=L.polyline([],{color:'#02111f',weight:11,opacity:.6,lineCap:'round',lineJoin:'round'}).addTo(m);
+  ta.mapLine=L.polyline([],{color:'#38d6ff',weight:6,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(m);
+  ta.mapMe=L.circleMarker(c||[0,0],{radius:9,color:'#fff',weight:3,fillColor:'#0a8bff',opacity:c?1:0,fillOpacity:c?1:0}).addTo(m);
+  m.on('dragstart',()=>{ta.follow=false;$('#taRecenter').hidden=false});
+  if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)})}
+  taMapLayout();updateTaView();
+  if(ta.state==='idle')taMapPreviewPos();
+}
+function taMapOff(){
+  if(ta.map){try{ta.map.remove()}catch(e){}}
+  ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;
+  const r=$('#taRecenter');if(r)r.hidden=true;
+}
+function taMapFix(fix){
+  ta.mapCenter=[fix.lat,fix.lon];
+  const m=ta.map;if(!m)return;
+  ta.mapMe.setLatLng([fix.lat,fix.lon]).setStyle({opacity:1,fillOpacity:1});
+  if(ta.follow){const first=!ta.mapFixed;ta.mapFixed=true;if(first)m.setView([fix.lat,fix.lon],16,{animate:false});else m.panTo([fix.lat,fix.lon],{animate:true,duration:.5,easeLinearity:.5})}
+}
+function taMapTrackPoint(p){
+  if(!ta.map)return;
+  const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll);
+  if(!TA_MAP.startMk){TA_MAP.startMk=window.L.circleMarker(ll,{radius:7,color:'#fff',weight:3,fillColor:'#12b76a',fillOpacity:1}).addTo(ta.map)}
+}
+function taMapPreviewPos(){
+  if(!('geolocation' in navigator))return;
+  try{navigator.geolocation.getCurrentPosition(p=>{if(ta.state==='idle'&&ta.map)taMapFix({lat:p.coords.latitude,lon:p.coords.longitude})},()=>{},{enableHighAccuracy:true,timeout:12000,maximumAge:30000})}catch(e){}
+}
+function taMapFit(track){
+  if(!ta.map||!track||track.length<2)return;
+  ta.follow=false;ta.map.fitBounds(window.L.latLngBounds(track.map(p=>[p[0],p[1]])),{padding:[56,56],maxZoom:17,animate:false});
+}
+function taMapLayout(){
+  const root=$('#timeAttack'),st=$('#taStage');if(!root||!st)return;
+  const rot=st.classList.contains('ta-rot-cw')||st.classList.contains('ta-rot-ccw');
+  root.classList.toggle('ta-map-rot',rot&&!!ta.map);
+  if(ta.map){
+    // com o desenho girado por CSS (iPhone), os gestos do Leaflet erram os eixos: usa só seguir + botões de zoom
+    ['dragging','touchZoom','doubleClickZoom','scrollWheelZoom','boxZoom'].forEach(h=>{if(ta.map[h])ta.map[h][rot?'disable':'enable']()});
+    setTimeout(()=>{if(ta.map)ta.map.invalidateSize({animate:false})},60);
+  }
+}
+function taMapApplyUi(){
+  const root=$('#timeAttack'),b=$('#taMapToggle');
+  root.dataset.map=ta.useMap?'on':'off';
+  if(b){b.setAttribute('aria-checked',ta.useMap?'true':'false');b.classList.toggle('on',!!ta.useMap)}
+  if(!ta.useMap)taMapOff();
+  taMapLayout();updateTaView();
+}
+function toggleTaMap(){
+  if(ta.state!=='idle')return;
+  ta.useMap=!ta.useMap;taMapApplyUi();
+  if(ta.useMap)taMapOn();
+}
 
 // --- tela sempre ligada ---
 async function wakeOn(){try{if('wakeLock' in navigator&&ta.state==='running'&&!ta.wake){ta.wake=await navigator.wakeLock.request('screen');ta.wake.addEventListener('release',()=>{ta.wake=null})}}catch(e){ta.wake=null}}
@@ -524,6 +658,7 @@ function applyTaOrientation(){
   st.classList.toggle('ta-rot-cw',mismatch&&land);
   st.classList.toggle('ta-rot-ccw',mismatch&&!land);
   const b=$('#taRotate');if(b){b.setAttribute('aria-label',land?'Mudar para vertical':'Mudar para horizontal');b.querySelector('span').textContent=land?'Vertical':'Horizontal'}
+  taMapLayout();
 }
 async function setTaOrientation(mode){
   ta.orient=mode;try{localStorage.setItem(TA_ORIENT_KEY,mode)}catch(e){}
@@ -551,30 +686,35 @@ function updateTaView(){
   else if(ta.state==='running')sub.textContent=`Saída ${fmtClock(ta.startAt)} · agora ${fmtClock(Date.now())}`;
   else sub.textContent=`Saída ${fmtClock(ta.startAt)} · chegada ${fmtClock(ta.endAt)}`;
   const g=ta.gps;
-  if(!g||ta.state==='idle'){gpsEl.textContent='A distância é medida pelo GPS do aparelho, sem enviar nada.';return}
+  const tileProblem=!!(ta.map&&TA_MAP.tileErr>=3);
+  // no modo mapa a linha de GPS só aparece quando há algo a avisar (mantém o mapa livre)
+  gpsEl.classList.toggle('ta-quiet',!!ta.useMap&&(ta.state==='idle'?(!!ta.map&&!tileProblem):(!!g&&g.status==='on'&&!g.gaps&&!tileProblem)));
+  if(!g||ta.state==='idle'){gpsEl.textContent=ta.useMap?(ta.map?'Mapa ao vivo ligado (usa internet).':'Carregando o mapa…')+(ta.map&&TA_MAP.tileErr>=3?' Sem imagens: sem internet.':''):'A distância é medida pelo GPS do aparelho, sem enviar nada.';return}
   const km=g.meters/1000,h=el/3600000;
   const lab={wait:'GPS: aguardando sinal…',weak:`GPS: sinal fraco (±${Math.round(g.acc||0)} m)`,on:`GPS ±${Math.round(g.acc||0)} m`,denied:'GPS desligado: permissão negada',error:`GPS: ${g.error||'indisponível'}`,off:'GPS desligado'}[g.status]||'';
-  gpsEl.textContent=(g.fixes?`${fmtKm(km)} km · média ${h>0?Math.round(km/h):0} km/h · `:'')+lab+(g.gaps?` · ${g.gaps} intervalo(s) sem sinal`:'');
+  gpsEl.textContent=(g.fixes?`${fmtKm(km)} km · média ${h>0?Math.round(km/h):0} km/h · `:'')+lab+(g.gaps?` · ${g.gaps} intervalo(s) sem sinal`:'')+(ta.map&&TA_MAP.tileErr>=3?' · mapa sem imagens (sem internet)':'');
 }
 function setTaState(s){
   ta.state=s;const root=$('#timeAttack');root.dataset.state=s;
   $('#taStart').hidden=s!=='idle';$('#taStop').hidden=s!=='running';$('#taDone').hidden=s!=='finished';
   $('#taClose').hidden=s==='running';
+  $('#taMapToggle').hidden=s!=='idle';
   updateTaView();
 }
 function openTimeAttack(){
   if(!activeVehicles().length){notify('Cadastre um veículo antes de usar o cronômetro de trajeto.');return}
   if(ta.state==='finished'&&ta.pending){showTa();return}
   try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
+  ta.useMap=false;ta.mapFixed=false;taMapApplyUi();   // o mapa SEMPRE começa desligado
   setTaState('idle');showTa();
   const v=activeVehicle();$('#taVehicle').textContent=v?v.name:'';
 }
 function showTa(){const r=$('#timeAttack');r.hidden=false;document.documentElement.classList.add('ta-open');applyTaOrientation();setTimeout(()=>{const b=r.querySelector('.ta-actions button:not([hidden])');b&&b.focus()},40)}
-function hideTa(){$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
+function hideTa(){ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
 function startTa(){
   const v=activeVehicle();ta.vehicleId=v?.id||null;ta.startKm=v?(currentOdometer(v.id)||null):null;
   ta.startAt=Date.now();ta.endAt=0;ta.pending=null;
-  setTaState('running');gpsStart();wakeOn();
+  setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   clearInterval(ta.timer);ta.timer=setInterval(updateTaView,250);
   if(ta.orient==='landscape'&&!ta.locked)setTaOrientation('landscape');
 }
@@ -584,7 +724,9 @@ function stopTa(){
   const g=ta.gps||{};
   ta.pending={startAt:ta.startAt,endAt:ta.endAt,durationMs:ta.endAt-ta.startAt,vehicleId:ta.vehicleId,startKm:ta.startKm,
     gpsKm:g.fixes>1&&g.meters>0?Math.round(g.meters/100)/10:null,gpsGaps:g.gaps||0,gpsCoverage:ta.endAt>ta.startAt?Math.max(0,Math.min(1,1-(g.gapMs||0)/(ta.endAt-ta.startAt))):null};
+  ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
+  taMapFit(ta.pending.track);
   openTaSaveForm();
 }
 async function discardTa(){
@@ -629,6 +771,7 @@ function openTaSaveForm(){
   <div class="field full"><label for="ta-vehicle">Veículo</label><select id="ta-vehicle">${vs.map(x=>`<option value="${esc(x.id)}" ${x.id===p.vehicleId?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
   <div class="field"><label for="ta-km-start">Km de saída</label><input id="ta-km-start" type="number" min="0" step="1" inputmode="numeric" value="${p.startKm||''}"></div>
   <div class="field"><label for="ta-km-end">Km de chegada</label><input id="ta-km-end" type="number" min="0" step="1" inputmode="numeric" placeholder="${p.startKm&&p.gpsKm?'≈ '+Math.round(p.startKm+p.gpsKm):''}"><small>Com o km de chegada, o trajeto também vira uma Viagem (consumo e custo) e atualiza o odômetro.</small></div>
+  ${p.track&&p.track.length>1?`<div class="field full"><label class="checkline"><input type="checkbox" id="ta-keep-track" checked> Guardar o percurso (${p.track.length} pontos) para ver a trilha depois</label><small>As coordenadas ficam só neste aparelho e entram no backup. Desmarque se não quiser registrar os lugares por onde passou.</small></div>`:''}
   <div class="field full"><label for="ta-notes">Observações</label><input id="ta-notes" maxlength="200" placeholder="Ex.: chuva, trânsito na marginal"></div></div>
   <div class="form-actions"><button type="button" class="btn danger" id="taDiscard">Descartar</button><button type="submit" class="btn primary">Salvar trajeto</button></div></form>`);
   const upd=()=>{$('#taRecord').textContent=taRecordLine($('#ta-from').value,$('#ta-to').value)};
@@ -652,7 +795,7 @@ async function saveTaRun(){
     const odoKm=endKm-startKm;
     if(p.gpsKm&&Math.abs(odoKm-p.gpsKm)>Math.max(5,p.gpsKm*.3)&&!await askConfirm(`A distância pelo odômetro (${odoKm} km) difere bastante da medida pelo GPS (${fmtKm(p.gpsKm)} km). Salvar mesmo assim?`))return;
   }
-  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm:endKm!==null?startKm:null,endKm,notes:$('#ta-notes').value.trim(),tripId:'',createdAt:new Date().toISOString()};
+  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm:endKm!==null?startKm:null,endKm,notes:$('#ta-notes').value.trim(),track:($('#ta-keep-track')&&$('#ta-keep-track').checked&&p.track)?p.track:[],tripId:'',createdAt:new Date().toISOString()};
   const before=routeSummary(routeRuns(from,to));
   data.timedRuns=timedRuns();
   if(endKm!==null){
@@ -670,7 +813,7 @@ function showTaResult(run,before){
   let cmp;
   if(!before)cmp='<p class="ta-cmp">Primeiro tempo registrado neste trajeto.</p>';
   else{const d=run.durationMs-before.best.durationMs;cmp=d<0?`<p class="ta-cmp best">Novo recorde do trajeto · ${esc(fmtDiff(d))}</p><p class="muted">Melhor anterior: ${fmtDur(before.best.durationMs)} (${fmtDate(runDate(before.best))}).</p>`:`<p class="ta-cmp">${esc(fmtDiff(d))} em relação ao melhor tempo</p><p class="muted">Melhor: ${fmtDur(before.best.durationMs)} em ${fmtDate(runDate(before.best))} · média anterior: ${fmtDur(before.avg)} em ${before.count} tempo(s).</p>`}
-  openModal('Trajeto registrado',`<div class="ta-result"><span class="eyebrow">Trajeto feito</span><h3>De ${esc(run.from)} para ${esc(run.to)}</h3><div class="ta-result-time">${fmtDur(run.durationMs)}</div><p class="muted">${fmtDate(runDate(run))} · saída ${fmtClock(Date.parse(run.startAt))} · chegada ${fmtClock(Date.parse(run.endAt))} · ${esc(vehicleName(run.vehicleId))}</p>${dist?`<p>${fmtKm(dist)} km ${src} · média ${Math.round(dist/(run.durationMs/3600000))} km/h</p>`:''}${cmp}</div><div class="form-actions"><button type="button" class="btn" data-page="trips" id="taSeeHistory">Ver histórico</button><button type="button" class="btn primary" id="taResultClose">Fechar</button></div>`);
+  openModal('Trajeto registrado',`<div class="ta-result"><span class="eyebrow">Trajeto feito</span><h3>De ${esc(run.from)} para ${esc(run.to)}</h3><div class="ta-result-time">${fmtDur(run.durationMs)}</div><p class="muted">${fmtDate(runDate(run))} · saída ${fmtClock(Date.parse(run.startAt))} · chegada ${fmtClock(Date.parse(run.endAt))} · ${esc(vehicleName(run.vehicleId))}</p>${dist?`<p>${fmtKm(dist)} km ${src} · média ${Math.round(dist/(run.durationMs/3600000))} km/h</p>`:''}${cmp}${run.track&&run.track.length>1?trackSvg(run.track,{from:run.from,to:run.to}):''}</div><div class="form-actions"><button type="button" class="btn" data-page="trips" id="taSeeHistory">Ver histórico</button><button type="button" class="btn primary" id="taResultClose">Fechar</button></div>`);
   $('#taResultClose').onclick=closeModal;$('#taSeeHistory').addEventListener('click',()=>closeModal());
 }
 
@@ -682,7 +825,7 @@ function renderTimedRuns(){
   const groups=new Map();runs.forEach(r=>{const k=routeKey(r.from,r.to);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)});
   const list=[...groups.values()].map(rs=>({rs:[...rs].sort((a,b)=>String(b.startAt).localeCompare(String(a.startAt))),s:routeSummary(rs)})).sort((a,b)=>String(b.rs[0].startAt).localeCompare(String(a.rs[0].startAt)));
   el.innerHTML=list.map(({rs,s})=>{const last=rs[0];
-    const items=rs.map(r=>{const dist=r.endKm!==null&&r.endKm!==undefined?r.endKm-r.startKm:r.gpsKm;return `<div class="setting-row"><div><strong>${fmtDur(r.durationMs)}${r.id===s.best.id?' <span class="pill green">Melhor</span>':''}</strong><small>${fmtDate(runDate(r))} · ${fmtClock(Date.parse(r.startAt))}–${fmtClock(Date.parse(r.endAt))} · ${esc(vehicleName(r.vehicleId))}${dist?` · ${fmtKm(dist)} km${r.endKm!==null&&r.endKm!==undefined?'':' (GPS)'} · ${Math.round(dist/(r.durationMs/3600000))} km/h`:''}${r.notes?' · '+esc(r.notes):''}</small></div><button class="btn small danger" type="button" data-run-del="${esc(r.id)}">Apagar</button></div>`}).join('');
+    const items=rs.map(r=>{const dist=r.endKm!==null&&r.endKm!==undefined?r.endKm-r.startKm:r.gpsKm;return `<div class="setting-row"><div><strong>${fmtDur(r.durationMs)}${r.id===s.best.id?' <span class="pill green">Melhor</span>':''}</strong><small>${fmtDate(runDate(r))} · ${fmtClock(Date.parse(r.startAt))}–${fmtClock(Date.parse(r.endAt))} · ${esc(vehicleName(r.vehicleId))}${dist?` · ${fmtKm(dist)} km${r.endKm!==null&&r.endKm!==undefined?'':' (GPS)'} · ${Math.round(dist/(r.durationMs/3600000))} km/h`:''}${r.notes?' · '+esc(r.notes):''}</small></div><div class="record-actions">${r.track&&r.track.length>1?`<button class="btn small" type="button" data-run-track="${esc(r.id)}">Ver trilha</button>`:''}<button class="btn small danger" type="button" data-run-del="${esc(r.id)}">Apagar</button></div></div>`}).join('');
     const first=rs[rs.length-1];return `<details class="route-group"><summary><span class="route-name">${esc(first.from)} → ${esc(first.to)}</span><span class="route-meta">Melhor ${fmtDur(s.best.durationMs)} · média ${fmtDur(s.avg)} · ${s.count} tempo(s) · último ${fmtDur(last.durationMs)}</span></summary>${items}</details>`}).join('');
 }
 async function deleteTimedRun(id){
@@ -708,7 +851,11 @@ function installTimeAttack(){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ta.state==='running'){wakeOn();updateTaView()}});
   window.addEventListener('beforeunload',e=>{if(ta.state==='running'||ta.pending){e.preventDefault();e.returnValue=''}});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
-  document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel)});
+  document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk){const row=tk.closest('.setting-row'),nx=row.nextElementSibling;if(nx&&nx.classList.contains('track-box')){nx.remove();return}const r=timedRuns().find(x=>x.id===tk.dataset.runTrack);if(r)row.insertAdjacentHTML('afterend','<div class="track-box">'+trackSvg(r.track,{from:r.from,to:r.to})+'</div>')}});
+  $('#taMapToggle').addEventListener('click',toggleTaMap);
+  $('#taRecenter').addEventListener('click',()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:true})});
+  $('#taZoomIn').addEventListener('click',()=>ta.map&&ta.map.zoomIn());
+  $('#taZoomOut').addEventListener('click',()=>ta.map&&ta.map.zoomOut());
   applyTaOrientation();
 }
 
@@ -1434,7 +1581,7 @@ function isValidAttachment(a){
 function wire(){const dashboardOdometerForm=$('#dashboardOdometerForm');if(dashboardOdometerForm)dashboardOdometerForm.addEventListener('submit',e=>{e.preventDefault();registerDashboardOdometer()});document.addEventListener('click',e=>{const page=e.target.closest('[data-page]');if(page){setPage(page.dataset.page);return}const act=e.target.closest('[data-action]');if(act){const a=act.dataset.action;if(a==='quick-maintenance')openRecordForm('maintenance');if(a==='time-attack')openTimeAttack();if(a==='quick-odometer'){setPage('dashboard');setTimeout(()=>{const i=$('#dashboardOdometerKm');if(i){i.scrollIntoView({block:'center'});i.focus()}},80)}if(a==='quick-fuel')openRecordForm('fuel');if(a==='quick-expense')openRecordForm('expense');return}const edit=e.target.closest('[data-edit]');if(edit){const [t,id]=edit.dataset.edit.split(':');openRecordForm(t==='expenses'?'expense':t,id);return}const del=e.target.closest('[data-delete]');if(del){handleDelete(del.dataset.delete);return}const att=e.target.closest('[data-attachments]');if(att){const [t,id]=att.dataset.attachments.split(':');openAttachments(t,id);return}const csv=e.target.closest('[data-csv]');if(csv){exportCSV(csv.dataset.csv);return}const odo=e.target.closest('[data-register-odometer]');if(odo){openOdometerForm(odo.dataset.registerOdometer);return}const odoEdit=e.target.closest('[data-odo-edit]');if(odoEdit){editOdometerLocation(odoEdit.dataset.odoEdit);return}const odoDelete=e.target.closest('[data-odo-delete]');if(odoDelete){deleteOdometer(odoDelete.dataset.odoDelete);return}const ev=e.target.closest('[data-edit-vehicle]');if(ev){openVehicleForm(ev.dataset.editVehicle);return}const pv=e.target.closest('[data-primary-vehicle]');if(pv){data.vehicles.forEach(v=>v.isPrimary=v.id===pv.dataset.primaryVehicle);if(!persist('Veículo principal alterado',activeVehicle().name)){refreshAll();return}renderVehicles();renderDashboard();notify('Veículo principal atualizado e gravado localmente.')}});$('#closeModal').onclick=closeModal;$('#modalBack').addEventListener('click',e=>{if(e.target===$('#modalBack'))closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#confirmBack').classList.contains('open'))closeModal()});$('#addVehicleBtn').onclick=()=>openVehicleForm();$('#addMaintenanceBtn').onclick=()=>openRecordForm('maintenance');$('#addFuelBtn').onclick=()=>openRecordForm('fuel');$('#addExpenseBtn').onclick=()=>openRecordForm('expense');$('#maintenanceSearch').oninput=renderMaintenance;$('#maintenanceFilter').onchange=renderMaintenance;$('#odometerSearch').oninput=renderOdometers;$('#odometerVehicleFilter').onchange=renderOdometers;$('#expenseSearch').oninput=renderExpenses;$('#expenseCategoryFilter').onchange=renderExpenses;$('#historySearch').oninput=renderHistory;$('#historyType').onchange=renderHistory;$('#reportApply').onclick=renderReports;$('#reportStart').onchange=renderReports;$('#reportEnd').onchange=renderReports;$('#reportThisMonth').onclick=()=>setReportPreset('month');$('#reportThisYear').onclick=()=>setReportPreset('year');$('#reportExport').onclick=exportReportCSV;$('#backupBtn').onclick=exportBackup;$('#historyExport').onclick=()=>exportCSV('audit');$('#chooseRestore').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=initRestore;$('#confirmRestore').onclick=async ()=>{if(!restoreCandidate)return;const problems=validateRestoreData(restoreCandidate);if(problems.length){restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').textContent='A validação final falhou. Nenhum dado foi alterado. Selecione o arquivo novamente.';return}if(!await askConfirm('ÚLTIMA CONFIRMAÇÃO: os dados locais atuais serão substituídos pelos dados deste backup. Recomenda-se baixar um backup atual antes. Deseja continuar?'))return;const oldData=data;let oldRaw=null;try{oldRaw=localStorage.getItem(KEY)}catch(e){}let writeAttempted=false;try{const next={...defaults(),...restoreCandidate,odometers:Array.isArray(restoreCandidate.odometers)?restoreCandidate.odometers:[],settings:{...defaults().settings,...restoreCandidate.settings}};const serialized=JSON.stringify(next);JSON.parse(serialized);writeAttempted=true;saveToStores(next);data=next;lastPersistedSnapshot=serialized;storageLoadIssue=null;const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';refreshAll();applyTheme();restoreCandidate=null;$('#restorePreview').classList.add('hidden');$('#confirmRestore').classList.add('hidden');notify('Backup restaurado e validado.')}catch(e){data=oldData;if(writeAttempted){try{if(oldRaw===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldRaw)}catch(rollbackError){notify('ERRO CRÍTICO: não foi possível confirmar a restauração nem recuperar automaticamente o armazenamento anterior. Não feche esta página; exporte os dados disponíveis imediatamente.');return}}try{refreshAll();applyTheme()}catch(renderError){}notify('Falha ao restaurar. A operação foi revertida quando possível; confira o espaço disponível e tente novamente.')}};$('#themeSetting').onchange=e=>{data.settings.theme=e.target.value;applyTheme();persist('Configuração alterada','Tema: '+e.target.value)};$('#distanceUnit').onchange=e=>{data.settings.distanceUnit='km';renderDashboard();renderMaintenance();renderFuel();renderExpenses();persist('Configuração alterada','Unidade: '+e.target.value)};$('#currencySetting').onchange=e=>{data.settings.currency=e.target.value;persist('Configuração alterada','Moeda: '+e.target.value)};$('#userName').onchange=e=>{data.settings.userName=e.target.value.trim();persist('Configuração alterada','Identificação local atualizada')};$('#auditRetention').onchange=e=>{data.settings.auditRetention=Number(e.target.value);persist('Configuração alterada','Retenção de auditoria atualizada')};$('#editCategories').onclick=openCategories;$('#refreshStorage').onclick=()=>{updateStorage();runStorageHealth();notify('Informações de armazenamento atualizadas.')};const storageHealthBtn=$('#refreshStorageHealth');if(storageHealthBtn)storageHealthBtn.onclick=runStorageHealth;const integrityBtn=$('#runIntegrityCheck');if(integrityBtn)integrityBtn.onclick=runIntegrityCheck;const preflightBtn=$('#runBackupPreflight');if(preflightBtn)preflightBtn.onclick=runBackupPreflight;$('#eraseAll').onclick=async ()=>{if(!await askConfirm('ATENÇÃO: isso apagará os dados locais do aplicativo. Deseja continuar?'))return;if(!await askConfirm('Confirmação final: todos os veículos e registros locais serão apagados. Você tem um backup?'))return;localStorage.removeItem(KEY);storageLoadIssue=null;data=defaults();lastPersistedSnapshot=JSON.stringify(data);saveQuiet();const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';applyTheme();refreshAll();setPage('dashboard');notify('Dados locais apagados.')}}
 
 /* Extensão integrada da Garagem da Família Delgado Rocha. Mantém o armazenamento e o formato-base compatíveis. */
-function normalizeData(d){const base=defaults();d={...base,...d,settings:{...base.settings,...(d.settings||{})}};delete d.settings.oneDrive;d.settings.distanceUnit='km';['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','timedRuns','audit'].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});d.vehicles.forEach(v=>{if(v.archived===undefined)v.archived=false;if(v.photoDataUrl===undefined)v.photoDataUrl='';if(!v.make)v.make='';if(!v.model)v.model=v.name||''});let active=d.vehicles.find(v=>v.isPrimary&&!v.archived);if(!active){active=d.vehicles.find(v=>!v.archived)||null;d.vehicles.forEach(v=>v.isPrimary=!!active&&v.id===active.id)}else{let keep=false;d.vehicles.forEach(v=>{if(v.isPrimary&&!v.archived){if(!keep)keep=true;else v.isPrimary=false}})}const fallback=active?.id||d.vehicles[0]?.id||'';['maintenance','fuel','expenses'].forEach(k=>d[k].forEach(r=>{if(!r.vehicleId)r.vehicleId=fallback}));d.documents.forEach(x=>{if(!x.alertDays)x.alertDays=[...(d.settings.documentAlertDays||[30,7,0])];if(!x.category)x.category='Outro';if(!x.status)x.status='active'});d.plannedServices.forEach(x=>{if(!x.vehicleId)x.vehicleId=fallback;if(!x.status)x.status='pending';if(!x.priority)x.priority='normal'});d.fuel.forEach(r=>{for(const k of ['unitPrice','liters'])if(typeof r[k]==='string'&&r[k]!==''&&Number.isFinite(Number(r[k])))r[k]=Number(r[k])});d.vehicles.forEach(v=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))v.photoDataUrl=''});d.odometers.forEach(r=>{if(r.localName===undefined||r.localName===null)r.localName='';if(!Array.isArray(r.conflictFlags))r.conflictFlags=[];if(!r.syncStatus)r.syncStatus='local'});return d}
+function normalizeData(d){const base=defaults();d={...base,...d,settings:{...base.settings,...(d.settings||{})}};delete d.settings.oneDrive;d.timedRuns=sanitizeTimedRuns(d.timedRuns);d.settings.distanceUnit='km';['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','timedRuns','audit'].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});d.vehicles.forEach(v=>{if(v.archived===undefined)v.archived=false;if(v.photoDataUrl===undefined)v.photoDataUrl='';if(!v.make)v.make='';if(!v.model)v.model=v.name||''});let active=d.vehicles.find(v=>v.isPrimary&&!v.archived);if(!active){active=d.vehicles.find(v=>!v.archived)||null;d.vehicles.forEach(v=>v.isPrimary=!!active&&v.id===active.id)}else{let keep=false;d.vehicles.forEach(v=>{if(v.isPrimary&&!v.archived){if(!keep)keep=true;else v.isPrimary=false}})}const fallback=active?.id||d.vehicles[0]?.id||'';['maintenance','fuel','expenses'].forEach(k=>d[k].forEach(r=>{if(!r.vehicleId)r.vehicleId=fallback}));d.documents.forEach(x=>{if(!x.alertDays)x.alertDays=[...(d.settings.documentAlertDays||[30,7,0])];if(!x.category)x.category='Outro';if(!x.status)x.status='active'});d.plannedServices.forEach(x=>{if(!x.vehicleId)x.vehicleId=fallback;if(!x.status)x.status='pending';if(!x.priority)x.priority='normal'});d.fuel.forEach(r=>{for(const k of ['unitPrice','liters'])if(typeof r[k]==='string'&&r[k]!==''&&Number.isFinite(Number(r[k])))r[k]=Number(r[k])});d.vehicles.forEach(v=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))v.photoDataUrl=''});d.odometers.forEach(r=>{if(r.localName===undefined||r.localName===null)r.localName='';if(!Array.isArray(r.conflictFlags))r.conflictFlags=[];if(!r.syncStatus)r.syncStatus='local'});return d}
 function loadData(){try{const raw=localStorage.getItem(KEY);if(!raw)return defaults();let d;try{d=JSON.parse(raw)}catch(e){storageLoadIssue='O conteúdo armazenado não é um JSON válido.';return defaults()}if(!d||d.schemaVersion!==1||!Array.isArray(d.vehicles)){storageLoadIssue='A estrutura armazenada não é compatível com esta versão.';return defaults()}return migrateTripsToReadings(normalizeData(d))}catch(e){storageLoadIssue='O navegador não permitiu ler o armazenamento local.';return defaults()}}
 function activeVehicle(){return data.vehicles.find(v=>v.isPrimary&&!v.archived)||data.vehicles.find(v=>!v.archived)||null}
 function vehicleById(id){return data.vehicles.find(v=>v.id===id)||null}
@@ -1564,7 +1711,7 @@ function allReportRows(){const rows=[];data.maintenance.filter(r=>r.status!=='pl
 function renderPlannedServiceReport(){const el=$('#reportPlannedServices');if(!el)return;const rows=[...data.plannedServices.filter(p=>p.status==='pending').map(p=>({vehicle:vehicleName(p.vehicleId),title:p.title,status:'Pendente',priority:({low:'Baixa',normal:'Normal',high:'Alta',urgent:'Urgente'})[p.priority]||'Normal',due:p.nextDate?fmtDate(p.nextDate):Number(p.nextOdometer)>0?`${Number(p.nextOdometer).toLocaleString('pt-BR')} km`:'Sem prazo',cost:p.estimatedCost})),...data.maintenance.filter(m=>m.status==='planned').map(m=>({vehicle:vehicleName(m.vehicleId),title:m.title,status:'Planejado',priority:'—',due:m.nextDate?fmtDate(m.nextDate):Number(m.nextOdometer)>0?`${Number(m.nextOdometer).toLocaleString('pt-BR')} km`:'Sem prazo',cost:m.cost}))];el.innerHTML=rows.length?`<div class="tablewrap"><table><thead><tr><th>Veículo</th><th>Serviço</th><th>Situação</th><th>Prioridade</th><th>Prazo</th><th>Estimativa (R$)</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.vehicle)}</td><td>${esc(r.title)}</td><td>${esc(r.status)}</td><td>${esc(r.priority)}</td><td>${esc(r.due)}</td><td>${r.cost!==''&&r.cost!=null?money(r.cost):'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty"><strong>Nenhum planejamento pendente</strong>Os valores estimados não são contabilizados como despesas realizadas.</div>'}
 function renderReports(){if(!$('#reportStart')||!$('#reportEnd'))return;const rows=reportRows(),sum=k=>rows.filter(r=>r.type===k).reduce((a,r)=>a+r.cost,0),maintenance=sum('Manutenção'),fuel=sum('Combustível'),expenses=sum('Despesa');$('#reportTotal').textContent=money(maintenance+fuel+expenses);$('#reportMaintenance').textContent=money(maintenance);$('#reportFuel').textContent=money(fuel);$('#reportExpenses').textContent=money(expenses);$('#reportCount').textContent=`${rows.length} registro(s)`;const all=allReportRows().filter(r=>r.date),monthly={};all.forEach(r=>{const m=r.date.slice(0,7);if(m)monthly[m]=(monthly[m]||0)+r.cost});const {start,end}=reportRange(),months=Object.keys(monthly).filter(m=>m+'-31'>=start&&m+'-01'<=end).sort((a,b)=>b.localeCompare(a));$('#reportMonthly').innerHTML=months.length?`<div class="tablewrap"><table><thead><tr><th>Mês</th><th>Custo total</th><th>Variação vs mês anterior</th></tr></thead><tbody>${monthlyVariationRows(months,monthly)}</tbody></table></div>`:'<div class="empty">Sem lançamentos no período.</div>';const cats={};rows.filter(r=>r.type==='Despesa').forEach(r=>cats[r.category]=(cats[r.category]||0)+r.cost);$('#reportCategories').innerHTML=Object.keys(cats).length?Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="setting-row"><strong>${esc(c)}</strong><strong>${money(v)}</strong></div>`).join(''):'<div class="empty">Sem despesas por categoria.</div>';$('#reportRecords').innerHTML=rows.length?`<div class="tablewrap"><table><thead><tr><th>Data</th><th>Veículo</th><th>Tipo</th><th>Descrição</th><th>Executor</th><th>Categoria</th><th>Valor</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${fmtDate(r.date)}</td><td>${esc(r.vehicle)}</td><td>${esc(r.type)}</td><td>${esc(r.title)}</td><td>${esc(r.executor||'—')}</td><td>${esc(r.category)}</td><td>${money(r.cost)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Sem lançamentos no período.</div>';renderPlannedServiceReport()}
 async function exportReportCSV(){const rows=reportRows();if(!rows.length){notify('Não há lançamentos no período para exportar.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Exporte apenas para um local confiável. Continuar?'))return;const lines=[['Data','Veículo','Tipo','Descrição','Executor','Categoria','Valor'].map(csvCell).join(';'),...rows.map(r=>[r.date,r.vehicle||vehicleName(r.vehicleId),r.type,r.title,r.executor||'—',r.category,r.cost].map(csvCell).join(';'))];download(`garagem-familia-rocha-relatorio-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8');notify('Relatório exportado.')}
-async function exportCSV(module){const lists={timedRuns:data.timedRuns||[],vehicles:data.vehicles,maintenance:data.maintenance,fuel:data.fuel,expenses:data.expenses,documents:data.documents,plannedServices:data.plannedServices,audit:data.audit};const list=lists[module]||data.audit;if(!list.length){notify('Não há registros para exportar neste módulo.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Fotos e conteúdo binário são omitidos; use o backup JSON para preservar arquivos. Continuar?'))return;const clean=list.map(r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['dataUrl','photoDataUrl','attachments'].includes(k))));const keys=[...new Set(clean.flatMap(Object.keys))];const lines=[keys.map(csvCell).join(';'),...clean.map(r=>keys.map(k=>csvCell(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])).join(';'))];download(`garagem-familia-rocha-${module}-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8')}
+async function exportCSV(module){const lists={timedRuns:data.timedRuns||[],vehicles:data.vehicles,maintenance:data.maintenance,fuel:data.fuel,expenses:data.expenses,documents:data.documents,plannedServices:data.plannedServices,audit:data.audit};const list=lists[module]||data.audit;if(!list.length){notify('Não há registros para exportar neste módulo.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Fotos e conteúdo binário são omitidos; use o backup JSON para preservar arquivos. Continuar?'))return;const clean=list.map(r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['dataUrl','photoDataUrl','attachments','track'].includes(k))));const keys=[...new Set(clean.flatMap(Object.keys))];const lines=[keys.map(csvCell).join(';'),...clean.map(r=>keys.map(k=>csvCell(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])).join(';'))];download(`garagem-familia-rocha-${module}-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8')}
 function runStorageHealth(){const summary=$('#storageHealthSummary'),list=$('#largestAttachments');if(!summary||!list)return;let raw='';try{raw=localStorage.getItem(KEY)||''}catch(e){}const bytes=new Blob([raw]).size+blobBytes(),files=[];for(const r of [...data.maintenance,...data.fuel,...data.expenses])for(const a of (Array.isArray(r.attachments)?r.attachments:[]))files.push({name:a.name||'Anexo',size:Number(a.size)||Math.round(String(a.dataUrl||'').length*.75),type:'Anexo de registro',record:r.title||r.date||'Registro'});for(const d of data.documents)files.push({name:d.name||d.title||'Documento',size:Number(d.size)||Math.round(String(d.dataUrl||'').length*.75),type:`Documento · ${d.category||'Outro'}`,record:`${d.title||'Documento'} · ${vehicleName(d.vehicleId)}`});for(const v of data.vehicles)if(v.photoDataUrl)files.push({name:`Foto: ${v.name}`,size:Math.round(v.photoDataUrl.length*.75),type:'Foto do veículo',record:v.name});files.sort((a,b)=>b.size-a.size);const kb=(bytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1}),fileBytes=files.reduce((n,x)=>n+x.size,0),state=bytes>4*1024*1024?'Atenção: volume local elevado':bytes>2*1024*1024?'Acompanhe o crescimento dos dados':'Armazenamento sob observação';summary.className=bytes>4*1024*1024?'notice':bytes>2*1024*1024?'notice info':'empty';summary.innerHTML=`<strong>${state}</strong><div class="setting-row"><div><small>Dados serializados do app (estimativa)</small></div><strong>${kb} KB</strong></div><div class="setting-row"><div><small>Arquivos: anexos, documentos e fotos</small></div><strong>${files.length}</strong></div><div class="setting-row"><div><small>Tamanho original estimado dos arquivos</small></div><strong>${(fileBytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB</strong></div><p class="muted">O tamanho estimado não representa a quota total do navegador nem garante espaço para novas gravações.</p>`;list.innerHTML=files.length?`<h4>Arquivos maiores</h4>${files.slice(0,8).map(a=>`<div class="setting-row"><div style="min-width:0"><strong>${esc(a.name)}</strong><small>${esc(a.type)} · ${esc(a.record)}</small></div><strong>${(a.size/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB</strong></div>`).join('')}<p class="muted">Para liberar espaço, exporte um backup antes de remover arquivos.</p>`:'<div class="empty">Nenhum arquivo anexado. Os dados ainda ocupam espaço local.</div>'}
 function runBackupPreflight(){const el=$('#backupPreflightResult');if(!el)return;let serialized='',issues=[];try{serialized=JSON.stringify(data);JSON.parse(serialized)}catch(e){issues.push('Falha ao serializar os dados: '+e.message)}for(const k of ['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','audit'])if(!Array.isArray(data[k]))issues.push(`Coleção ${k} inválida.`);const files=data.documents.length+data.vehicles.filter(v=>v.photoDataUrl).length+[...data.maintenance,...data.fuel,...data.expenses].reduce((n,r)=>n+(r.attachments?.length||0),0),kb=(new Blob([serialized]).size/1024).toLocaleString('pt-BR',{maximumFractionDigits:1});el.className=issues.length?'empty':'setting-row';el.innerHTML=issues.length?`<strong>Pré-verificação encontrou ${issues.length} problema(s)</strong><ul>${issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`<strong>Dados serializáveis</strong><p>JSON estimado: ${kb} KB.</p><p>Veículos: ${data.vehicles.length} · Manutenções: ${data.maintenance.length} · Abastecimentos: ${data.fuel.length} · Despesas: ${data.expenses.length} · Odômetros: ${data.odometers.length} · Documentos: ${data.documents.length} · Planejamentos: ${data.plannedServices.length} · Arquivos anexados/fotos: ${files} · Auditoria: ${data.audit.length}</p><p class="muted">O teste de serialização não substitui um teste de restauração. Preserve o arquivo original.</p>`}
 function initRestore(){const file=$('#restoreFile').files[0];if(!file)return;restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').classList.remove('hidden');$('#restorePreview').textContent='Lendo e validando o arquivo…';if(file.size>25*1024*1024){$('#restorePreview').textContent='Arquivo recusado: excede 25 MB.';return}const reader=new FileReader();reader.onload=async()=>{try{let obj=JSON.parse(reader.result);if(obj&&obj.format==='CivicGarageBackupEncrypted'){const pwd=await askPassword('Este backup está protegido por senha. Digite a senha para abri-lo.');if(pwd===null){$('#restorePreview').textContent='Leitura cancelada. Nenhum dado foi alterado.';return}obj=await decryptBackup(obj,pwd)}if(obj&&obj.format==='CivicGarageBackup'&&obj.schemaVersion!==1)throw Error('Versão do envelope incompatível.');const d=obj&&obj.format==='CivicGarageBackup'?obj.data:obj;const problems=validateRestoreData(d);if(problems.length)throw Error(problems.slice(0,8).join(' '));restoreCandidate=d;const att=[...d.maintenance,...d.fuel,...d.expenses].reduce((n,r)=>n+(r.attachments?.length||0),0),photos=d.vehicles.filter(v=>v.photoDataUrl).length,bytes=new Blob([reader.result]).size;$('#restorePreview').className='notice info';$('#restorePreview').textContent=`Arquivo validado (${(bytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB). Veículos: ${d.vehicles.length}; manutenções: ${d.maintenance.length}; abastecimentos: ${d.fuel.length}; despesas: ${d.expenses.length}; documentos: ${d.documents.length}; planejamentos: ${d.plannedServices.length}; odômetros: ${d.odometers.length}; fotos: ${photos}; anexos de registros: ${att}; auditoria: ${d.audit.length}. A restauração substituirá os dados locais atuais.`;$('#confirmRestore').classList.remove('hidden')}catch(e){restoreCandidate=null;$('#restorePreview').className='notice';$('#restorePreview').textContent='Arquivo recusado; nenhum dado foi alterado. Motivo: '+(e.message||'JSON inválido.');$('#confirmRestore').classList.add('hidden')}};reader.onerror=()=>{$('#restorePreview').textContent='Não foi possível ler o arquivo.'};reader.readAsText(file)}
