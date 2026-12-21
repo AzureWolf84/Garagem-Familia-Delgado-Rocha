@@ -1,6 +1,6 @@
 // Service worker: o app inteiro está em index.html, então basta guardar esse arquivo e os ícones.
 // Estratégia: rede primeiro (sempre a versão mais nova quando há internet) e cache como reserva offline.
-const CACHE = 'garagem-v3-1-0';
+const CACHE = 'garagem-v3-2-0';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', event => {
@@ -29,6 +29,17 @@ self.addEventListener('fetch', event => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then(cached => cached || caches.match('./index.html')))
+      .catch(() => caches.match(req).then(cached => cached || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
+  );
+});
+
+// Toque na notificação de vencimento de documento: foca o app aberto ou abre um novo.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+      const open = list.find(c => 'focus' in c);
+      return open ? open.focus() : self.clients.openWindow('./index.html');
+    })
   );
 });
