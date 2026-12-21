@@ -700,13 +700,16 @@ function buildGauge(){
   <text x="${GPS_CX}" y="${GPS_CY+34}" class="g-tiny" text-anchor="middle" id="gGpsTxt">--</text>
   <g id="gGpsNeedle" style="transform-origin:${GPS_CX}px ${GPS_CY}px;transform:rotate(-200deg)" class="needle"><line x1="${GPS_CX+8}" y1="${GPS_CY}" x2="${GPS_CX+GPS_R-4}" y2="${GPS_CY}" class="gps-needle"/></g>
   <g id="gSound" class="sound-btn" role="button" tabindex="0" aria-label="Som do alerta de velocidade" transform="translate(${GCX-17} ${GCY+150})"><rect width="34" height="34" rx="9" class="sound-bg"/><path d="M8 13h5l6-5v18l-6-5H8z" class="ic-fill"/><path id="gSoundOn" d="M23 12a7 7 0 0 1 0 10" class="ic-line"/><path id="gSoundOff" d="M22 13l6 8M28 13l-6 8" class="ic-line off"/></g>
-  </svg>`;
+  </svg><button type="button" class="ta-gauge-min" id="taGaugeMin" aria-label="Minimizar velocímetro">${ICON('close')}</button>`;
   el.dataset.built='1';
+  $('#taGaugeMin').addEventListener('click',()=>setGaugeMini(true));
   const lim=$('#gLimit'),snd=$('#gSound');
   lim.addEventListener('click',openLimitPicker);lim.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openLimitPicker()}});
   snd.addEventListener('click',toggleTaSound);snd.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleTaSound()}});
   updateGauge(true);
 }
+// 3.7.0: com o mapa ligado o velocímetro completo fica sobre o mapa; pode ser minimizado (preferência lembrada)
+function setGaugeMini(on){ta.gaugeMini=!!on;try{localStorage.setItem('garagemTaGaugeMini',on?'1':'0')}catch(e){}const r=$('#timeAttack');if(r)r.dataset.gauge=on?'mini':'full';updateGauge()}
 function updateGauge(force){
   if(!$('#taGauge')||!$('#gSpeed'))return;
   const sp=ta.speed,lim=currentLimit(),over=lim&&Number.isFinite(sp)&&sp>lim.value+1;
@@ -943,6 +946,8 @@ function openTimeAttack(){
   ta.limitOnline=false;ta.limit={manual:null,auto:null,status:''};resetTaRunState();   // limite online também começa desligado
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
   buildGauge();taOptionsUi();
+  try{ta.gaugeMini=localStorage.getItem('garagemTaGaugeMini')==='1'}catch(e){ta.gaugeMini=false}
+  $('#timeAttack').dataset.gauge=ta.gaugeMini?'mini':'full';
   setTaState('idle');showTa();
   const v=activeVehicle();$('#taVehicle').textContent=v?v.name:'';
 }
@@ -1117,7 +1122,7 @@ function installTimeAttack(){
   $('#taMapToggle').addEventListener('click',toggleTaMap);
   $('#taLimitToggle').addEventListener('click',toggleTaLimit);
   $('#taLimitSheet').addEventListener('click',onLimitPick);
-  $('#taMini').addEventListener('click',openLimitPicker);
+  $('#taMini').addEventListener('click',()=>setGaugeMini(false));
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#taLimitSheet').classList.contains('open')){$('#taLimitSheet').classList.remove('open');e.stopPropagation()}},true);
   $('#taRecenter').addEventListener('click',()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:true})});
   $('#taZoomIn').addEventListener('click',()=>ta.map&&ta.map.zoomIn());
