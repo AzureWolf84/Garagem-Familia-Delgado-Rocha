@@ -1,0 +1,1401 @@
+(async () => {
+'use strict';
+const KEY='civicGarageData_v1';
+// ===== v1.4: lembrete de odômetro, despesas recorrentes e custo do veículo =====
+const ODOMETER_STALE_DAYS=7;
+const isoDate=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const ymOf=d=>isoDate(d).slice(0,7);
+function recurringDue(rec,monthRef){
+  const y=monthRef.getFullYear(), m=monthRef.getMonth();
+  const last=new Date(y,m+1,0).getDate();
+  const day=Math.min(Math.max(1,Math.trunc(Number(rec.dueDay))||1),last);
+  return isoDate(new Date(y,m,day));
+}
+function recurringStatus(rec,ref=new Date()){
+  if(rec.active===false)return {state:'inactive',label:'Inativa'};
+  const t=isoDate(ref), cur=ymOf(ref);
+  if(rec.endDate&&t>rec.endDate)return {state:'ended',label:'Encerrada'};
+  if(rec.startDate&&t<rec.startDate)return {state:'future',label:`Inicia em ${fmtDate(rec.startDate)}`};
+  if(rec.lastPaidMonth===cur){
+    const next=new Date(ref.getFullYear(),ref.getMonth()+1,1);
+    return {state:'paid',label:`Pago neste mês · próximo vencimento ${fmtDate(recurringDue(rec,next))}`};
+  }
+  const due=recurringDue(rec,ref);
+  if(t>due)return {state:'overdue',label:`Vencido em ${fmtDate(due)}`};
+  if(t===due)return {state:'open',label:'Vence hoje'};
+  return {state:'open',label:`Vence em ${fmtDate(due)}`};
+}
+function payRecurring(id){
+  const rec=(data.recurring||[]).find(x=>x.id===id);
+  if(!rec)return;
+  const ref=new Date(), cur=ymOf(ref), iso=ref.toISOString();
+  if(rec.lastPaidMonth===cur){notify('Este pagamento já foi registrado neste mês.');return}
+  data.expenses.push({id:uid(),vehicleId:rec.vehicleId,title:rec.title,category:rec.category,date:isoDate(ref),cost:Number(rec.amount)||0,odometer:'',notes:'Gerada automaticamente a partir de despesa recorrente.',recurringId:rec.id,createdAt:iso,updatedAt:iso});
+  rec.lastPaidMonth=cur;
+  if(!persist('Despesa recorrente paga',rec.title)){refreshAll();return}
+  refreshAll();
+  notify('Pagamento registrado em Despesas.');
+}
+function openRecurringForm(id=null){
+  const r=id?(data.recurring||[]).find(x=>x.id===id):{};
+  if(id&&!r)return;
+  const vehicles=data.vehicles.filter(v=>!v.archived);
+  if(!vehicles.length){notify('Cadastre um veículo antes de criar uma despesa recorrente.');return}
+  const current=r.vehicleId||activeVehicle()?.id;
+  openModal(`${id?'Editar':'Nova'} despesa recorrente`,`<form id="recurringForm"><div class="formgrid">
+    <div class="field full form-section"><strong>Descrição</strong></div><div class="field full"><label for="rc-title">Descrição *</label><input id="rc-title" required maxlength="120" value="${esc(r.title||'')}"></div>
+    <div class="field"><label for="rc-vehicle">Veículo *</label><select id="rc-vehicle">${vehicles.map(v=>`<option value="${esc(v.id)}" ${current===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="rc-category">Categoria *</label><select id="rc-category">${data.settings.categories.map(c=>`<option ${r.category===c?'selected':''} value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>
+    <div class="field full form-section"><strong>Valor e vencimento</strong></div><div class="field"><label for="rc-amount">Valor (R$) *</label><input id="rc-amount" type="text" inputmode="decimal" data-decimal="1" min="0" step="0.01" required value="${esc(r.amount??'')}"></div>
+    <div class="field"><label for="rc-day">Dia do vencimento *</label><input id="rc-day" type="number" min="1" max="31" required value="${esc(r.dueDay??'')}"><small>Em meses mais curtos, o vencimento cai no último dia do mês.</small></div>
+    <div class="field full form-section"><strong>Período de cobrança</strong></div><div class="field"><label for="rc-start">Início *</label><input id="rc-start" type="date" required value="${esc(r.startDate||today())}"></div>
+    <div class="field"><label for="rc-end">Encerrar em (opcional)</label><input id="rc-end" type="date" value="${esc(r.endDate||'')}"></div>
+    <div class="field"><label for="rc-active">Situação</label><select id="rc-active"><option value="yes" ${r.active!==false?'selected':''}>Ativa</option><option value="no" ${r.active===false?'selected':''}>Inativa</option></select></div>
+  </div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Salvar</button></div></form>`);
+  $('#cancelForm').onclick=closeModal;
+  $('#recurringForm').onsubmit=e=>{e.preventDefault();saveRecurring(id)};
+}
+function saveRecurring(id){
+  const g=s=>document.querySelector(s);
+  const rec={title:g('#rc-title').value.trim(),vehicleId:g('#rc-vehicle').value,category:g('#rc-category').value,amount:Number(g('#rc-amount').value),dueDay:Math.trunc(Number(g('#rc-day').value)),startDate:g('#rc-start').value,endDate:g('#rc-end').value,active:g('#rc-active').value==='yes'};
+  if(!rec.title){notify('Informe a descrição.');return}
+  if(!Number.isFinite(rec.amount)||rec.amount<0){notify('Valor inválido.');return}
+  if(!(rec.dueDay>=1&&rec.dueDay<=31)){notify('O dia do vencimento deve estar entre 1 e 31.');return}
+  if(!rec.startDate){notify('Informe a data de início.');return}
+  if(rec.endDate&&rec.endDate<rec.startDate){notify('A data de encerramento é anterior ao início.');return}
+  data.recurring=data.recurring||[];
+  const now=new Date().toISOString();
+  if(id){
+    const r=data.recurring.find(x=>x.id===id);
+    if(!r)return;
+    Object.assign(r,rec,{updatedAt:now});
+  }else{
+    data.recurring.push({id:uid(),...rec,lastPaidMonth:'',createdAt:now,updatedAt:now});
+  }
+  closeModal();
+  if(!persist(id?'Despesa recorrente alterada':'Despesa recorrente criada',rec.title)){refreshAll();return}
+  refreshAll();
+  notify('Despesa recorrente salva.');
+}
+async function deleteRecurring(id){
+  const r=(data.recurring||[]).find(x=>x.id===id);
+  if(!r)return;
+  if(!await askConfirm(`Excluir a despesa recorrente "${r.title}"? Os pagamentos já registrados em Despesas são mantidos.`))return;
+  data.recurring=data.recurring.filter(x=>x.id!==id);
+  if(!persist('Despesa recorrente excluída',r.title)){refreshAll();return}
+  refreshAll();
+  notify('Despesa recorrente excluída.');
+}
+function renderRecurring(){
+  const el=$('#recurringList');
+  if(!el)return;
+  const rows=[...(data.recurring||[])].sort((a,b)=>String(a.title).localeCompare(String(b.title))).map(r=>{
+    const s=recurringStatus(r);
+    const pay=(s.state==='open'||s.state==='overdue')?`<button class="btn small primary" data-recurring-pay="${esc(r.id)}">Registrar pagamento</button>`:'';
+    return `<tr><td><strong>${esc(r.title)}</strong><br><small class="muted">${esc(vehicleName(r.vehicleId))} · ${esc(r.category)}</small></td><td>${money(r.amount)}</td><td>${esc(s.label)}</td><td><div class="record-actions">${pay}<button class="btn small" data-recurring-edit="${esc(r.id)}">Editar</button><button class="btn small danger" data-recurring-del="${esc(r.id)}">Excluir</button></div></td></tr>`;
+  });
+  el.innerHTML=tableOrEmpty(rows,['Despesa / veículo','Valor','Situação','Ações'],'Nenhuma despesa recorrente','Cadastre IPVA, seguro, parcelas ou outras despesas fixas para acompanhar os vencimentos.');
+}
+// Quilometragens reais do veículo (leituras de odômetro e registros com quilometragem), sem planejamentos
+function readingsOf(v){
+  const out=[];
+  for(const arr of [data.odometers,data.maintenance,data.fuel,data.expenses])
+    for(const r of arr||[]){
+      if(r.vehicleId!==v.id||r.status==='planned')continue;
+      const km=Number(r.km??r.odometer);
+      if(!(km>0))continue;
+      out.push({km,ts:recordTimestampMs(r)});
+    }
+  return out;
+}
+function lastReadingTs(v){
+  let best=NaN;
+  for(const x of readingsOf(v))if(Number.isFinite(x.ts)&&(!(best>=x.ts)))best=x.ts;
+  if(!Number.isFinite(best)&&Number(v.initialOdometer)>0){const t=Date.parse(v.createdAt);if(Number.isFinite(t))best=t}
+  return best;
+}
+function renderOdometerStale(v){
+  const el=$('#odometerStaleNotice');
+  if(!el)return;
+  if(!v){el.style.display='none';el.textContent='';return}
+  const ts=lastReadingTs(v);
+  let msg='';
+  if(!Number.isFinite(ts))msg=`Nenhuma quilometragem registrada para ${v.name}. Registre o odômetro para ativar o controle por quilômetro.`;
+  else{
+    const days=Math.floor((Date.now()-ts)/864e5);
+    if(days>=ODOMETER_STALE_DAYS)msg=`A última quilometragem de ${v.name} foi registrada há ${days} dias (${fmtDate(isoDate(new Date(ts)))}). Atualize o odômetro.`;
+  }
+  el.style.display=msg?'block':'none';
+  el.textContent=msg;
+}
+function vehicleCostSummary(v,now=new Date()){
+  const sum=a=>a.reduce((s,r)=>s+(Number(r.cost)||0),0);
+  const mine=arr=>(arr||[]).filter(r=>r.vehicleId===v.id);
+  const all=[...mine(data.maintenance).filter(r=>r.status!=='planned'),...mine(data.fuel),...mine(data.expenses)];
+  const total=sum(all);
+  const sold=v.archived&&v.saleInfo?v.saleInfo:null;
+  const saleValue=sold?Number(sold.value)||0:0;
+  const dates=all.map(r=>r.date).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')).sort();
+  const first=dates[0]||null;
+  const readings=readingsOf(v);
+  const last=currentOdometer(v.id);
+  const initial=Number(v.initialOdometer)||0;
+  const km=(initial>0&&last>initial)?last-initial:null;
+  const end=sold?new Date(sold.date+'T12:00:00'):now;
+  const years=first?(end-new Date(first+'T12:00:00'))/(365.25*864e5):null;
+  const enoughHistory=years!==null&&years>=1/12;
+  return {total,saleValue,netCost:total-saleValue,count:all.length,km,costPerKm:km?total/km:null,costPerYear:enoughHistory?total/years:null,first,endDate:sold?sold.date:null};
+}
+function renderVehicleCost(v){
+  const el=$('#vehicleCostPanel');
+  if(!el)return;
+  if(!v){el.innerHTML='<p class="muted">Selecione um veículo para ver o custo.</p>';return}
+  const s=vehicleCostSummary(v);
+  const unit=data.settings.distanceUnit;
+  const row=(l,val)=>`<div class="setting-row"><div><strong>${l}</strong></div><div>${val}</div></div>`;
+  el.innerHTML=[
+    row('Custo total registrado',money(s.total)),
+    row('Quilometragem rodada desde o cadastro',s.km!==null?`${s.km.toLocaleString('pt-BR')} ${unit}`:'Indisponível (informe a quilometragem inicial e registre leituras)'),
+    row('Custo por quilômetro',s.costPerKm!==null?`${money(s.costPerKm)} / ${unit}`:'Indisponível'),
+    row('Custo médio por ano',s.costPerYear!==null?money(s.costPerYear):'Indisponível (menos de 1 mês de histórico)'),
+    row('Registros considerados',String(s.count))
+  ].join('')+'<p class="muted" style="margin-top:10px">Inclui manutenções realizadas, abastecimentos e despesas, inclusive recorrentes pagas. Planejamentos não entram no total.</p>';
+}
+function renderV14Panels(){
+  applyListFilters();
+  renderBackupReminder();
+  renderTrips();
+  renderGuideCard();
+  renderVehicleIntervals();renderSaleReportCard();applyCollapsedCards();
+  renderPartHistory();
+  renderUpcomingServices();
+  renderFuelPriceChart();
+  renderChecklist();
+  renderFuelConsumption();
+  const en=$('#emptyStateNotice');
+  if(en){const empty=!(data.vehicles||[]).length;en.style.display=empty?'block':'none';en.textContent=empty?'Primeiros passos: 1) cadastre o veículo em Veículos; 2) registre a quilometragem atual; 3) lance a última troca de óleo em Manutenção, marcando as peças trocadas. Se já usava o app em outro endereço ou aparelho, importe o backup em Backup e dados.':''}
+  renderFuelKindSummary();
+  const v=activeVehicle();
+  renderOdometerStale(v);
+  renderRecurring();
+  renderVehicleCost(v);
+}
+function installBackgroundOptions(){
+  for(const [mode,key,K] of [['light','bgLightDataUrl','Light'],['dark','bgDarkDataUrl','Dark']]){
+    const label=mode==='light'?'claro':'escuro';
+    const input=document.getElementById('bg'+K+'Input');
+    const remove=document.getElementById('bg'+K+'Remove');
+    if(input)input.addEventListener('change',async e=>{
+      const f=e.target.files&&e.target.files[0];
+      e.target.value='';
+      if(!f)return;
+      try{
+        const url=await compressImageFile(f,900*1024);
+        if(!/^data:image\/(jpeg|png|webp);base64,/.test(url))throw new Error('formato não suportado.');
+        data.settings[key]=url;
+        applyTheme();
+        if(!persist('Imagem de fundo definida','Tema '+label)){refreshAll();return}
+        refreshAll();
+        notify('Imagem de fundo salva para o tema '+label+'.');
+      }catch(err){notify('Não foi possível usar esta imagem: '+err.message)}
+    });
+    if(remove)remove.addEventListener('click',()=>{
+      if(!data.settings[key])return;
+      delete data.settings[key];
+      delete data.settings[key.replace('DataUrl','BlobId')];
+      applyTheme();
+      if(persist('Imagem de fundo removida','Tema '+label))notify('Imagem de fundo removida do tema '+label+'.');
+      else refreshAll();
+    });
+  }
+}
+function installV14Events(){
+  document.addEventListener('click',e=>{
+    if(e.target.closest('#newRecurring')){openRecurringForm();return}
+    const p=e.target.closest('[data-recurring-pay]');if(p){payRecurring(p.dataset.recurringPay);return}
+    const ed=e.target.closest('[data-recurring-edit]');if(ed){openRecurringForm(ed.dataset.recurringEdit);return}
+    const dl=e.target.closest('[data-recurring-del]');if(dl){deleteRecurring(dl.dataset.recurringDel);return}
+    const sv=e.target.closest('[data-sell-vehicle]');if(sv){openSaleForm(sv.dataset.sellVehicle);return}
+  });
+}
+
+// ===== v1.5: venda ou baixa de veículo e comparação por tipo de combustível =====
+const FUEL_KINDS=['Gasolina','Etanol','Diesel','GNV','Outro'];
+const SALE_LABELS={sold:'venda',transferred:'transferência',written_off:'baixa'};
+function fuelKindField(r){
+  const cur=r.fuelKind||'';
+  return `<div class="field"><label for="f-kind">Combustível</label><select id="f-kind" name="fuelKind"><option value="">Não informado</option>${FUEL_KINDS.map(k=>`<option value="${esc(k)}" ${cur===k?'selected':''}>${esc(k)}</option>`).join('')}</select><small>Registre o combustível realmente colocado no tanque. Em carro flex, registre cada abastecimento separadamente.</small></div>`;
+}
+function openSaleForm(id){
+  const v=vehicleById(id);
+  if(!v||v.archived)return;
+  openModal(`Venda ou baixa: ${v.name}`,`<form id="saleForm"><div class="formgrid">
+    <div class="field full form-section"><strong>Tipo de saída</strong></div><div class="field full"><label for="s-type">Tipo *</label><select id="s-type"><option value="sold">Venda</option><option value="transferred">Transferência (sem valor)</option><option value="written_off">Baixa (perda total, sinistro ou desmanche)</option></select></div>
+    <div class="field"><label for="s-date">Data *</label><input id="s-date" type="date" required value="${today()}"></div>
+    <div class="field full form-section"><strong>Valor e observação</strong></div><div class="field"><label for="s-value">Valor recebido (R$)</label><input id="s-value" type="text" inputmode="decimal" data-decimal="1" min="0" step="0.01" value="0"><small>Só a venda registra valor recebido.</small></div>
+    <div class="field full"><label for="s-notes">Observação</label><input id="s-notes" maxlength="200" placeholder="Ex.: comprador, motivo ou número do boletim"></div>
+  </div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn danger">Confirmar</button></div></form>`);
+  $('#cancelForm').onclick=closeModal;
+  $('#saleForm').onsubmit=e=>{e.preventDefault();saveSale(id)};
+}
+async function saveSale(id){
+  const v=vehicleById(id);
+  if(!v||v.archived){closeModal();return}
+  const type=document.querySelector('#s-type').value;
+  const date=document.querySelector('#s-date').value;
+  const value=Number(document.querySelector('#s-value').value)||0;
+  const notes=document.querySelector('#s-notes').value.trim();
+  if(!date){notify('Informe a data.');return}
+  if(!(value>=0)){notify('Valor inválido.');return}
+  if(type!=='sold'&&value>0){notify('Só a venda registra valor recebido. Para transferência ou baixa, use 0.');return}
+  const label=SALE_LABELS[type]||'saída';
+  if(!await askConfirm(`Confirmar ${label} de "${v.name}" em ${fmtDate(date)}? O veículo sairá da lista ativa e todo o histórico será preservado.`))return;
+  v.archived=true;
+  v.saleInfo={type,date,value,notes,recordedAt:new Date().toISOString()};
+  if(v.isPrimary){v.isPrimary=false;const next=activeVehicles().find(x=>x.id!==id);if(next)next.isPrimary=true}
+  closeModal();
+  if(!persist('Veículo vendido ou baixado',`${v.name}: ${label}`)){refreshAll();return}
+  refreshAll();
+  notify('Registro salvo; histórico preservado.');
+}
+function saleLine(v){
+  const s=v.saleInfo;
+  const sum=vehicleCostSummary(v);
+  const unit=data.settings.distanceUnit;
+  const head={sold:'Vendido',transferred:'Transferido',written_off:'Baixado'}[s.type]||'Saiu da garagem';
+  const price=s.type==='sold'?` por ${money(s.value)}`:'';
+  const perKm=sum.costPerKm!==null?` · ${money(sum.costPerKm)}/${unit}`:'';
+  return `<small class="vehicle-count">${head} em ${fmtDate(s.date)}${price} · custo total ${money(sum.total)} · custo líquido ${money(sum.netCost)}${perKm}</small>`;
+}
+function fuelKindSummary(vehicleId){
+  const kindOf=r=>r.fuelKind||'Não informado';
+  const entries=[...data.fuel].filter(r=>r.vehicleId===vehicleId&&r.date).sort((a,b)=>(a.odometer?Number(a.odometer):Infinity)-(b.odometer?Number(b.odometer):Infinity)||a.date.localeCompare(b.date));
+  const valid=entries.filter(r=>Number(r.odometer)>0&&Number(r.liters)>0);
+  const full=valid.filter(r=>r.fullTank);
+  const by={};
+  const bucket=k=>by[k]||(by[k]={fills:0,liters:0,cost:0,distance:0,intLiters:0,intCost:0,intervals:0});
+  for(const r of valid){const x=bucket(kindOf(r));x.fills++;x.liters+=Number(r.liters);x.cost+=Number(r.cost)||0}
+  for(let i=1;i<full.length;i++){
+    const prev=full[i-1],cur=full[i];
+    const distance=Number(cur.odometer)-Number(prev.odometer);
+    const between=valid.filter(r=>Number(r.odometer)>Number(prev.odometer)&&Number(r.odometer)<=Number(cur.odometer));
+    const liters=between.reduce((s,r)=>s+Number(r.liters),0);
+    const cost=between.reduce((s,r)=>s+(Number(r.cost)||0),0);
+    if(distance>0&&liters>0){const x=bucket(kindOf(cur));x.distance+=distance;x.intLiters+=liters;x.intCost+=cost;x.intervals++}
+  }
+  return Object.entries(by).map(([kind,x])=>({kind,...x,
+    avgPrice:x.liters>0?x.cost/x.liters:null,
+    kmPerL:x.intLiters>0?x.distance/x.intLiters:null,
+    costPerKm:x.distance>0?x.intCost/x.distance:null})).sort((p,q)=>p.kind.localeCompare(q.kind));
+}
+function renderFuelKindSummary(){
+  const el=$('#fuelKindSummary');
+  if(!el)return;
+  const v=activeVehicle();
+  if(!v){el.innerHTML='';return}
+  const unit=data.settings.distanceUnit;
+  const rows=fuelKindSummary(v.id);
+  if(!rows.length){el.innerHTML='<p class="muted">Registre abastecimentos com litros e quilometragem para comparar.</p>';return}
+  const tbl=tableOrEmpty(rows.map(r=>`<tr><td><strong>${esc(r.kind)}</strong></td><td>${r.fills}</td><td>${Number(r.liters).toLocaleString('pt-BR',{maximumFractionDigits:1})} L</td><td>${r.avgPrice!==null?money(r.avgPrice)+'/L':'—'}</td><td>${r.kmPerL!==null?r.kmPerL.toLocaleString('pt-BR',{maximumFractionDigits:2})+' '+unit+'/L':'—'}</td><td>${r.costPerKm!==null?money(r.costPerKm)+'/'+unit:'—'}</td></tr>`),['Combustível','Abastecimentos','Litros','Preço médio','Consumo','Custo por km'],'Sem dados','');
+  const priced=rows.filter(r=>r.costPerKm!==null&&r.costPerKm>0);
+  let verdict='<p class="muted">Para comparar combustíveis, registre pelo menos dois trechos entre tanques cheios de tipos diferentes.</p>';
+  if(priced.length>=2){
+    const sorted=[...priced].sort((p,q)=>p.costPerKm-q.costPerKm);
+    const best=sorted[0],worst=sorted[sorted.length-1];
+    const pct=(worst.costPerKm/best.costPerKm-1)*100;
+    verdict=`<p><strong>Melhor custo por ${unit} no seu uso: ${esc(best.kind)}.</strong> ${esc(worst.kind)} custa ${pct.toLocaleString('pt-BR',{maximumFractionDigits:0})}% a mais por ${unit}. Base: ${best.intervals} trecho(s) para ${esc(best.kind)} e ${worst.intervals} para ${esc(worst.kind)}.${best.intervals<2||worst.intervals<2?' Amostra pequena: com menos de 2 trechos por tipo, a diferença pode mudar com o uso.':''}</p>`;
+  }
+  el.innerHTML=tbl+verdict+'<p class="muted" style="margin-top:8px">Cada trecho entre dois tanques cheios é atribuído ao combustível do abastecimento que fecha o trecho. Se o tanque misturar tipos, a comparação perde precisão.</p>';
+}
+
+function dataUrlToObjectUrl(dataUrl){
+  const [head,b64]=dataUrl.split(',');
+  const mime=(head.match(/^data:([^;]+)/)||[])[1]||'application/octet-stream';
+  const bin=atob(b64);const bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([bytes],{type:mime}));
+}
+function monthlyVariationRows(months,monthly){
+  return months.map(m=>{
+    const [y,mo]=m.split('-').map(Number);
+    const prev=(()=>{const d=new Date(y,mo-2,1);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')})();
+    const cur=monthly[m]||0;
+    if(!(prev in monthly))return `<tr><td>${esc(m)}</td><td>${money(cur)}</td><td>—</td></tr>`;
+    const base=monthly[prev];
+    const diff=cur-base;
+    const pct=base>0?` (${diff>=0?'+':''}${(diff/base*100).toLocaleString('pt-BR',{maximumFractionDigits:1})}%)`:'';
+    return `<tr><td>${esc(m)}</td><td>${money(cur)}</td><td>${diff>0?'+':''}${money(diff)}${pct}</td></tr>`;
+  }).join('');
+}
+// ===== v1.6: itens essenciais, revisão por peça e combustível pelos odômetros =====
+const SERVICE_PARTS=[
+  {key:'oil',label:'Óleo e filtro de óleo',km:10000,months:12,ref:'Referência genérica Honda (10.000 km ou 12 meses; uso severo: 5.000 km ou 6 meses). Confirme no manual do seu ano/modelo'},
+  {key:'air',label:'Filtro de ar',km:20000,months:null,ref:'Referência de manual de outra geração (Civic 2014): confirme no manual do seu ano/modelo'},
+  {key:'fuelFilter',label:'Filtro de combustível',km:10000,months:null,ref:'Referência de manual de outra geração (Civic 2014): confirme no manual do seu ano/modelo'},
+  {key:'plugs',label:'Velas de ignição (irídio)',km:60000,months:null,ref:'Referência de manual de outra geração (Civic 2014): confirme no manual do seu ano/modelo'},
+  {key:'belt',label:'Correia dentada',km:null,months:null,ref:'Intervalo não confirmado: informe em Configurações, conforme o manual do seu carro'},
+  {key:'tires',label:'Pneus (rodízio ou troca)',km:null,months:null,ref:'Sem intervalo de referência: defina no cadastro do veículo'},
+  {key:'brakes',label:'Pastilhas e discos de freio',km:null,months:null,ref:'Sem intervalo de referência: defina no cadastro do veículo'},
+  {key:'alignment',label:'Alinhamento e balanceamento',km:null,months:null,ref:'Sem intervalo de referência: defina no cadastro do veículo'}
+];
+function partInterval(p,vehicleId){const o=((vehicleById(vehicleId)||{}).intervals||{})[p.key];if(o&&(o.km||o.months))return {km:Number(o.km)||null,months:Number(o.months)||null};if(p.key==='belt')return {km:null,months:null};return {km:p.km,months:p.months}}
+function addMonthsIso(iso,m){const [y,mo,d]=iso.split('-').map(Number);return isoDate(new Date(y,mo-1+m,d,12))}
+function applyPartSchedules(rec,editId=null){
+  if(!Array.isArray(rec.parts)||!rec.parts.length)return;
+  const isNewer=m=>{const d=String(m.date||'').localeCompare(String(rec.date||''));return d>0||(d===0&&Number(m.odometer||0)>Number(rec.odometer||0))};
+  data.plannedServices=data.plannedServices||[];
+  for(const key of rec.parts){
+    const p=SERVICE_PARTS.find(x=>x.key===key);
+    if(!p)continue;
+    // Editar uma troca antiga não pode sobrescrever a revisão calculada a partir de uma troca mais recente
+    if((data.maintenance||[]).some(m=>m.id!==editId&&m.vehicleId===rec.vehicleId&&m.status!=='planned'&&Array.isArray(m.parts)&&m.parts.includes(key)&&isNewer(m)))continue;
+    data.plannedServices=data.plannedServices.filter(x=>!(x.autoPart===key&&x.vehicleId===rec.vehicleId));
+    const iv=partInterval(p,rec.vehicleId);
+    const odo=Number(rec.odometer)||0;
+    const nextOdometer=iv.km&&odo>0?odo+iv.km:'';
+    const nextDate=iv.months&&rec.date?addMonthsIso(rec.date,iv.months):'';
+    if(!nextOdometer&&!nextDate)continue;
+    const now=new Date().toISOString();
+    data.plannedServices.push({id:uid(),vehicleId:rec.vehicleId,title:'Revisão: '+p.label,status:'pending',priority:'normal',nextDate,nextOdometer,autoPart:key,shop:'',createdAt:now,updatedAt:now});
+  }
+}
+function checklistOf(vehicleId){return (data.checklist||[]).filter(x=>x.vehicleId===vehicleId)}
+function addChecklistItem(){
+  const inp=document.getElementById('checkNew');
+  const name=(inp&&inp.value||'').trim();
+  if(!name){notify('Digite o nome do item.');return}
+  const v=activeVehicle();
+  if(!v){notify('Selecione um veículo ativo.');return}
+  data.checklist=data.checklist||[];
+  if(data.checklist.some(x=>x.vehicleId===v.id&&x.name.toLowerCase()===name.toLowerCase())){notify('Este item já está na lista.');return}
+  data.checklist.push({id:uid(),vehicleId:v.id,name:name.slice(0,120),checked:false,createdAt:new Date().toISOString()});
+  if(!persist('Item essencial adicionado',name)){refreshAll();return}
+  refreshAll();
+}
+function toggleChecklist(id){
+  const it=(data.checklist||[]).find(x=>x.id===id);
+  if(!it)return;
+  it.checked=!it.checked;
+  if(!persist('Item essencial atualizado',it.name)){refreshAll();return}
+  refreshAll();
+}
+async function removeChecklist(id){
+  const it=(data.checklist||[]).find(x=>x.id===id);
+  if(!it)return;
+  if(!await askConfirm(`Remover "${it.name}" da lista?`))return;
+  data.checklist=data.checklist.filter(x=>x.id!==id);
+  if(!persist('Item essencial removido',it.name)){refreshAll();return}
+  refreshAll();
+}
+function renderChecklist(){
+  const el=$('#checklistPanel');
+  if(!el)return;
+  const v=activeVehicle();
+  if(!v){el.innerHTML='<p class="muted">Selecione um veículo ativo para montar a lista.</p>';return}
+  const items=checklistOf(v.id);
+  const ok=items.filter(x=>x.checked).length;
+  el.innerHTML='<div class="record-actions" style="margin-bottom:10px"><input id="checkNew" maxlength="120" placeholder="Ex.: triângulo, macaco, chave de roda" style="flex:1;min-width:0"><button class="btn small primary" id="checkAdd" type="button">Adicionar</button></div>'
+    +(items.length
+      ?`<p class="muted">${ok} de ${items.length} itens conferidos</p>`+items.map(x=>`<div class="setting-row"><label style="display:flex;gap:10px;align-items:center;min-width:0;cursor:pointer"><input type="checkbox" data-check-toggle="${esc(x.id)}" ${x.checked?'checked':''}><span style="${x.checked?'text-decoration:line-through;opacity:.75':''}">${esc(x.name)}</span></label><button class="btn small danger" data-check-del="${esc(x.id)}" type="button">Remover</button></div>`).join('')
+      :'<p class="muted">Nenhum item cadastrado. Adicione o que você considera essencial no carro.</p>');
+}
+function fuelConsumption(vehicleId){
+  const fills=data.fuel.filter(r=>r.vehicleId===vehicleId&&Number(r.odometer)>0).sort((a,b)=>Number(a.odometer)-Number(b.odometer));
+  const full=fills.filter(r=>r.fullTank===true&&Number(r.liters)>0);
+  const rows=[];
+  let realL=0,realD=0;
+  for(let i=1;i<full.length;i++){
+    const a=full[i-1],b=full[i];
+    const d=Number(b.odometer)-Number(a.odometer);
+    if(d<=0)continue;
+    const L=fills.filter(r=>Number(r.odometer)>Number(a.odometer)&&Number(r.odometer)<=Number(b.odometer)).reduce((s,r)=>s+(Number(r.liters)||0),0);
+    if(!(L>0))continue;
+    rows.push({from:a.date,to:b.date,km:d,liters:L,kind:'real'});
+    realL+=L;realD+=d;
+  }
+  const base=realD>0&&realL>0?realD/realL:null;
+  const lastKm=odometerSeries(vehicleId).reduce((m,x)=>Math.max(m,x.km),0);
+  if(full.length){
+    const last=full[full.length-1];
+    const d=lastKm-Number(last.odometer);
+    if(d>0)rows.push({from:last.date,to:'última leitura',km:d,liters:base?d/base:null,kind:base?'estimado':'sem base'});
+  }
+  const estL=rows.filter(r=>r.kind==='estimado').reduce((s,r)=>s+r.liters,0);
+  return {rows,realL,estL,base,hasFull:full.length>0,lastKm};
+}
+function renderFuelConsumption(){
+  const el=$('#fuelConsumptionPanel');
+  if(!el)return;
+  const v=activeVehicle();
+  if(!v){el.innerHTML='';return}
+  const c=fuelConsumption(v.id);
+  if(!c.hasFull){el.innerHTML='<p class="muted">Marque abastecimentos como tanque cheio e informe os litros. Com dois tanques cheios registrados, o app calcula o consumo real e estima o combustível gasto nas leituras seguintes.</p>';return}
+  const unit=data.settings.distanceUnit;
+  const fmtL=n=>n==null?'—':Number(n).toLocaleString('pt-BR',{maximumFractionDigits:1})+' L';
+  const summary=`<div class="setting-row"><div><strong>Litros reais (abastecimentos)</strong><small>Entre tanques cheios</small></div><div>${fmtL(c.realL)}</div></div>`
+    +`<div class="setting-row"><div><strong>Litros estimados (trecho em aberto)</strong><small>Do último tanque cheio até a última leitura</small></div><div>${fmtL(c.estL)}</div></div>`
+    +`<div class="setting-row"><div><strong>Consumo médio real</strong><small>Base usada na estimativa</small></div><div>${c.base?c.base.toLocaleString('pt-BR',{maximumFractionDigits:2})+' '+unit+'/L':'—'}</div></div>`;
+  const tbl=tableOrEmpty(c.rows.map(r=>`<tr><td>${esc(fmtDate(r.from))} → ${esc(r.to==='última leitura'?r.to:fmtDate(r.to))}</td><td>${Number(r.km).toLocaleString('pt-BR')} ${unit}</td><td>${r.liters==null?'—':fmtL(r.liters)}</td><td>${r.kind==='real'?'Real':r.kind==='estimado'?'Estimativa':'Sem base'}</td></tr>`),['Período','Distância','Litros','Origem'],'Sem trechos','');
+  el.innerHTML=summary+tbl;
+}
+function installSettingsEvents(){
+  document.addEventListener('click',e=>{if(e.target.closest('#confirmOilBtn')){const v=activeVehicle();if(!v)return;v.intervals=v.intervals||{};v.intervals.oil={km:10000,months:12,confirmed:true};scheduleOilChange(v);if(!persist('Troca de óleo confirmada',v.name)){refreshAll();return}refreshAll();notify('Troca de óleo confirmada: 10.000 km / 12 meses.')}});
+}
+function installV16Events(){
+  document.addEventListener('click',e=>{
+    if(e.target.closest('#checkAdd')){addChecklistItem();return}
+    const del=e.target.closest('[data-check-del]');
+    if(del){removeChecklist(del.dataset.checkDel);return}
+  });
+  document.addEventListener('change',e=>{
+    const t=e.target.closest&&e.target.closest('[data-check-toggle]');
+    if(t){toggleChecklist(t.dataset.checkToggle);return}
+  });
+}
+// ===== v1.7: litros calculados a partir do preço do litro e do valor total =====
+// 3.2.0: aceita 1.234,56 / 1234,56 / 1234.56 / 1,234.56. Ponto sozinho com 1 ocorrência continua sendo decimal (ex.: 5.899/L).
+function parseDecStr(v){
+  let s=String(v==null?'':v).trim().replace(/^R\$/i,'').replace(/\s/g,'');
+  if(s==='')return '';
+  const nc=(s.match(/,/g)||[]).length,nd=(s.match(/\./g)||[]).length;
+  if(nc&&nd){
+    const dec=s.lastIndexOf(',')>s.lastIndexOf('.')?',':'.',th=dec===','?'.':',';
+    const parts=s.split(dec);if(parts.length!==2)return null;
+    const intRe=th==='.'?/^\d{1,3}(\.\d{3})+$/:/^\d{1,3}(,\d{3})+$/;
+    if(!intRe.test(parts[0]))return null;
+    s=parts[0].split(th).join('')+'.'+parts[1];
+  }else if(nc){if(nc>1)return null;s=s.replace(',','.')}
+  else if(nd>1){if(!/^\d{1,3}(\.\d{3})+$/.test(s))return null;s=s.split('.').join('')}
+  return /^\d+(\.\d+)?$/.test(s)?s:null;
+}
+function parseDec(v){const r=parseDecStr(v);return r===null||r===''?NaN:Number(r)}
+function installSheets(){
+  const sheets=['#moreSheet','#fabSheet'];
+  const closeSheets=()=>sheets.forEach(q=>$(q).classList.remove('open'));
+  const open=(q,btn)=>{closeSheets();$(q).classList.add('open');btn&&btn.setAttribute('aria-expanded','true');setTimeout(()=>{const f=$(q).querySelector('button');f&&f.focus()},30)};
+  document.addEventListener('click',e=>{
+    if(e.target.closest('#moreNavBtn')){open('#moreSheet',$('#moreNavBtn'));return}
+    if(e.target.closest('#fabBtn')){open('#fabSheet',$('#fabBtn'));return}
+    if(e.target.classList.contains('sheet-back')||e.target.closest('.sheet button')){closeSheets();$('#moreNavBtn').removeAttribute('aria-expanded');$('#fabBtn').removeAttribute('aria-expanded')}
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sheets.some(q=>$(q).classList.contains('open'))){closeSheets();e.stopPropagation()}},true);
+}
+function installTableLabels(){
+  let pending=false;
+  new MutationObserver(()=>{if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;labelTables()})}).observe($('#app'),{childList:true,subtree:true});
+  labelTables();
+}
+function installMoreMenus(){
+  document.addEventListener('click',e=>{
+    const inside=e.target.closest('.more-menu');
+    document.querySelectorAll('.more-menu[open]').forEach(d=>{if(d!==inside||e.target.closest('.more-menu-list button'))d.removeAttribute('open')});
+  });
+}
+function installUiEvents(){
+  document.addEventListener('click',e=>{if(e.target.closest('[data-more-rows]')){rowLimit+=200;renderPage(currentPage())}});
+  window.addEventListener('scroll',()=>document.body.classList.toggle('topbar-compact',window.scrollY>60),{passive:true});
+}
+function installDecimalInputs(){
+  document.addEventListener('submit',e=>{
+    const f=e.target;
+    for(const i of f.querySelectorAll('input[data-decimal]')){
+      const v=parseDecStr(i.value);
+      if(v===null){notify('Valor numérico inválido. Exemplos aceitos: 1.234,56 · 1234,56 · 89,90.');e.preventDefault();e.stopImmediatePropagation();i.focus();return}
+      i.value=v;
+    }
+  },true);
+}
+function recalcFuel(source){
+  const pEl=document.getElementById('f-price'), tEl=document.getElementById('f-cost'), lEl=document.getElementById('f-liters');
+  if(!pEl||!tEl||!lEl)return;
+  const price=parseDec(pEl.value), total=parseDec(tEl.value), liters=parseDec(lEl.value);
+  if(source==='liters'){
+    if(price>0&&liters>0)tEl.value=(Math.round(liters*price*100)/100).toFixed(2);
+  }else if(price>0&&total>0){
+    lEl.value=String(Math.round(total/price*1000)/1000);
+  }
+}
+function installV17Events(){
+  document.addEventListener('keydown',trapModalFocus);
+  const darkMq=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)');
+  if(darkMq){
+    const onSystemThemeChange=()=>{if(data.settings.theme==='system')applyTheme()};
+    if(darkMq.addEventListener)darkMq.addEventListener('change',onSystemThemeChange);
+    else if(darkMq.addListener)darkMq.addListener(onSystemThemeChange);
+  }
+  document.addEventListener('input',e=>{
+    const id=e.target&&e.target.id;
+    if(id==='f-price'||id==='f-cost')recalcFuel('total');
+    else if(id==='f-liters')recalcFuel('liters');
+  });
+}
+// ===== v1.8: próximas revisões no Início e preço do litro (tabela e gráfico) =====
+function upcomingServices(){
+  const today0=new Date(); today0.setHours(12,0,0,0);
+  const out=[];
+  for(const p of data.plannedServices||[]){
+    if(p.status==='completed')continue;
+    const v=vehicleById(p.vehicleId);
+    if(!v||v.archived)continue;
+    let dueDays=null,dueKm=null,overdue=false,soon=false;
+    if(p.nextDate){
+      const d=Math.round((new Date(p.nextDate+'T12:00:00')-today0)/864e5);
+      dueDays=d; if(d<0)overdue=true; if(d<=30)soon=true;
+    }
+    if(Number(p.nextOdometer)>0){
+      const k=Number(p.nextOdometer)-currentOdometer(v.id);
+      dueKm=k; if(k<=0)overdue=true; if(k<=1000)soon=true;
+    }
+    if(!soon&&!overdue)continue;
+    out.push({p,v,dueDays,dueKm,overdue});
+  }
+  return out.sort((a,b)=>(b.overdue-a.overdue)||((a.dueDays??99999)-(b.dueDays??99999)));
+}
+function renderUpcomingServices(){
+  const el=$('#upcomingServicesPanel');
+  if(!el)return;
+  const items=upcomingServices();
+  if(!items.length){el.innerHTML='<p class="muted">Nenhuma revisão vencida ou perto de vencer (30 dias ou 1.000 km).</p>';return}
+  const unit=data.settings.distanceUnit;
+  el.innerHTML=items.map(({p,v,dueDays,dueKm,overdue})=>{
+    const parts=[];
+    if(dueDays!==null)parts.push(dueDays<0?`vencida há ${-dueDays} dia(s)`:dueDays===0?'vence hoje':`vence em ${dueDays} dia(s) (${fmtDate(p.nextDate)})`);
+    if(dueKm!==null)parts.push(dueKm<=0?`quilometragem atingida (${Number(p.nextOdometer).toLocaleString('pt-BR')} ${unit})`:`faltam ${Number(dueKm).toLocaleString('pt-BR')} ${unit}`);
+    return `<div class="setting-row"><div style="min-width:0"><strong>${esc(p.title)}</strong><small>${esc(v.name)} · ${esc(parts.join(' · '))}</small></div><span class="pill ${overdue?'red':'amber'}">${overdue?'Vencida':'Próxima'}</span></div>`;
+  }).join('');
+}
+function renderFuelPriceChart(){
+  const el=$('#fuelPriceChart');
+  if(!el)return;
+  const v=activeVehicle();
+  if(!v){el.innerHTML='';return}
+  const pts=data.fuel.filter(r=>r.vehicleId===v.id&&Number(r.unitPrice)>0&&r.date).sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({d:r.date,p:Number(r.unitPrice)}));
+  if(pts.length<2){el.innerHTML='<p class="muted">Registre pelo menos dois abastecimentos com preço do litro para ver a evolução.</p>';return}
+  // 3.3.0: 1 unidade do desenho = 1 pixel da tela (texto sempre com 12 px ou mais), eixo Y com valores, datas no eixo X.
+  const W=Math.max(300,Math.min(900,Math.round(el.clientWidth||640))),H=W<480?230:260;
+  const L=64,R=16,T=18,B=34;
+  const rawMin=Math.min(...pts.map(x=>x.p)),rawMax=Math.max(...pts.map(x=>x.p));
+  const padv=(rawMax-rawMin)*.12||rawMax*.05||.1,min=Math.max(0,rawMin-padv),max=rawMax+padv,span=max-min||1;
+  const X=i=>L+i*(W-L-R)/(pts.length-1);
+  const Y=val=>T+(1-(val-min)/span)*(H-T-B);
+  const ticks=[0,1,2,3].map(k=>min+span*k/3);
+  const grid=ticks.map(t=>`<line class="grid-line" x1="${L}" x2="${W-R}" y1="${Y(t).toFixed(1)}" y2="${Y(t).toFixed(1)}"/><text class="tick" x="${L-8}" y="${(Y(t)+4).toFixed(1)}" font-size="12" text-anchor="end">${money(t)}</text>`).join('');
+  const line=pts.map((q,i)=>`${X(i).toFixed(1)},${Y(q.p).toFixed(1)}`).join(' ');
+  const showDots=pts.length<=40;
+  const dots=showDots?pts.map((q,i)=>`<circle class="dot" cx="${X(i).toFixed(1)}" cy="${Y(q.p).toFixed(1)}" r="4.5"><title>${esc(fmtDate(q.d))}: ${money(q.p)}/L</title></circle>`).join(''):'';
+  const xl=[0,Math.floor((pts.length-1)/2),pts.length-1].filter((v2,i,a)=>a.indexOf(v2)===i);
+  const xlabels=xl.map((i,k)=>`<text class="tick" x="${X(i).toFixed(1)}" y="${H-10}" font-size="12" text-anchor="${k===0?'start':k===xl.length-1?'end':'middle'}">${esc(fmtDate(pts[i].d))}</text>`).join('');
+  const avg=pts.reduce((s,q)=>s+q.p,0)/pts.length;
+  const last=pts[pts.length-1];
+  el.innerHTML=`<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução do preço do litro, de ${money(pts[0].p)} em ${esc(fmtDate(pts[0].d))} a ${money(last.p)} em ${esc(fmtDate(last.d))}">${grid}<line class="axis-line" x1="${L}" x2="${W-R}" y1="${H-B}" y2="${H-B}"/><polyline class="series" points="${line}"/>${dots}${xlabels}</svg><p class="muted">Média: ${money(avg)}/L · Último: ${money(last.p)}/L em ${esc(fmtDate(last.d))} · Mínimo: ${money(rawMin)}/L · Máximo: ${money(rawMax)}/L</p>`;
+}
+// ===== v1.9: histórico por peça e foco preso no formulário =====
+function partHistory(vehicleId){
+  const done=(data.maintenance||[]).filter(m=>m.vehicleId===vehicleId&&m.status!=='planned'&&Array.isArray(m.parts));
+  return SERVICE_PARTS.map(p=>{
+    const hits=done.filter(m=>m.parts.includes(p.key)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+    const next=(data.plannedServices||[]).filter(x=>x.autoPart===p.key&&x.vehicleId===vehicleId&&x.status!=='completed')[0]||null;
+    return {p,last:hits[0]||null,next,count:hits.length};
+  });
+}
+function renderPartHistory(){
+  const el=$('#partHistoryPanel');
+  if(!el)return;
+  const v=activeVehicle();
+  if(!v){el.innerHTML='';return}
+  const unit=data.settings.distanceUnit;
+  const rows=partHistory(v.id).map(({p,last,next,count})=>{
+    const lastTxt=last?fmtDate(last.date)+(Number(last.odometer)>0?' · '+Number(last.odometer).toLocaleString('pt-BR')+' '+unit:''):'Sem registro';
+    const nextTxt=next?[next.nextDate?fmtDate(next.nextDate):'',Number(next.nextOdometer)>0?Number(next.nextOdometer).toLocaleString('pt-BR')+' '+unit:''].filter(Boolean).join(' · ')||'Sem data ou km':'Sem revisão programada';
+    return `<tr><td><strong>${esc(p.label)}</strong></td><td>${esc(lastTxt)}</td><td>${esc(nextTxt)}</td><td>${count}</td></tr>`;
+  });
+  el.innerHTML=tableOrEmpty(rows,['Peça','Última troca','Próxima revisão','Trocas'],'Nenhuma peça registrada','Marque as peças trocadas ao registrar uma manutenção.');
+}
+function trapModalFocus(e){
+  if(e.key!=='Tab')return;
+  const conf=document.getElementById('confirmBack');
+  const back=(conf&&conf.classList.contains('open'))?conf:document.getElementById('modalBack');
+  if(!back||!back.classList.contains('open'))return;
+  const box=back.querySelector('.modal');
+  if(!box)return;
+  const f=[...box.querySelectorAll('button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),a[href]')].filter(x=>x.offsetParent!==null);
+  if(!f.length){e.preventDefault();box.focus();return}
+  const first=f[0],last=f[f.length-1];
+  const inside=box.contains(document.activeElement);
+  if(e.shiftKey&&(!inside||document.activeElement===first)){e.preventDefault();last.focus()}
+  else if(!e.shiftKey&&(!inside||document.activeElement===last)){e.preventDefault();first.focus()}
+}
+// ===== v1.7: intervalos por veículo, relatório de venda, alerta de km e cartões recolhíveis =====
+const KM_JUMP_LIMIT=5000;
+const COLLAPSIBLE=['Histórico por peça','Itens essenciais do carro','Custo do veículo ativo','Despesas recorrentes'];
+const DEFAULT_COLLAPSED=[];
+function ensurePanelCard(pageId,panelId,title){const page=document.getElementById(pageId);if(!page)return null;let el=document.getElementById(panelId);if(!el){const c=document.createElement('div');c.className='card';c.style.marginTop='18px';c.innerHTML='<div class="cardhead"><h3>'+title+'</h3></div><div id="'+panelId+'"></div>';page.appendChild(c);el=document.getElementById(panelId)}return el}
+function renderVehicleIntervals(){
+  const el=ensurePanelCard('page-settings','vehicleIntervalsPanel','Intervalos de revisão do veículo ativo');if(!el)return;
+  const v=activeVehicle();
+  if(!v){el.innerHTML='<p class="muted">Cadastre um veículo para configurar os intervalos.</p>';return}
+  const iv=v.intervals||{};
+  const oilOk=!!((v.intervals||{}).oil||{}).confirmed;
+  el.innerHTML='<p class="muted">Veículo: '+esc(v.name)+'. Campo vazio = intervalo de referência. Confirme os valores no manual do seu carro.</p>'+(oilOk?'<p class="muted">Troca de óleo confirmada no manual deste veículo.</p>':'<div class="setting-row"><div><strong>Troca de óleo: 10.000 km / 12 meses</strong><small>Confere com o manual deste veículo?</small></div><button class="btn small" id="confirmOilBtn" type="button">Confirmar</button></div>')+SERVICE_PARTS.map(p=>{const o=iv[p.key]||{};const d=partInterval(p,null);return '<div class="setting-row"><div style="min-width:0"><strong>'+esc(p.label)+'</strong><small>Referência: '+(d.km?d.km.toLocaleString('pt-BR')+' km':'—')+(d.months?' / '+d.months+' meses':'')+'</small></div><div style="display:flex;gap:6px"><input type="number" min="0" step="1" data-int-part="'+p.key+'" data-int-field="km" placeholder="km" value="'+esc(o.km??'')+'" style="max-width:100px"><input type="number" min="0" step="1" data-int-part="'+p.key+'" data-int-field="months" placeholder="meses" value="'+esc(o.months??'')+'" style="max-width:90px"></div></div>'}).join('');
+}
+function saveVehicleInterval(inp){
+  const v=activeVehicle();if(!v)return;
+  const key=inp.dataset.intPart,f=inp.dataset.intField;
+  v.intervals=v.intervals||{};const o=v.intervals[key]=v.intervals[key]||{};
+  const n=inp.value.trim()?Math.max(0,Math.trunc(Number(inp.value))):'';
+  if(n==='')delete o[f];else o[f]=n;
+  if(!Object.keys(o).length)delete v.intervals[key];
+  if(!persist('Intervalo de revisão alterado',v.name+': '+key)){refreshAll();return}
+  notify('Intervalo salvo para '+v.name+'.');
+}
+function renderSaleReportCard(){const el=ensurePanelCard('page-reports','saleReportPanel','Relatório para venda');if(el&&!el.firstChild)el.innerHTML='<p class="muted">Resumo imprimível do veículo ativo: custos, manutenções e documentos. Use Imprimir para salvar em PDF.</p><button class="btn primary" id="saleReportBtn" type="button">Gerar relatório do veículo ativo</button>'}
+function openSaleReport(){
+  const v=activeVehicle();if(!v){notify('Selecione um veículo.');return}
+  const s=vehicleCostSummary(v),unit=data.settings.distanceUnit;
+  const maint=data.maintenance.filter(m=>m.vehicleId===v.id&&m.status!=='planned').sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const fuel=data.fuel.filter(r=>r.vehicleId===v.id);const liters=fuel.reduce((t,r)=>t+(Number(r.liters)||0),0);
+  const docs=data.documents.filter(d=>d.vehicleId===v.id);
+  const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório '+esc(v.name)+'</title><style>body{font:14px Arial,sans-serif;margin:24px;color:#111}h1{font-size:22px}h2{font-size:16px;border-bottom:2px solid #0a5ad0;padding-bottom:4px;margin-top:22px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:5px 7px;text-align:left;font-size:13px}th{background:#e8f0fb}@media print{button{display:none}}</style></head><body><button id="printBtn">Imprimir ou salvar em PDF</button><h1>Relatório do veículo: '+esc(v.name)+'</h1><p>'+[v.year,v.color,v.plate?'Placa '+v.plate:''].filter(Boolean).map(esc).join(' · ')+'</p><p>Quilometragem atual: <strong>'+currentOdometer(v.id).toLocaleString('pt-BR')+' '+unit+'</strong> · Gerado em '+fmtDate(today())+'</p><h2>Resumo de custos</h2><table><tr><th>Custo total registrado</th><td>'+money(s.total)+'</td></tr><tr><th>Custo por '+unit+'</th><td>'+(s.costPerKm!==null?money(s.costPerKm):'Indisponível')+'</td></tr><tr><th>Combustível</th><td>'+fuel.length+' abastecimento(s), '+liters.toLocaleString('pt-BR',{maximumFractionDigits:1})+' L</td></tr></table><h2>Manutenções realizadas</h2>'+(maint.length?'<table><tr><th>Data</th><th>Serviço</th><th>'+unit+'</th><th>Valor</th></tr>'+maint.map(m=>'<tr><td>'+esc(fmtDate(m.date))+'</td><td>'+esc(m.title||'')+'</td><td>'+(Number(m.odometer)>0?Number(m.odometer).toLocaleString('pt-BR'):'—')+'</td><td>'+money(m.cost||0)+'</td></tr>').join('')+'</table>':'<p>Nenhuma manutenção registrada.</p>')+'<h2>Documentos</h2>'+(docs.length?'<table><tr><th>Documento</th><th>Vencimento</th></tr>'+docs.map(d=>'<tr><td>'+esc(d.title||'')+'</td><td>'+(d.expiresOn?esc(fmtDate(d.expiresOn)):'—')+'</td></tr>').join('')+'</table>':'<p>Nenhum documento cadastrado.</p>')+'</body></html>';
+  const u=URL.createObjectURL(new Blob([html],{type:'text/html'}));const rw=window.open(u,'_blank');if(rw){let tries=0;const t=setInterval(()=>{try{const b=rw.document&&rw.document.getElementById('printBtn');if(b){b.addEventListener('click',()=>rw.print());clearInterval(t)}else if(++tries>40)clearInterval(t)}catch(e){clearInterval(t)}},100)}setTimeout(()=>URL.revokeObjectURL(u),120000);
+}
+let kmGuardBypass=false;
+function kmJumpGuard(e){const f=e.target;if(!(f&&f.tagName==='FORM')||kmGuardBypass)return;const inp=f.querySelector('input[name=odometer],#dashboardOdometerKm');if(!inp||!inp.value)return;const sel=f.querySelector('select[name=vehicleId]');const vid=sel?sel.value:activeVehicle()?.id;const cur=currentOdometer(vid),val=Number(inp.value);if(cur>0&&val-cur>KM_JUMP_LIMIT){e.preventDefault();e.stopImmediatePropagation();askConfirm('A quilometragem informada ('+val.toLocaleString('pt-BR')+') é '+(val-cur).toLocaleString('pt-BR')+' km maior que a última registrada ('+cur.toLocaleString('pt-BR')+'). Confirmar?').then(ok=>{if(ok){kmGuardBypass=true;try{f.requestSubmit()}finally{kmGuardBypass=false}}})}}
+function collapsedState(){try{return JSON.parse(localStorage.getItem('cgCollapsed')||'{}')}catch(e){return {}}}
+function applyCollapsedCards(){
+  const st=collapsedState();
+  document.querySelectorAll('.section .card').forEach(c=>{
+    const h=c.querySelector(':scope>.cardhead h3');if(!h)return;
+    const t=h.textContent.trim();if(!COLLAPSIBLE.includes(t))return;
+    const body=c.children[1];if(!body)return;
+    const col=t in st?st[t]:DEFAULT_COLLAPSED.includes(t);
+    body.style.display=col?'none':'';h.dataset.collapsible='1';h.dataset.state=col?'closed':'open';h.setAttribute('role','button');h.tabIndex=0;h.setAttribute('aria-expanded',String(!col));
+  });
+}
+function toggleCollapsedCard(t){const st=collapsedState();const cur=t in st?st[t]:DEFAULT_COLLAPSED.includes(t);st[t]=!cur;try{localStorage.setItem('cgCollapsed',JSON.stringify(st))}catch(e){}applyCollapsedCards()}
+function installV18Events(){
+  document.addEventListener('submit',kmJumpGuard,true);
+  document.addEventListener('click',e=>{if(e.target.closest('#saleReportBtn')){openSaleReport();return}const h=e.target.closest('h3[data-collapsible]');if(h)toggleCollapsedCard(h.textContent.trim())});
+  document.addEventListener('change',e=>{const i=e.target.closest&&e.target.closest('[data-int-part]');if(i)saveVehicleInterval(i)});
+  document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const h=e.target.closest&&e.target.closest('h3[data-collapsible]');if(h){e.preventDefault();toggleCollapsedCard(h.textContent.trim())}});
+}
+// ===== v1.8: guia "Primeiros passos" (progresso automático) =====
+function guideSteps(){
+  const v=activeVehicle();
+  const vehicles=(data.vehicles||[]).filter(x=>!x.archived);
+  const readings=v?odometerSeries(v.id).filter(x=>x.km>0):[];
+  return [
+    {key:'vehicle',label:'Cadastrar o veículo',done:vehicles.length>0,page:'vehicles'},
+    {key:'odometer',label:'Registrar a quilometragem atual',done:readings.length>0,page:'dashboard'},
+    {key:'oil',label:'Lançar a última troca de óleo, marcando as peças trocadas',done:!!v&&(data.maintenance||[]).some(m=>m.vehicleId===v.id&&m.status!=='planned'&&Array.isArray(m.parts)&&m.parts.includes('oil')),page:'maintenance'},
+    {key:'documents',label:'Cadastrar os documentos (CRLV, seguro, licenciamento)',done:!!v&&(data.documents||[]).some(d=>d.vehicleId===v.id),page:'documents'},
+    {key:'intervals',label:'Conferir os intervalos de revisão no manual do carro',done:!!v&&!!v.intervals&&Object.keys(v.intervals).length>0,page:'settings'}
+  ];
+}
+function renderGuideCard(){
+  const el=$('#guideCard');
+  if(!el)return;
+  const steps=guideSteps();
+  const done=steps.filter(s=>s.done).length;
+  if(data.settings.guideDismissed||done===steps.length){el.style.display='none';el.innerHTML='';return}
+  const pct=Math.round(done/steps.length*100);
+  el.style.display='';
+  el.innerHTML='<div class="cardhead"><h3>Primeiros passos</h3><button class="btn small" id="guideSkip" type="button">Pular guia</button></div>'
+    +'<p class="muted">'+done+' de '+steps.length+' concluídos</p>'
+    +'<div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><span style="width:'+pct+'%"></span></div>'
+    +steps.filter(s=>!s.done).map(s=>'<div class="setting-row"><div style="min-width:0"><strong>'+esc(s.label)+'</strong></div>'+(s.done?'<span class="pill green">Feito</span>':'<button class="btn small" data-guide-go="'+s.page+'" type="button">Ir</button>')+'</div>').join('')
+    +'<div style="margin-top:12px"><button class="btn small" id="guideImport" type="button">Importar backup de outro aparelho</button></div>';
+}
+function goToPage(name){const b=[...document.querySelectorAll('button[data-page]')].find(x=>x.dataset.page===name);if(b)b.click()}
+function installGuideEvents(){
+  document.addEventListener('click',e=>{
+    if(e.target.closest('#guideSkip')){data.settings.guideDismissed=true;if(!persist('Primeiros passos ocultados',''))refreshAll();else refreshAll();return}
+    if(e.target.closest('#guideReopen')){data.settings.guideDismissed=false;if(!persist('Primeiros passos reabertos',''))refreshAll();else refreshAll();return}
+    if(e.target.closest('#guideImport')){goToPage('backup');return}
+    const go=e.target.closest('[data-guide-go]');
+    if(go){goToPage(go.dataset.guideGo);return}
+  });
+}
+// ===== v2.0: próxima troca de óleo calculada a partir do cadastro do veículo =====
+function scheduleOilChange(v){
+  if(!v)return;
+  data.plannedServices=(data.plannedServices||[]).filter(x=>!(x.autoPart==='oil'&&x.vehicleId===v.id&&x.autoSource==='vehicle'));
+  const REF_OIL={km:10000,months:12};
+  const informado=(v.intervals||{}).oil||{};
+  const estimado=!(Number(informado.km)>0||Number(informado.months)>0);
+  const iv=estimado?REF_OIL:{km:Number(informado.km)||null,months:Number(informado.months)||null};
+  const km=Number(v.lastOilKm)>0?Number(v.lastOilKm):0;
+  const date=v.lastOilDate||'';
+  const nextOdometer=iv.km&&km?km+Number(iv.km):'';
+  const nextDate=iv.months&&date?addMonthsIso(date,Number(iv.months)):'';
+  if(!nextOdometer&&!nextDate)return;
+  const now=new Date().toISOString();
+  const titulo=estimado?'Troca de óleo (referência 10.000 km / 12 meses: confirme no manual)':(informado.confirmed?'Troca de óleo (confirmada no manual)':'Troca de óleo (cadastro do veículo)');
+  data.plannedServices.push({id:uid(),vehicleId:v.id,title:titulo,status:'pending',priority:'normal',nextDate,nextOdometer,autoPart:'oil',autoSource:'vehicle',estimated:estimado,shop:'',createdAt:now,updatedAt:now});
+}
+function b64FromBytes(u8){let t='';const CH=0x8000;for(let i=0;i<u8.length;i+=CH)t+=String.fromCharCode.apply(null,u8.subarray(i,i+CH));return btoa(t)}
+function bytesFromB64(b){const bin=atob(b);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u}
+async function deriveBackupKey(password,salt,iterations){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function encryptBackup(backup,password){const iterations=250000;const salt=crypto.getRandomValues(new Uint8Array(16));const iv=crypto.getRandomValues(new Uint8Array(12));const key=await deriveBackupKey(password,salt,iterations);const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(backup)));return {format:'CivicGarageBackupEncrypted',schemaVersion:1,exportedAt:backup.exportedAt,kdf:'PBKDF2-SHA256',iterations,salt:b64FromBytes(salt),iv:b64FromBytes(iv),cipher:'AES-256-GCM',data:b64FromBytes(new Uint8Array(ct))}}
+async function decryptBackup(env,password){if(!env||!env.iterations||!env.salt||!env.iv||!env.data)throw Error('Arquivo cifrado incompleto.');const key=await deriveBackupKey(password,bytesFromB64(env.salt),Number(env.iterations));let pt;try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytesFromB64(env.iv)},key,bytesFromB64(env.data))}catch(e){throw Error('Senha incorreta ou arquivo alterado.')}return JSON.parse(new TextDecoder().decode(pt))}
+// ===== v2.5: viagens (consumo e custo por trecho) =====
+function tripList(){
+  const rs=(data.readings||[]).filter(r=>r.tripId);
+  const ids=[...new Set(rs.map(r=>r.tripId))];
+  return ids.map(id=>{
+    const sa=rs.find(r=>r.tripId===id&&r.type==='saida'), ch=rs.find(r=>r.tripId===id&&r.type==='chegada');
+    if(!sa||!ch)return null;
+    return {id,vehicleId:sa.vehicleId,startDate:sa.date,endDate:ch.date,notes:sa.notes||'',extra:Number(sa.extra)||0,startKm:Number(sa.km),endKm:Number(ch.km)};
+  }).filter(Boolean);
+}
+function tripKms(t){
+  const rs=(data.readings||[]).filter(r=>r.tripId===t.id);
+  const sa=rs.find(r=>r.type==='saida'), ch=rs.find(r=>r.type==='chegada');
+  if(sa&&ch)return {startKm:Number(sa.km),endKm:Number(ch.km)};
+  return {startKm:Number(t.startKm),endKm:Number(t.endKm)};
+}
+function tripStats(t){
+  const k=tripKms(t);
+  const fuel=(data.fuel||[]).filter(r=>r.vehicleId===t.vehicleId&&Number(r.odometer)>k.startKm&&Number(r.odometer)<=k.endKm);
+  const liters=fuel.reduce((x,r)=>x+(Number(r.liters)||0),0);
+  const fuelCost=fuel.reduce((x,r)=>x+(Number(r.cost)||0),0);
+  const dist=k.endKm-k.startKm;
+  return {dist,liters,fuelCost,kmPerL:liters>0?dist/liters:null,costPerKm:dist>0&&fuelCost>0?fuelCost/dist:null,fills:fuel.length};
+}
+function openTripForm(){
+  const vs=activeVehicles();
+  if(!vs.length){notify('Cadastre um veículo antes de registrar uma viagem.');return}
+  const v=activeVehicle();
+  const kmIni=v?(currentOdometer(v.id)||''):'';
+  openModal('Nova viagem',`<form id="tripForm"><div class="formgrid">
+    <div class="field full form-section"><strong>Trecho</strong></div>
+    <div class="field full"><label for="tr-vehicle">Veículo *</label><select id="tr-vehicle">${vs.map(x=>`<option value="${esc(x.id)}" ${v&&v.id===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="tr-start-date">Data de saída *</label><input id="tr-start-date" type="date" required value="${today()}"></div>
+    <div class="field"><label for="tr-end-date">Data de chegada *</label><input id="tr-end-date" type="date" required value="${today()}"></div>
+    <div class="field"><label for="tr-start-km">Km de saída *</label><input id="tr-start-km" type="number" min="0" step="1" required value="${kmIni}"></div>
+    <div class="field"><label for="tr-end-km">Km de chegada *</label><input id="tr-end-km" type="number" min="0" step="1" required></div>
+    <div class="field"><label for="tr-tolls">Pedágios (R$, opcional)</label><input id="tr-tolls" type="text" inputmode="decimal" data-decimal="1" placeholder="0,00"></div><div class="field"><label for="tr-parking">Estacionamento (R$, opcional)</label><input id="tr-parking" type="text" inputmode="decimal" data-decimal="1" placeholder="0,00"></div><div class="field full"><label for="tr-notes">Observação</label><input id="tr-notes" maxlength="160" placeholder="Ex.: viagem a Campinas"></div>
+  </div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Salvar viagem</button></div></form>`);
+  $('#cancelForm').onclick=closeModal;
+  $('#tripForm').onsubmit=e=>{e.preventDefault();saveTrip()};
+}
+function saveTrip(){
+  const g=id=>document.getElementById(id).value;
+  const t={vehicleId:g('tr-vehicle'),startDate:g('tr-start-date'),endDate:g('tr-end-date'),startKm:Number(g('tr-start-km')),endKm:Number(g('tr-end-km')),notes:g('tr-notes').trim(),extra:(Number(String(g('tr-tolls')||'0').replace(',','.'))||0)+(Number(String(g('tr-parking')||'0').replace(',','.'))||0)};
+  if(!t.startDate||!t.endDate){notify('Informe as datas da viagem.');return}
+  if(t.endDate<t.startDate){notify('A data de chegada é anterior à de saída.');return}
+  if(!(t.startKm>=0)||!(t.endKm>t.startKm)){notify('A quilometragem de chegada precisa ser maior que a de saída.');return}
+  data.trips=data.trips||[];
+  const tid=uid();data.readings=data.readings||[];data.readings.push({id:tid+'-saida',vehicleId:t.vehicleId,km:t.startKm,date:t.startDate,type:'saida',tripId:tid,notes:t.notes||'',extra:t.extra||0},{id:tid+'-chegada',vehicleId:t.vehicleId,km:t.endKm,date:t.endDate,type:'chegada',tripId:tid});
+  closeModal();
+  if(!persist('Viagem registrada',t.startDate)){refreshAll();return}
+  refreshAll();
+  notify('Viagem registrada.');
+}
+async function deleteTrip(id){
+  const t=tripList().find(x=>x.id===id);
+  if(!t)return;
+  if(!await askConfirm('Excluir a viagem de '+fmtDate(t.startDate)+'? Os abastecimentos registrados continuam salvos.'))return;
+    data.readings=(data.readings||[]).filter(r=>r.tripId!==id);
+  if(!persist('Viagem excluída',t.startDate)){refreshAll();return}
+  refreshAll();
+}
+function renderTrips(){
+  const el=$('#tripsPanel');
+  if(!el)return;
+  const v=activeVehicle();
+  if(!v){el.innerHTML='<p class="muted">Selecione um veículo ativo.</p>';return}
+  const trips=tripList().filter(t=>t.vehicleId===v.id).sort((a,b)=>b.startDate.localeCompare(a.startDate));
+  if(!trips.length){el.innerHTML='<p class="muted">Nenhuma viagem registrada. Registre a saída e a chegada para calcular o consumo e o custo do trecho.</p>';return}
+  const unit=data.settings.distanceUnit;
+  el.innerHTML=trips.map(t=>{
+    const s=tripStats(t);
+    const comb=s.liters>0
+      ?s.liters.toLocaleString('pt-BR',{maximumFractionDigits:1})+' L'+(s.kmPerL?' · '+s.kmPerL.toLocaleString('pt-BR',{maximumFractionDigits:2})+' '+unit+'/L':'')
+      :'sem abastecimentos no trecho';
+    const custo=s.costPerKm?' · combustível '+money(s.costPerKm)+'/'+unit:'';
+    const ext=Number(t.extra)>0?' · extras '+money(t.extra):'';const obs=(t.notes?' · '+esc(t.notes):'')+ext;
+    return `<div class="setting-row"><div style="min-width:0"><strong>${esc(fmtDate(t.startDate))}${t.endDate!==t.startDate?' → '+esc(fmtDate(t.endDate)):''}</strong><small>${s.dist.toLocaleString('pt-BR')} ${unit} · ${esc(comb)}${custo}${obs}</small></div><button class="btn small danger" data-trip-del="${esc(t.id)}" type="button">Excluir</button></div>`;
+  }).join('');
+}
+function installTripEvents(){
+  document.addEventListener('click',e=>{
+    if(e.target.closest('#tripNew')){openTripForm();return}
+    const d=e.target.closest('[data-trip-del]');
+    if(d){deleteTrip(d.dataset.tripDel);return}
+  });
+}
+// ===== v2.6: lembrete de backup, mesclagem na importação e foco na confirmação =====
+function markBackupDone(){data.settings.lastBackupAt=new Date().toISOString();saveQuiet();renderBackupReminder()}
+function renderBackupReminder(){
+  const el=$('#backupReminder');
+  if(!el)return;
+  const total=(data.maintenance||[]).length+(data.fuel||[]).length+(data.expenses||[]).length+(data.vehicles||[]).length;
+  const last=data.settings.lastBackupAt?Date.parse(data.settings.lastBackupAt):0;
+  const dias=last?Math.floor((Date.now()-last)/864e5):null;
+  if(total===0||(dias!==null&&dias<7)){el.style.display='none';el.textContent='';return}
+  el.style.display='block';
+  el.innerHTML='<span></span> <button class="btn small" type="button" data-page="backup">Fazer backup</button>';
+  el.firstChild.textContent=dias===null?'Você ainda não fez nenhum backup deste aparelho. Recomendado: um por semana.':'Faz '+dias+' dias desde o último backup (recomendado: semanal).';
+}
+async function mergeRestoreNow(){
+  if(!restoreCandidate){notify('Selecione um arquivo de backup primeiro.');return}
+  const problems=validateRestoreData(restoreCandidate);
+  if(problems.length){notify('Backup inválido: '+problems[0]);return}
+  if(!await askConfirm('Mesclar: adiciona ao aparelho os registros do backup que ainda não existem aqui. Nada será apagado nem substituído. Continuar?'))return;
+  const cand=migrateTripsToReadings(restoreCandidate);
+  const keys=['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','audit'];
+  for(const k of keys){
+    const cur=Array.isArray(data[k])?data[k]:[];
+    const ids=new Set(cur.map(x=>x.id));
+    const add=(Array.isArray(cand[k])?cand[k]:[]).filter(x=>x&&!ids.has(x.id));
+    data[k]=[...cur,...add];
+  }
+  restoreCandidate=null;
+  $('#restorePreview').textContent='Mesclagem concluída. Nenhum registro existente foi alterado.';
+  $('#confirmRestore').classList.add('hidden');
+  if(!persist('Backup mesclado','')){refreshAll();return}
+  refreshAll();
+  notify('Dados mesclados com o backup.');
+}
+function installMergeEvents(){
+  document.addEventListener('click',e=>{if(e.target.closest('#mergeRestore')){mergeRestoreNow()}});
+}
+// ===== v2.8: leituras de quilometragem unificadas (viagens migradas) =====
+function migrateTripsToReadings(d){
+  if(!d||!Array.isArray(d.trips))return d;
+  d.readings=Array.isArray(d.readings)?d.readings:[];
+  for(const t of d.trips){
+    if(!t||t.migrated)continue;
+    const have=new Set(d.readings.map(r=>r.id));
+    const sid=t.id+'-saida', eid=t.id+'-chegada';
+    if(!have.has(sid)&&Number.isFinite(Number(t.startKm)))d.readings.push({id:sid,vehicleId:t.vehicleId,km:Number(t.startKm),date:t.startDate,type:'saida',tripId:t.id,notes:t.notes||''});
+    if(!have.has(eid)&&Number.isFinite(Number(t.endKm)))d.readings.push({id:eid,vehicleId:t.vehicleId,km:Number(t.endKm),date:t.endDate,type:'chegada',tripId:t.id});
+  }
+  delete d.trips;
+  return d;
+}
+// ===== v3.1: busca nas listas, peças extras da revisão e custos da viagem =====
+function applyListFilters(){} // 3.3.0: a busca de abastecimentos agora filtra os dados em renderFuel (funciona com paginação)
+function installSearchEvents(){
+  document.addEventListener('input',e=>{if(e.target&&e.target.id==='fuelSearch'){rowLimit=150;renderFuel()}});
+}
+// ===== Armazenamento de arquivos (IndexedDB) =====
+// localStorage guarda só o JSON leve (sem binários). Fotos, anexos e documentos ficam no IndexedDB, referenciados por blobId.
+const BLOB_DB='GaragemFamiliaArquivos', BLOB_STORE='blobs';
+let blobMode='idb', blobsReady=false, blobDb=null, storedMap=new Map(), commitChain=Promise.resolve();
+const LIGHT_REPLACER=(k,v)=>(k==='dataUrl'||k==='photoDataUrl'||k==='bgLightDataUrl'||k==='bgDarkDataUrl')?undefined:v;
+function forEachBlobHolder(obj,fn){
+  if(obj.settings){fn(obj.settings,'bgLightDataUrl','bgLightBlobId');fn(obj.settings,'bgDarkDataUrl','bgDarkBlobId')}
+  (obj.vehicles||[]).forEach(v=>fn(v,'photoDataUrl','photoBlobId'));
+  (obj.documents||[]).forEach(d=>fn(d,'dataUrl','blobId'));
+  ['maintenance','fuel','expenses'].forEach(k=>(obj[k]||[]).forEach(r=>(Array.isArray(r.attachments)?r.attachments:[]).forEach(a=>fn(a,'dataUrl','blobId'))));
+}
+function blobBytes(){let n=0;storedMap.forEach(v=>{n+=v.length});return n}
+// 3.3.0: no disco os arquivos ficam como Blob binário (cerca de 25% menores que o texto base64). Na memória continuam data URLs.
+function dataUrlToBlob(u){try{const c=u.indexOf(','),m=/^data:([^;,]+);base64$/.exec(u.slice(0,c));if(!m)return u;const bin=atob(u.slice(c+1)),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return new Blob([a],{type:m[1]})}catch(e){return u}}
+const toStorable=v=>typeof v==='string'&&v.startsWith('data:')?dataUrlToBlob(v):v;
+function blobToDataUrl(b){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)})}
+function openBlobDb(){return new Promise((res,rej)=>{
+  if(!('indexedDB' in window))return rej(new Error('IndexedDB indisponível'));
+  const r=indexedDB.open(BLOB_DB,1);
+  r.onupgradeneeded=()=>r.result.createObjectStore(BLOB_STORE);
+  r.onsuccess=()=>res(r.result);
+  r.onerror=()=>rej(r.error||new Error('falha ao abrir o armazenamento de arquivos'));
+  r.onblocked=()=>rej(new Error('abertura bloqueada'));
+})}
+function idbRequest(db,fn){return new Promise((res,rej)=>{
+  const tx=db.transaction(BLOB_STORE,'readonly');const req=fn(tx.objectStore(BLOB_STORE));
+  req.onsuccess=()=>res(req.result);req.onerror=()=>rej(req.error);
+})}
+// Associa a cada binário um blobId. Conteúdo novo ou alterado recebe ID novo, o que evita sobrescrever um arquivo antigo.
+function collectBlobs(obj){
+  const blobs=new Map();
+  forEachBlobHolder(obj,(h,vf,idf)=>{
+    const val=h[vf];
+    if(typeof val!=='string'||!val)return;
+    if(!h[idf]||storedMap.get(h[idf])!==val)h[idf]=uid();
+    blobs.set(h[idf],val);
+  });
+  return blobs;
+}
+async function commitBlobs(blobs){
+  const puts=[...blobs].filter(([id])=>!storedMap.has(id));
+  const dels=[...storedMap.keys()].filter(id=>!blobs.has(id));
+  if(!puts.length&&!dels.length)return;
+  await new Promise((res,rej)=>{
+    const tx=blobDb.transaction(BLOB_STORE,'readwrite');const st=tx.objectStore(BLOB_STORE);
+    puts.forEach(([id,v])=>st.put(toStorable(v),id));dels.forEach(id=>st.delete(id));
+    tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error);tx.onabort=()=>rej(tx.error||new Error('transação abortada'));
+  });
+  puts.forEach(([id,v])=>storedMap.set(id,v));
+  dels.forEach(id=>storedMap.delete(id));
+}
+// Grava o JSON leve de forma síncrona (erros de quota caem no catch de quem chamou) e envia os binários para a fila do IndexedDB.
+function bumpRev(){try{myRev=readRev()+1;localStorage.setItem(REV_KEY,String(myRev));if(syncChannel)syncChannel.postMessage({rev:myRev})}catch(e){}}
+function saveToStores(obj){migrateTripsToReadings(obj);
+  if(blobMode==='inline'){localStorage.setItem(KEY,JSON.stringify(obj));bumpRev();return}
+  if(!blobsReady)throw new Error('armazenamento de arquivos ainda carregando');
+  const blobs=collectBlobs(obj);
+  localStorage.setItem(KEY,JSON.stringify(obj,LIGHT_REPLACER));
+  bumpRev();
+  commitChain=commitChain.then(()=>commitBlobs(blobs)).catch(err=>{
+    notify('Falha ao gravar um arquivo (foto, anexo ou documento) no armazenamento do navegador. Refaça o envio e faça um backup. Detalhe: '+(err&&err.message||err));
+  });
+}
+// Reidrata data a partir do IndexedDB antes da primeira renderização. Migra dados legados (binários inline no localStorage).
+async function hydrateBlobs(){
+  let migrate=false,missing=0;const legacyBlobIds=[];
+  try{
+    blobDb=await openBlobDb();
+    const keys=await idbRequest(blobDb,s=>s.getAllKeys());
+    const vals=await idbRequest(blobDb,s=>s.getAll());
+    const strs=await Promise.all(vals.map(async(v,i)=>{if(typeof v==='string'){if(v.startsWith('data:'))legacyBlobIds.push(keys[i]);return v}return blobToDataUrl(v)}));
+    storedMap=new Map(keys.map((k,i)=>[k,strs[i]]));
+  }catch(e){blobMode='inline';blobDb=null;storedMap=new Map()}
+  forEachBlobHolder(data,(h,vf,idf)=>{
+    if(h[vf]){migrate=true;return}
+    if(h[idf]){if(storedMap.has(h[idf]))h[vf]=storedMap.get(h[idf]);else missing++}
+  });
+  blobsReady=true;
+  // migração silenciosa: arquivos antigos (texto base64) são regravados como Blob; se falhar, nada muda
+  if(legacyBlobIds.length&&blobDb){try{const tx=blobDb.transaction(BLOB_STORE,'readwrite'),st=tx.objectStore(BLOB_STORE);legacyBlobIds.forEach(id=>{const b=toStorable(storedMap.get(id));if(typeof b!=='string')st.put(b,id)});tx.onerror=tx.onabort=()=>{}}catch(e){}}
+  lastPersistedSnapshot=JSON.stringify(data);
+  if(blobMode==='inline'){
+    const c=$('#storageCapacityNotice');
+    if(c){c.style.display='block';c.textContent='Atenção: este navegador não ofereceu armazenamento de arquivos (IndexedDB). Os dados estão no modo de compatibilidade, com limite de cerca de 5 MB. Faça backup.'}
+  }
+  if(missing&&!storageLoadIssue){
+    const n=$('#storageRecoveryNotice');
+    if(n){n.style.display='block';n.textContent=`Atenção: ${missing} foto(s), anexo(s) ou documento(s) estão registrados, mas não foram encontrados no armazenamento de arquivos deste navegador. Restaure um backup recente para recuperá-los.`}
+  }
+  if(migrate&&blobMode==='idb'&&!storageLoadIssue)saveQuiet();
+}
+
+const $=s=>document.querySelector(s);
+const $$=s=>Array.from(document.querySelectorAll(s));
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const uid=()=>`${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
+const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(Number(n)||0);
+const num=n=>Number.isFinite(Number(n))?Number(n):0;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// 3.2.0: só data URLs completas e bem formadas chegam ao DOM (impede injeção via backup adulterado)
+const SAFE_IMG_RE=/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/]*={0,2}$/;
+const SAFE_FILE_RE=/^data:(application\/pdf|image\/(jpeg|png|webp));base64,[A-Za-z0-9+\/]*={0,2}$/;
+const safeImg=u=>typeof u==='string'&&SAFE_IMG_RE.test(u)?u:'';
+const safeFile=u=>typeof u==='string'&&SAFE_FILE_RE.test(u)?u:'';
+const ICON=(n,c='ic')=>`<svg class="${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const fmtDate=s=>s?new Date(s+'T12:00:00').toLocaleDateString('pt-BR'):'—';
+const defaults=()=>({schemaVersion:1,settings:{theme:'system',distanceUnit:'km',currency:'BRL',userName:'',auditRetention:365,categories:['Pedágio','Estacionamento','Lavagem','Documentação','Seguro','Acessórios','Outros'],appName:'Garagem da Família Delgado Rocha',documentCategories:['CRLV-e','IPVA','Licenciamento','Seguro','Manual do proprietário','Nota fiscal','Laudo/inspeção','Comprovante de pagamento','Outro'],documentAlertDays:[90,60,30,7,0],maintenanceRules:[]},vehicles:[],maintenance:[],fuel:[],expenses:[],documents:[],plannedServices:[],odometers:[],recurring:[],checklist:[],readings:[],audit:[]});
+let storageLoadIssue=null;
+let data=loadData(), restoreCandidate=null, toastTimer=null, lastPersistedSnapshot=JSON.stringify(data);
+
+// 3.2.0: várias abas/janelas abertas. Cada aba gravava o próprio estado por cima da outra (perda silenciosa).
+// Agora a aba recarrega quando outra grava; se houver formulário aberto, a gravação seguinte é recusada e a tela recarregada.
+let externalChangePending=false,reloadingFromOtherTab=null;
+// 3.3.0: número de revisão (chave separada, leitura barata). Se outra aba gravou depois de eu carregar, a minha gravação é recusada
+// mesmo que o evento "storage" não tenha chegado (abas em segundo plano no celular são suspensas e perdem eventos).
+const REV_KEY=KEY+'_rev';
+const readRev=()=>{try{return Number(localStorage.getItem(REV_KEY))||0}catch(e){return 0}};
+let myRev=readRev();
+const syncChannel=('BroadcastChannel' in window)?new BroadcastChannel('garagem-familia-sync'):null;
+const guardStale=()=>{if(!externalChangePending&&readRev()!==myRev)externalChangePending=true};
+function reloadFromOtherTab(){
+  if(reloadingFromOtherTab)return reloadingFromOtherTab;
+  reloadingFromOtherTab=(async()=>{
+    externalChangePending=false;storageLoadIssue=null;
+    try{if(blobDb)blobDb.close()}catch(e){}
+    data=loadData();myRev=readRev();
+    await hydrateBlobs();
+    applyTheme();syncSettingsForm();refreshAll();
+    const pn=document.getElementById('persistentNotice');if(pn&&/outra aba/.test(pn.textContent))pn.classList.remove('show');
+  })().finally(()=>{reloadingFromOtherTab=null});
+  return reloadingFromOtherTab;
+}
+function installTabSync(){
+  let extTimer=null;
+  const onExternal=()=>{
+    if(readRev()===myRev&&!externalChangePending)return;
+    const busy=$('#modalBack').classList.contains('open')||$('#confirmBack').classList.contains('open');
+    if(busy){externalChangePending=true;showPersistentNotice('Os dados foram alterados em outra aba ou janela. Feche este formulário: a tela será atualizada com a versão mais recente.');return}
+    // pequena espera para a outra aba concluir a gravação dos arquivos no IndexedDB
+    if(extTimer)return;
+    extTimer=setTimeout(()=>{extTimer=null;reloadFromOtherTab().then(()=>notify('Dados atualizados com as alterações feitas em outra aba.'))},400);
+  };
+  window.addEventListener('storage',e=>{if(e.key!==KEY&&e.key!==REV_KEY&&e.key!==null)return;onExternal()});
+  if(syncChannel)syncChannel.onmessage=()=>onExternal();
+}
+function rollbackToLastSaved(){try{data=JSON.parse(lastPersistedSnapshot);refreshAll();applyTheme();syncSettingsForm()}catch(e){notify('Não foi possível reconstituir a última versão salva em memória. Evite fechar a página e exporte os dados disponíveis.')}}
+function persist(action='Atualização',details='Dados salvos localmente'){guardStale();if(externalChangePending){closeModal();reloadFromOtherTab().then(()=>notify('Alteração NÃO salva: os dados tinham sido modificados em outra aba e foram recarregados. Refaça a operação.'));return false}if(storageLoadIssue){rollbackToLastSaved();notify('Gravação bloqueada para proteger dados que não puderam ser lidos. Restaure um backup válido.');return false}const previous=lastPersistedSnapshot;try{data.audit.push({id:uid(),type:'audit',action,details,at:new Date().toISOString(),user:data.settings.userName||'Usuário local',device:'Este navegador'});const retention=Number(data.settings.auditRetention);if(retention>0){const cutoff=Date.now()-retention*86400000;data.audit=data.audit.filter(a=>new Date(a.at).getTime()>=cutoff)}const serialized=JSON.stringify(data);saveToStores(data);lastPersistedSnapshot=serialized;updateStorage();renderDashboard();return true}catch(e){lastPersistedSnapshot=previous;rollbackToLastSaved();notify('Não foi possível salvar. A alteração em memória foi revertida para a última versão salva; verifique o espaço de armazenamento.');return false}}
+function saveQuiet(){guardStale();if(externalChangePending){closeModal();reloadFromOtherTab().then(()=>notify('Alteração NÃO salva: os dados tinham sido modificados em outra aba e foram recarregados. Refaça a operação.'));return false}if(storageLoadIssue){rollbackToLastSaved();notify('Gravação bloqueada para proteger dados que não puderam ser lidos. Restaure um backup válido.');return false}const previous=lastPersistedSnapshot;try{const serialized=JSON.stringify(data);saveToStores(data);lastPersistedSnapshot=serialized;updateStorage();return true}catch(e){lastPersistedSnapshot=previous;rollbackToLastSaved();notify('Falha ao salvar. A alteração em memória foi revertida para a última versão salva. Exporte os dados e libere espaço com segurança.');return false}}
+function notify(msg){const t=$('#toast');if(/^(Não |Falha|Registro bloqueado|Informe|Valor|Selecione|Digite|Este |A quilometragem|O arquivo|O PDF|A imagem|Atenção|Erro|Cadastre|Alteração NÃO)/.test(msg)||/inválid|bloquead|não pode|não foi possível/i.test(msg)){t.classList.remove('show');showPersistentNotice(msg);return}t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),3000)}
+function showPersistentNotice(msg){let b=document.getElementById('persistentNotice');if(!b){b=document.createElement('div');b.id='persistentNotice';b.setAttribute('role','alert');b.className='persistent-notice';b.innerHTML='<span></span><button type="button" aria-label="Fechar aviso">✕</button>';document.body.appendChild(b);b.querySelector('button').addEventListener('click',()=>b.classList.remove('show'))}b.querySelector('span').textContent=msg;b.classList.add('show')}
+
+
+
+
+function total(list){return list.reduce((s,r)=>s+num(r.cost),0)}
+function recordCount(){return data.maintenance.length+data.fuel.length+data.expenses.length}
+
+let storagePersisted=null;
+function requestPersistentStorage(){try{if(navigator.storage&&navigator.storage.persisted){navigator.storage.persisted().then(p=>{storagePersisted=p;if(!p&&navigator.storage.persist)return navigator.storage.persist().then(ok=>{storagePersisted=ok})}).catch(()=>{})}}catch(e){}}
+function updateStorage(){
+  let raw='',readOk=true;
+  try{raw=localStorage.getItem(KEY)||''}catch(e){readOk=false}
+  const bytes=new Blob([raw]).size+blobBytes(),kb=(bytes/1024).toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+  const side=$('#storageUsage'),status=$('#dataStatus');
+  if(side)side.textContent=readOk?`Dados do app: ${kb} KB${storagePersisted===true?' · protegido':''}`:'Armazenamento local indisponível';
+  if(status)status.textContent=readOk?`JSON da Garagem da Família Delgado Rocha: ${kb} KB neste navegador.`:'Não foi possível consultar o armazenamento local neste momento.';
+  const capNotice=document.getElementById('storageCapacityNotice');if(capNotice){const warn=readOk&&blobMode==='inline';capNotice.style.display=warn?'block':'none';capNotice.textContent=warn?`Atenção: modo de compatibilidade (limite de cerca de 5 MB). Em uso: ${kb} KB. Faça backup.`:''}
+  if(readOk&&navigator.storage&&typeof navigator.storage.estimate==='function'){
+    navigator.storage.estimate().then(est=>{
+      const usage=Number(est&&est.usage),quota=Number(est&&est.quota);
+      if(!Number.isFinite(usage)||!Number.isFinite(quota)||quota<=0)return;
+      const fmt=n=>(n/1024/1024).toLocaleString('pt-BR',{maximumFractionDigits:1});
+      navigator.storage.persisted&&navigator.storage.persisted().then(p=>{storagePersisted=p;const sd=$('#storageUsage');if(sd&&p&&!/protegido/.test(sd.textContent))sd.textContent+=' · protegido';if(status)status.textContent=`JSON da Garagem da Família Delgado Rocha: ${kb} KB. Uso estimado total do site: ${fmt(usage)} MB de ${fmt(quota)} MB. Armazenamento persistente: ${p?'ativo (o navegador não apaga os dados por falta de espaço)':'não concedido (o navegador pode apagar os dados se faltar espaço; faça backups)'}.`}).catch(()=>{if(status)status.textContent=`JSON da Garagem da Família Delgado Rocha: ${kb} KB. Uso estimado total do site: ${fmt(usage)} MB de ${fmt(quota)} MB.`});
+    }).catch(()=>{});
+  }
+}
+
+function maintenanceDue(m,km){const dateNow=today();const dateDue=!!m.nextDate&&m.nextDate<=dateNow;const odoDue=m.nextOdometer!==''&&m.nextOdometer!=null&&Number(m.nextOdometer)>0&&km>0&&km>=Number(m.nextOdometer);const dateSoon=!!m.nextDate&&m.nextDate>dateNow&&((new Date(m.nextDate+'T00:00:00')-new Date(dateNow+'T00:00:00'))/86400000)<=30;const odoSoon=m.nextOdometer!==''&&m.nextOdometer!=null&&Number(m.nextOdometer)>0&&km>0&&Number(m.nextOdometer)>km&&Number(m.nextOdometer)-km<=1000;if(dateDue||odoDue)return {label:'Vencido / verificar',cls:'red',rank:0};if(dateSoon||odoSoon)return {label:'Próximo',cls:'amber',rank:1};if(m.nextDate||Number(m.nextOdometer)>0)return {label:'No prazo',cls:'green',rank:2};return {label:'Definir prazo',cls:'',rank:3}}
+
+
+function typeLabel(t){return ({maintenance:'Manutenção',fuel:'Abastecimento',expense:'Despesa',audit:'Alteração'})[t]||t}
+function registerDashboardOdometer(){const vehicle=activeVehicle();const input=$('#dashboardOdometerKm');if(!vehicle||vehicle.archived){notify('Não há veículo principal ativo para receber a quilometragem.');return false}if(!input||input.value.trim()===''){notify('Informe a quilometragem atual.');input?.focus();return false}const km=Number(input.value);if(!Number.isSafeInteger(km)||km<0){notify('Informe uma quilometragem inteira válida, igual ou maior que zero.');input.focus();return false}const entries=odometerEntries(vehicle.id);const previous=entries[entries.length-1];const baseline=Number(vehicle.initialOdometer)||0;const minimum=Math.max(lastOdometer(vehicle.id),previous?Number(previous.km):0,baseline);if(km<=minimum){notify(km===minimum?'Essa quilometragem já foi registrada ou não supera a quilometragem inicial.':'A quilometragem não pode ser inferior à última registrada.');input.focus();return false}if(entries.some(r=>Number(r.km)===km)){notify('Essa quilometragem já existe no histórico deste veículo.');input.focus();return false}const record={id:uid(),vehicleId:vehicle.id,km,recordedAt:new Date().toISOString(),localName:'',syncStatus:'local',conflictFlags:[]};data.odometers=data.odometers||[];data.odometers.push(record);if(!persist('Quilometragem registrada',`${vehicle.name}: ${km.toLocaleString('pt-BR')} ${data.settings.distanceUnit}`)){data.odometers=data.odometers.filter(r=>r.id!==record.id);refreshAll();return false}input.value='';renderVehicles();renderOdometers();notify('Quilometragem registrada e salva neste aparelho.');return true}
+function openOdometerForm(vehicleId){const vehicle=data.vehicles.find(v=>v.id===vehicleId);if(!vehicle)return;const current=latestOdometer(vehicleId);openModal(`Registrar quilometragem — ${vehicle.name}`,`<form id="odometerQuickForm" data-vehicle-id="${esc(vehicleId)}"><div class="formgrid"><div class="field full"><label for="odo-km">Quilometragem atual (${esc(data.settings.distanceUnit)}) *</label><input id="odo-km" name="km" type="number" min="0" step="1" inputmode="numeric" required autofocus placeholder="Ex.: 152850"><small>Última quilometragem: ${current>0?current.toLocaleString('pt-BR')+' '+esc(data.settings.distanceUnit):'nenhuma registrada'}. A data e a hora serão preenchidas automaticamente.</small></div></div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Registrar</button></div></form>`);$('#cancelForm').onclick=closeModal;$('#odometerQuickForm').onsubmit=e=>{e.preventDefault();const km=Number(new FormData(e.currentTarget).get('km'));if(!Number.isSafeInteger(km)||km<0){notify('Informe uma quilometragem inteira válida, igual ou maior que zero.');return}const entries=odometerEntries(vehicleId);const previous=entries[entries.length-1];const baseline=Number(vehicle.initialOdometer)||0;const minimum=Math.max(lastOdometer(vehicleId),previous?Number(previous.km):0,baseline);if(km<=minimum){notify(km===minimum?'Essa quilometragem já foi registrada ou não supera a quilometragem inicial.':'A quilometragem não pode ser inferior à última registrada.');return}if(entries.some(r=>Number(r.km)===km)){notify('Essa quilometragem já existe no histórico deste veículo.');return}const record={id:uid(),vehicleId,km,recordedAt:new Date().toISOString(),localName:'',syncStatus:'local',conflictFlags:[]};data.odometers=data.odometers||[];data.odometers.push(record);if(!persist('Quilometragem registrada',`${vehicle.name}: ${km.toLocaleString('pt-BR')} ${data.settings.distanceUnit}`)){data.odometers=data.odometers.filter(r=>r.id!==record.id);refreshAll();return}closeModal();renderVehicles();notify('Quilometragem registrada e salva neste aparelho.')}}
+function odometerEntries(vehicleId){return (Array.isArray(data.odometers)?data.odometers:[]).filter(r=>r.vehicleId===vehicleId).sort((a,b)=>String(a.recordedAt||'').localeCompare(String(b.recordedAt||'')))}
+function latestOdometer(vehicleId){return lastOdometer(vehicleId)}
+
+function tableOrEmpty(rows,headers,emptyTitle,emptyText){if(!rows.length)return `<div class="empty"><strong>${emptyTitle}</strong>${emptyText}</div>`;const shown=rows.slice(0,rowLimit),more=rows.length-shown.length;return `<div class="tablewrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${shown.join('')}</tbody></table></div>${more>0?`<div class="more-rows"><span>Mostrando ${shown.length} de ${rows.length} registros.</span> <button class="btn small" type="button" data-more-rows>Mostrar mais ${Math.min(200,more)}</button></div>`:''}`}
+
+
+
+
+function formatOdometerDate(value){const d=new Date(value);if(!Number.isFinite(d.getTime()))return 'Data inválida';return new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(d)}
+function buildOdometerTimeline(entries){
+ const sorted=[...(Array.isArray(entries)?entries:[])].sort((a,b)=>String(a.recordedAt||'').localeCompare(String(b.recordedAt||''))||String(a.id||'').localeCompare(String(b.id||'')));
+ return sorted.map((record,index)=>{
+  if(index===0)return {...record,distanceFromPrevious:null,distanceStatus:'first'};
+  const previous=sorted[index-1],delta=Number(record.km)-Number(previous.km);
+  return {...record,previousRecordId:previous.id,distanceFromPrevious:delta>0?delta:null,distanceStatus:delta>0?'valid':'inconsistent'};
+ });
+}
+function renderOdometers(){
+ const search=($('#odometerSearch')?.value||'').trim().toLocaleLowerCase('pt-BR');
+ const filter=$('#odometerVehicleFilter')?.value||'all';
+ const select=$('#odometerVehicleFilter');
+ if(select){const current=select.value;select.innerHTML='<option value="all">Todos os veículos</option>'+data.vehicles.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');select.value=data.vehicles.some(v=>v.id===current)?current:'all'}
+ const vehicles=new Map(data.vehicles.map(v=>[v.id,v]));
+ const timelineById=new Map();
+ for(const vehicle of data.vehicles)for(const item of buildOdometerTimeline((data.odometers||[]).filter(r=>r.vehicleId===vehicle.id)))timelineById.set(item.id,item);
+ const rows=(Array.isArray(data.odometers)?data.odometers:[]).filter(r=>vehicles.has(r.vehicleId)).filter(r=>filter==='all'||r.vehicleId===filter).filter(r=>{const v=vehicles.get(r.vehicleId);return `${v.name} ${r.localName||''}`.toLocaleLowerCase('pt-BR').includes(search)}).sort((a,b)=>new Date(b.recordedAt)-new Date(a.recordedAt)).map(r=>{
+  const v=vehicles.get(r.vehicleId),timeline=timelineById.get(r.id)||{},flags=Array.isArray(r.conflictFlags)?r.conflictFlags:[],conflict=r.syncStatus==='conflict'||flags.length>0||timeline.distanceStatus==='inconsistent';
+  const status=conflict?'<span class="pill red" title="Leitura preservada; exige conferência manual">Revisar conflito</span>':'<span class="pill green" title="Registro salvo no armazenamento local deste aparelho">Somente local</span>';
+  const distance=timeline.distanceStatus==='first'?'Primeira leitura':timeline.distanceStatus==='valid'?`+${Number(timeline.distanceFromPrevious).toLocaleString('pt-BR')} ${esc(data.settings.distanceUnit)}`:'<span class="pill red" title="A quilometragem não aumentou em relação à leitura anterior; os registros foram preservados.">Inconsistência</span>';
+  return `<tr><td><strong>${esc(v.name)}</strong></td><td><strong>${Number(r.km).toLocaleString('pt-BR')} ${esc(data.settings.distanceUnit)}</strong></td><td>${distance}</td><td>${formatOdometerDate(r.recordedAt)}</td><td>${esc(r.localName||'—')}</td><td>${status}</td><td><div class="record-actions"><button class="btn small" data-odo-edit="${esc(r.id)}">Editar local</button><button class="btn small danger" data-odo-delete="${esc(r.id)}">Excluir</button></div></td></tr>`
+ });
+ $('#odometerList').innerHTML=tableOrEmpty(rows,['Veículo','Quilometragem','Distância desde a leitura anterior','Data e hora','Nome do Local','Armazenamento','Ações'],'Nenhum odômetro registrado','Use “Registrar KM” no cartão de um veículo para incluir a primeira leitura.');
+}
+function editOdometerLocation(id){const r=(data.odometers||[]).find(x=>x.id===id);if(!r)return;const vehicle=data.vehicles.find(v=>v.id===r.vehicleId);openModal('Editar registro de odômetro',`<form id="odometerLocationForm" data-id="${esc(id)}"><div class="formgrid"><div class="field full"><label>Veículo</label><input value="${esc(vehicle?.name||'Veículo não encontrado')}" disabled></div><div class="field"><label>Quilometragem</label><input value="${Number(r.km).toLocaleString('pt-BR')} ${esc(data.settings.distanceUnit)}" disabled></div><div class="field"><label>Data e hora</label><input value="${esc(formatOdometerDate(r.recordedAt))}" disabled></div><div class="field full"><label for="odo-local-name">Nome do Local</label><input id="odo-local-name" name="localName" maxlength="120" value="${esc(r.localName||'')}" placeholder="Ex.: Posto, oficina, residência"></div></div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Salvar</button></div></form>`);$('#cancelForm').onclick=closeModal;$('#odometerLocationForm').onsubmit=e=>{e.preventDefault();const value=String(new FormData(e.currentTarget).get('localName')||'').trim();const old=r.localName||'';r.localName=value;if(!persist('Local do odômetro alterado',`${vehicle?.name||'Veículo'}: ${value||'Nome do Local removido'}`)){r.localName=old;return}closeModal();renderOdometers();notify('Nome do Local atualizado.')};}
+async function deleteOdometer(id){const r=(data.odometers||[]).find(x=>x.id===id);if(!r)return;const vehicle=data.vehicles.find(v=>v.id===r.vehicleId);if(!await askConfirm(`Excluir a leitura de ${Number(r.km).toLocaleString('pt-BR')} ${data.settings.distanceUnit} de ${vehicle?.name||'veículo'}? Essa ação não pode ser desfeita.`))return;const index=data.odometers.findIndex(x=>x.id===id);data.odometers.splice(index,1);if(!persist('Registro de odômetro excluído',`${vehicle?.name||'Veículo'}: ${Number(r.km).toLocaleString('pt-BR')} ${data.settings.distanceUnit}`)){data.odometers.splice(index,0,r);return}renderOdometers();renderVehicles();notify('Registro de odômetro excluído.');}
+
+function syncSettingsForm(){updateBackgroundStatus();for(const [id,key] of [['themeSetting','theme'],['distanceUnit','distanceUnit'],['currencySetting','currency'],['userName','userName'],['auditRetention','auditRetention']])$('#'+id).value=data.settings[key]??''}
+let lastFocusBeforeModal=null;
+function openModal(title,body){
+  $('#modalTitle').textContent=title;
+  $('#modalBody').innerHTML=body;
+  lastFocusBeforeModal=document.activeElement;
+  $('#modalBack').classList.add('open');
+  $('#modalBack').scrollTop=0;
+  const box=$('#modalBack .modal');
+  box.setAttribute('tabindex','-1');
+  setTimeout(()=>box.focus({preventScroll:true}),30);
+}
+function closeModal(){
+  $('#modalBack').classList.remove('open');
+  if(externalChangePending&&!$('#confirmBack').classList.contains('open'))setTimeout(()=>{if(externalChangePending)reloadFromOtherTab()},0);
+  const back=lastFocusBeforeModal;
+  lastFocusBeforeModal=null;
+  if(back&&document.contains(back)&&typeof back.focus==='function')back.focus({preventScroll:true});
+}
+
+
+function formatBytes(bytes){if(bytes<1024)return `${bytes} B`;if(bytes<1024*1024)return `${(bytes/1024).toFixed(1)} KB`;return `${(bytes/1024/1024).toFixed(2)} MB`}
+function openAttachments(type,id){const arr=type==='maintenance'?data.maintenance:type==='fuel'?data.fuel:data.expenses;const rec=arr.find(r=>r.id===id);if(!rec)return;rec.attachments=rec.attachments||[];const render=()=>{const box=$('#attachmentItems');if(!rec.attachments.length){box.innerHTML='<div class="empty"><strong>Nenhum anexo</strong>Adicione recibos, notas ou documentos de até 5 MB cada.</div>';return}box.innerHTML=rec.attachments.map((a,i)=>`<div class="setting-row"><div style="min-width:0"><strong>${esc(a.name)}</strong><small>${esc(a.category||'Documento')} · ${formatBytes(a.size)} · ${fmtDate(a.addedAt?.slice(0,10))}</small>${a.mime?.startsWith('image/')&&safeFile(a.dataUrl)?`<img class="attach-preview" src="${esc(safeFile(a.dataUrl))}" alt="Pré-visualização de ${esc(a.name)}">`:''}${a.mime==='application/pdf'?'<div class="filemeta">PDF anexado. A visualização depende do navegador.</div>':''}</div><div class="record-actions"><button class="btn small" data-open-attachment="${i}">Abrir</button><button class="btn small danger" data-remove-attachment="${i}">Remover</button></div></div>`).join('')};openModal('Anexos do registro',`<p class="muted">JPG, JPEG, PNG, WEBP ou PDF. Máximo de 5 MB por arquivo; imagens são comprimidas automaticamente. Os anexos ficam dentro do armazenamento local do navegador; muitos arquivos podem esgotar a capacidade disponível.</p><div class="formgrid"><div class="field"><label for="attachCategory">Categoria</label><select id="attachCategory"><option>Recibo</option><option>Nota fiscal</option><option>Orçamento</option><option>Laudo</option><option>Documento</option><option>Foto</option><option>Outro</option></select></div><div class="field"><label for="attachFile">Selecionar arquivo</label><input id="attachFile" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"></div></div><div class="form-actions"><button class="btn primary" id="addAttachment">Adicionar anexo</button></div><div id="attachmentItems"></div><div class="form-actions"><button class="btn" id="doneAttachments">Concluir</button></div>`);render();$('#doneAttachments').onclick=()=>{saveQuiet();closeModal();refreshAll()};$('#addAttachment').onclick=()=>{const input=$('#attachFile'),file=input.files[0];if(!file){notify('Selecione um arquivo.');return}if(file.size>5*1024*1024){notify('O arquivo excede o limite de 5 MB.');return}const allowed=['image/jpeg','image/png','image/webp','application/pdf'];if(!allowed.includes(file.type)){notify('Formato não permitido. Use JPG, PNG, WEBP ou PDF.');return}const files=[...input.files];const invalid=files.find(f=>f.size>5*1024*1024||!allowed.includes(f.type));if(invalid){notify(invalid.size>5*1024*1024?`O arquivo ${invalid.name} excede 5 MB.`:`Formato não permitido em ${invalid.name}. Use JPG, PNG, WEBP ou PDF.`);return}Promise.all(files.map(file=>file.type!=='application/pdf'?compressImageFile(file,900*1024).then(url=>({id:uid(),name:file.name.replace(/\.(png|webp|jpe?g)$/i,'')+'.jpg',size:Math.round(url.length*.75),mime:'image/jpeg',category:$('#attachCategory').value,addedAt:new Date().toISOString(),dataUrl:url})):new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>typeof reader.result==='string'&&reader.result.startsWith(`data:${file.type};base64,`)?resolve({id:uid(),name:file.name,size:file.size,mime:file.type,category:$('#attachCategory').value,addedAt:new Date().toISOString(),dataUrl:reader.result}):reject(Error(`Conteúdo inválido: ${file.name}`));reader.onerror=()=>reject(Error(`Falha ao ler ${file.name}`));reader.readAsDataURL(file)}))).then(items=>{rec.attachments.push(...items);if(!persist('Anexo adicionado',items.map(x=>x.name).join(', '))){closeModal();refreshAll();return}render();input.value='';notify(`${items.length} anexo(s) adicionado(s) e salvo(s) localmente.`)}).catch(err=>notify(err.message||'Não foi possível ler os arquivos. Nenhum anexo deste lote foi salvo.'))};$('#attachmentItems').addEventListener('click',async e=>{const open=e.target.closest('[data-open-attachment]');const remove=e.target.closest('[data-remove-attachment]');if(open){const a=rec.attachments[Number(open.dataset.openAttachment)];if(!a)return;const url=safeFile(a.dataUrl);if(!url){notify('Arquivo do anexo inválido ou ausente.');return}const win=window.open();if(win){if(url.startsWith('data:application/pdf')){const u=dataUrlToObjectUrl(url);win.location.href=u;setTimeout(()=>URL.revokeObjectURL(u),120000)}else{win.document.write(`<title>${esc(a.name)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><img src="${esc(url)}" alt="${esc(a.name)}" style="max-width:100%;height:auto">`);win.document.close()}}else notify('O navegador bloqueou a nova janela.')}if(remove){const i=Number(remove.dataset.removeAttachment),a=rec.attachments[i];if(a&&await askConfirm(`Remover o anexo "${a.name}"?`)){rec.attachments.splice(i,1);if(!persist('Anexo removido',a.name)){closeModal();refreshAll();return}render();notify('Anexo removido e alteração salva.')}}})}
+
+function openCategories(){openModal('Categorias de despesas',`<p class="muted">Uma categoria por linha. Categorias já usadas em registros serão mantidas nos registros existentes.</p><div class="field"><label for="categoryText">Categorias</label><textarea id="categoryText" rows="9">${esc(data.settings.categories.join('\n'))}</textarea></div><div class="form-actions"><button class="btn" id="cancelForm">Cancelar</button><button class="btn primary" id="saveCategories">Salvar categorias</button></div>`);$('#cancelForm').onclick=closeModal;$('#saveCategories').onclick=()=>{const cats=[...new Set($('#categoryText').value.split('\n').map(x=>x.trim()).filter(Boolean))];if(!cats.length){notify('Mantenha ao menos uma categoria.');return}data.settings.categories=cats;persist('Categorias alteradas','Lista de categorias atualizada');closeModal();renderExpenses();notify('Categorias atualizadas.')}}
+// 3.3.0: entrega do backup. Desktop (Chrome/Edge): seletor de arquivo, onde se pode escolher uma pasta sincronizada (Drive, OneDrive).
+// Celular: folha de compartilhamento (Drive, WhatsApp, e-mail...). Demais navegadores: download comum. Retorna false se o usuário cancelar.
+async function deliverBackup(filename,content){
+  const type='application/json';
+  try{
+    if(typeof window.showSaveFilePicker==='function'){
+      const h=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'Backup da Garagem (JSON)',accept:{'application/json':['.json']}}]});
+      const w=await h.createWritable();await w.write(new Blob([content],{type}));await w.close();return true;
+    }
+    if(navigator.share&&navigator.canShare&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)){
+      const file=new File([content],filename,{type});
+      if(navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Backup da Garagem'});return true}
+    }
+  }catch(e){if(e&&e.name==='AbortError')return false}
+  download(filename,content,type);return true;
+}
+function download(filename,content,type='application/json'){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500)}
+
+function csvCell(v){let s=String(v??'');if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}
+
+
+function reportRange(){return {start:$('#reportStart').value||'0000-01-01',end:$('#reportEnd').value||'9999-12-31'}}
+
+function reportRows(){const {start,end}=reportRange();return allReportRows().filter(r=>r.date&&r.date>=start&&r.date<=end).sort((a,b)=>b.date.localeCompare(a.date))}
+
+
+function setReportPreset(which){const now=new Date(),pad=n=>String(n).padStart(2,'0'),y=now.getFullYear(),m=pad(now.getMonth()+1);if(which==='month'){$('#reportStart').value=`${y}-${m}-01`;$('#reportEnd').value=`${y}-${m}-${pad(new Date(y,now.getMonth()+1,0).getDate())}`}else{$('#reportStart').value=`${y}-01-01`;$('#reportEnd').value=`${y}-12-31`}renderReports()}
+
+
+async function handleDelete(value){const [type,id]=value.split(':');const arr=type==='maintenance'?data.maintenance:type==='fuel'?data.fuel:data.expenses;const r=arr.find(x=>x.id===id);if(!r)return;if(!await askConfirm(`Excluir "${r.title||r.date}"? Essa ação será registrada no histórico local.`))return;const idx=arr.findIndex(x=>x.id===id);arr.splice(idx,1);if(!persist('Registro excluído',`${typeLabel(type)}: ${r.title||r.date}`)){refreshAll();return}refreshAll();notify('Registro excluído e alteração gravada localmente.')}
+function applyTheme(){
+  const t=data.settings.theme;
+  const dark=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  try{localStorage.setItem('garagemTheme',t||'system')}catch(e){}
+  const img=safeImg(dark?data.settings.bgDarkDataUrl:data.settings.bgLightDataUrl);
+  const root=document.documentElement;
+  root.style.setProperty('--bg-image',img?`url("${img}")`:'none');
+  root.style.setProperty('--bg-overlay',img?(dark?'rgba(3,12,23,.62)':'rgba(237,243,250,.62)'):'transparent');
+  const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute('content',dark?'#04172c':'#edf3fa');
+  updateBackgroundStatus();
+}
+function updateBackgroundStatus(){
+  for(const [K,key] of [['Light','bgLightDataUrl'],['Dark','bgDarkDataUrl']]){
+    const el=document.getElementById('bg'+K+'Status');
+    if(el)el.textContent=data.settings[key]?'Imagem definida':'Sem imagem (fundo padrão)';
+  }
+}
+function isValidAttachment(a){
+  if(!a||typeof a!=='object'||Array.isArray(a)||typeof a.name!=='string'||!a.name.trim()||typeof a.dataUrl!=='string')return false;
+  const match=a.dataUrl.match(/^data:(image\/jpeg|image\/png|image\/webp|application\/pdf);base64,([A-Za-z0-9+/]*={0,2})$/);
+  if(!match)return false;
+  if(a.mime&&a.mime!==match[1])return false;
+  if(a.size!==undefined&&(!Number.isFinite(Number(a.size))||Number(a.size)<0))return false;
+  return true;
+}
+
+
+
+
+
+
+
+
+
+function wire(){const dashboardOdometerForm=$('#dashboardOdometerForm');if(dashboardOdometerForm)dashboardOdometerForm.addEventListener('submit',e=>{e.preventDefault();registerDashboardOdometer()});document.addEventListener('click',e=>{const page=e.target.closest('[data-page]');if(page){setPage(page.dataset.page);return}const act=e.target.closest('[data-action]');if(act){const a=act.dataset.action;if(a==='quick-maintenance')openRecordForm('maintenance');if(a==='quick-odometer'){setPage('dashboard');setTimeout(()=>{const i=$('#dashboardOdometerKm');if(i){i.scrollIntoView({block:'center'});i.focus()}},80)}if(a==='quick-fuel')openRecordForm('fuel');if(a==='quick-expense')openRecordForm('expense');return}const edit=e.target.closest('[data-edit]');if(edit){const [t,id]=edit.dataset.edit.split(':');openRecordForm(t==='expenses'?'expense':t,id);return}const del=e.target.closest('[data-delete]');if(del){handleDelete(del.dataset.delete);return}const att=e.target.closest('[data-attachments]');if(att){const [t,id]=att.dataset.attachments.split(':');openAttachments(t,id);return}const csv=e.target.closest('[data-csv]');if(csv){exportCSV(csv.dataset.csv);return}const odo=e.target.closest('[data-register-odometer]');if(odo){openOdometerForm(odo.dataset.registerOdometer);return}const odoEdit=e.target.closest('[data-odo-edit]');if(odoEdit){editOdometerLocation(odoEdit.dataset.odoEdit);return}const odoDelete=e.target.closest('[data-odo-delete]');if(odoDelete){deleteOdometer(odoDelete.dataset.odoDelete);return}const ev=e.target.closest('[data-edit-vehicle]');if(ev){openVehicleForm(ev.dataset.editVehicle);return}const pv=e.target.closest('[data-primary-vehicle]');if(pv){data.vehicles.forEach(v=>v.isPrimary=v.id===pv.dataset.primaryVehicle);if(!persist('Veículo principal alterado',activeVehicle().name)){refreshAll();return}renderVehicles();renderDashboard();notify('Veículo principal atualizado e gravado localmente.')}});$('#closeModal').onclick=closeModal;$('#modalBack').addEventListener('click',e=>{if(e.target===$('#modalBack'))closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#confirmBack').classList.contains('open'))closeModal()});$('#addVehicleBtn').onclick=()=>openVehicleForm();$('#addMaintenanceBtn').onclick=()=>openRecordForm('maintenance');$('#addFuelBtn').onclick=()=>openRecordForm('fuel');$('#addExpenseBtn').onclick=()=>openRecordForm('expense');$('#maintenanceSearch').oninput=renderMaintenance;$('#maintenanceFilter').onchange=renderMaintenance;$('#odometerSearch').oninput=renderOdometers;$('#odometerVehicleFilter').onchange=renderOdometers;$('#expenseSearch').oninput=renderExpenses;$('#expenseCategoryFilter').onchange=renderExpenses;$('#historySearch').oninput=renderHistory;$('#historyType').onchange=renderHistory;$('#reportApply').onclick=renderReports;$('#reportStart').onchange=renderReports;$('#reportEnd').onchange=renderReports;$('#reportThisMonth').onclick=()=>setReportPreset('month');$('#reportThisYear').onclick=()=>setReportPreset('year');$('#reportExport').onclick=exportReportCSV;$('#backupBtn').onclick=exportBackup;$('#historyExport').onclick=()=>exportCSV('audit');$('#chooseRestore').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=initRestore;$('#confirmRestore').onclick=async ()=>{if(!restoreCandidate)return;const problems=validateRestoreData(restoreCandidate);if(problems.length){restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').textContent='A validação final falhou. Nenhum dado foi alterado. Selecione o arquivo novamente.';return}if(!await askConfirm('ÚLTIMA CONFIRMAÇÃO: os dados locais atuais serão substituídos pelos dados deste backup. Recomenda-se baixar um backup atual antes. Deseja continuar?'))return;const oldData=data;let oldRaw=null;try{oldRaw=localStorage.getItem(KEY)}catch(e){}let writeAttempted=false;try{const next={...defaults(),...restoreCandidate,odometers:Array.isArray(restoreCandidate.odometers)?restoreCandidate.odometers:[],settings:{...defaults().settings,...restoreCandidate.settings}};const serialized=JSON.stringify(next);JSON.parse(serialized);writeAttempted=true;saveToStores(next);data=next;lastPersistedSnapshot=serialized;storageLoadIssue=null;const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';refreshAll();applyTheme();restoreCandidate=null;$('#restorePreview').classList.add('hidden');$('#confirmRestore').classList.add('hidden');notify('Backup restaurado e validado.')}catch(e){data=oldData;if(writeAttempted){try{if(oldRaw===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldRaw)}catch(rollbackError){notify('ERRO CRÍTICO: não foi possível confirmar a restauração nem recuperar automaticamente o armazenamento anterior. Não feche esta página; exporte os dados disponíveis imediatamente.');return}}try{refreshAll();applyTheme()}catch(renderError){}notify('Falha ao restaurar. A operação foi revertida quando possível; confira o espaço disponível e tente novamente.')}};$('#themeSetting').onchange=e=>{data.settings.theme=e.target.value;applyTheme();persist('Configuração alterada','Tema: '+e.target.value)};$('#distanceUnit').onchange=e=>{data.settings.distanceUnit='km';renderDashboard();renderMaintenance();renderFuel();renderExpenses();persist('Configuração alterada','Unidade: '+e.target.value)};$('#currencySetting').onchange=e=>{data.settings.currency=e.target.value;persist('Configuração alterada','Moeda: '+e.target.value)};$('#userName').onchange=e=>{data.settings.userName=e.target.value.trim();persist('Configuração alterada','Identificação local atualizada')};$('#auditRetention').onchange=e=>{data.settings.auditRetention=Number(e.target.value);persist('Configuração alterada','Retenção de auditoria atualizada')};$('#editCategories').onclick=openCategories;$('#refreshStorage').onclick=()=>{updateStorage();runStorageHealth();notify('Informações de armazenamento atualizadas.')};const storageHealthBtn=$('#refreshStorageHealth');if(storageHealthBtn)storageHealthBtn.onclick=runStorageHealth;const integrityBtn=$('#runIntegrityCheck');if(integrityBtn)integrityBtn.onclick=runIntegrityCheck;const preflightBtn=$('#runBackupPreflight');if(preflightBtn)preflightBtn.onclick=runBackupPreflight;$('#eraseAll').onclick=async ()=>{if(!await askConfirm('ATENÇÃO: isso apagará os dados locais do aplicativo. Deseja continuar?'))return;if(!await askConfirm('Confirmação final: todos os veículos e registros locais serão apagados. Você tem um backup?'))return;localStorage.removeItem(KEY);storageLoadIssue=null;data=defaults();lastPersistedSnapshot=JSON.stringify(data);saveQuiet();const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';applyTheme();refreshAll();setPage('dashboard');notify('Dados locais apagados.')}}
+
+/* Extensão integrada da Garagem da Família Delgado Rocha. Mantém o armazenamento e o formato-base compatíveis. */
+function normalizeData(d){const base=defaults();d={...base,...d,settings:{...base.settings,...(d.settings||{})}};delete d.settings.oneDrive;d.settings.distanceUnit='km';['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','audit'].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});d.vehicles.forEach(v=>{if(v.archived===undefined)v.archived=false;if(v.photoDataUrl===undefined)v.photoDataUrl='';if(!v.make)v.make='';if(!v.model)v.model=v.name||''});let active=d.vehicles.find(v=>v.isPrimary&&!v.archived);if(!active){active=d.vehicles.find(v=>!v.archived)||null;d.vehicles.forEach(v=>v.isPrimary=!!active&&v.id===active.id)}else{let keep=false;d.vehicles.forEach(v=>{if(v.isPrimary&&!v.archived){if(!keep)keep=true;else v.isPrimary=false}})}const fallback=active?.id||d.vehicles[0]?.id||'';['maintenance','fuel','expenses'].forEach(k=>d[k].forEach(r=>{if(!r.vehicleId)r.vehicleId=fallback}));d.documents.forEach(x=>{if(!x.alertDays)x.alertDays=[...(d.settings.documentAlertDays||[30,7,0])];if(!x.category)x.category='Outro';if(!x.status)x.status='active'});d.plannedServices.forEach(x=>{if(!x.vehicleId)x.vehicleId=fallback;if(!x.status)x.status='pending';if(!x.priority)x.priority='normal'});d.fuel.forEach(r=>{for(const k of ['unitPrice','liters'])if(typeof r[k]==='string'&&r[k]!==''&&Number.isFinite(Number(r[k])))r[k]=Number(r[k])});d.vehicles.forEach(v=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))v.photoDataUrl=''});d.odometers.forEach(r=>{if(r.localName===undefined||r.localName===null)r.localName='';if(!Array.isArray(r.conflictFlags))r.conflictFlags=[];if(!r.syncStatus)r.syncStatus='local'});return d}
+function loadData(){try{const raw=localStorage.getItem(KEY);if(!raw)return defaults();let d;try{d=JSON.parse(raw)}catch(e){storageLoadIssue='O conteúdo armazenado não é um JSON válido.';return defaults()}if(!d||d.schemaVersion!==1||!Array.isArray(d.vehicles)){storageLoadIssue='A estrutura armazenada não é compatível com esta versão.';return defaults()}return migrateTripsToReadings(normalizeData(d))}catch(e){storageLoadIssue='O navegador não permitiu ler o armazenamento local.';return defaults()}}
+function activeVehicle(){return data.vehicles.find(v=>v.isPrimary&&!v.archived)||data.vehicles.find(v=>!v.archived)||null}
+function vehicleById(id){return data.vehicles.find(v=>v.id===id)||null}
+function vehicleName(id){const v=vehicleById(id);return v?(v.name||[v.make,v.model].filter(Boolean).join(' ')||'Veículo'):'Veículo não identificado'}
+function garageLabel(v=activeVehicle()){if(!v)return 'Garagem sem veículo';const model=(v.model||'').trim();const make=(v.make||'').trim();let label=model||make||v.name||'Veículo';label=label.replace(/\s+/g,' ').trim();return `${label} Garage`}
+function activeVehicles(){return data.vehicles.filter(v=>!v.archived)}
+function allRecords(){return [...data.maintenance.map(x=>({...x,type:'maintenance'})),...data.fuel.map(x=>({...x,type:'fuel'})),...data.expenses.map(x=>({...x,type:'expense'}))]}
+function odometerSeries(vehicleId,excludeId=null){
+  const out=[];
+  for(const r of allRecords()){
+    if(r.vehicleId!==vehicleId||r.id===excludeId||r.status==='planned')continue;
+    const km=Number(r.odometer);
+    if(Number.isFinite(km)&&km>0){const ts=recordTimestampMs(r);if(Number.isFinite(ts))out.push({km,ts})}
+  }
+  for(const r of odometerEntries(vehicleId)){
+    if(r.id===excludeId)continue;
+    const km=Number(r.km);
+    if(Number.isSafeInteger(km)&&km>=0){const ts=recordTimestampMs(r);if(Number.isFinite(ts))out.push({km,ts})}
+  }
+  for(const r of (data.readings||[])){
+    if(r.vehicleId!==vehicleId||r.id===excludeId)continue;
+    const km=Number(r.km);
+    if(Number.isSafeInteger(km)&&km>=0){const ts=Date.parse(r.date+'T12:00:00');if(Number.isFinite(ts))out.push({km,ts})}
+  }
+  return out;
+}
+function currentOdometer(vehicleId=activeVehicle()?.id,excludeId=null){
+  const s=odometerSeries(vehicleId,excludeId).sort((a,b)=>a.ts-b.ts||a.km-b.km);
+  if(s.length)return s[s.length-1].km;
+  return Number(vehicleById(vehicleId)?.initialOdometer)||0;
+}
+function lastOdometer(vehicleId=activeVehicle()?.id){return currentOdometer(vehicleId)}
+function localDateTimeIso(dateValue,timeValue='12:00'){if(!/^\d{4}-\d{2}-\d{2}$/.test(String(dateValue||'')))throw Error('Informe uma data válida para o serviço.');const time=/^([01]\d|2[0-3]):[0-5]\d$/.test(String(timeValue||''))?timeValue:'12:00';const d=new Date(`${dateValue}T${time}:00`);if(!Number.isFinite(d.getTime()))throw Error('Data e horário do serviço inválidos.');return d.toISOString()}
+function recordTimestampMs(record){if(record?.eventAt&&Number.isFinite(Date.parse(record.eventAt)))return Date.parse(record.eventAt);if(record?.recordedAt&&Number.isFinite(Date.parse(record.recordedAt)))return Date.parse(record.recordedAt);if(record?.date&&/^\d{4}-\d{2}-\d{2}$/.test(record.date))return Date.parse(`${record.date}T12:00:00`);return NaN}
+function latestOdometerValue(vehicleId,excludeId=null){return currentOdometer(vehicleId,excludeId)}
+function validateOdometer(value,excludeId=null,dateValue='',vehicleId=activeVehicle()?.id,timeValue='',skipChronology=false,requireManualTime=true){if(value===''||value==null)return '';const n=Number(value);if(!Number.isSafeInteger(n)||n<0)throw Error('Informe uma quilometragem inteira válida.');if(n===0)return '';if(skipChronology)return n;const baseline=Number(vehicleById(vehicleId)?.initialOdometer)||0;if(n<baseline)throw Error(`A quilometragem não pode ser inferior ao KM inicial cadastrado (${baseline.toLocaleString('pt-BR')} ${data.settings.distanceUnit}).`);const current=latestOdometerValue(vehicleId,excludeId);if(requireManualTime&&n<current&&!timeValue)throw Error('A quilometragem informada é inferior à leitura atual. Informe o horário exato em que o serviço foi realizado.');const eventMs=Date.parse(localDateTimeIso(dateValue,timeValue||'12:00'));const eventDate=dateValue;const events=[];for(const r of data.odometers||[]){if(r.vehicleId===vehicleId&&Number.isFinite(Number(r.km))&&Number.isFinite(Date.parse(r.recordedAt))){const ms=Date.parse(r.recordedAt);events.push({id:r.id,km:Number(r.km),at:ms,date:new Date(ms).getFullYear()+'-'+String(new Date(ms).getMonth()+1).padStart(2,'0')+'-'+String(new Date(ms).getDate()).padStart(2,'0'),label:'leitura de odômetro'})}}for(const r of allRecords()){if(r.vehicleId!==vehicleId||r.id===excludeId||r.odometer===''||r.odometer==null||!Number.isFinite(Number(r.odometer))||Number(r.odometer)<=0)continue;const at=recordTimestampMs(r);if(Number.isFinite(at))events.push({id:r.id,km:Number(r.odometer),at,date:r.date||'',dateOnly:!r.eventAt&&!r.recordedAt,label:r.type==='maintenance'?'manutenção/serviço':r.type==='fuel'?'abastecimento':'despesa'})}for(const other of events){if(other.id===excludeId)continue;if(requireManualTime){if(other.dateOnly&&other.date===eventDate)continue;if(other.at<=eventMs&&n<other.km)throw Error(`Registro bloqueado: ${other.label} de ${other.km.toLocaleString('pt-BR')} ${data.settings.distanceUnit} ocorreu em ${new Date(other.at).toLocaleString('pt-BR')}, antes ou no horário informado. A quilometragem do serviço não pode ser menor.`);if(other.at>=eventMs&&n>other.km)throw Error(`Registro bloqueado: há um registro posterior de ${other.km.toLocaleString('pt-BR')} ${data.settings.distanceUnit} em ${new Date(other.at).toLocaleString('pt-BR')}. A quilometragem do serviço não pode ser maior.`);if(other.at===eventMs&&n===other.km)throw Error('Já existe um registro com a mesma quilometragem e data/hora para este veículo.')}else{if(other.date&&other.date<=eventDate&&n<other.km)throw Error(`A quilometragem não pode ser menor que o registro anterior deste veículo (${other.km.toLocaleString('pt-BR')} ${data.settings.distanceUnit}, ${fmtDate(other.date)}).`);if(other.date&&other.date>eventDate&&n>other.km)throw Error(`A quilometragem não pode superar o registro posterior deste veículo (${other.km.toLocaleString('pt-BR')} ${data.settings.distanceUnit}, ${fmtDate(other.date)}).`)}}return n}
+function syncRetroTimeField(prefix,existingEventAt=''){const kmEl=$(prefix==='se'?'#se-km':`#${prefix}-odo`),dateEl=$(`#${prefix}-date`),vehicleEl=$(`#${prefix}-vehicle`),wrap=$(`#${prefix}-time-wrap`),timeEl=$(`#${prefix}-time`);if(!kmEl||!dateEl||!wrap||!timeEl)return;const vehicleId=vehicleEl?.value||activeVehicle()?.id;const km=Number(kmEl.value);const planned=prefix==='f'&&$('#f-status')?.value==='planned';const retro=!planned&&kmEl.value!==''&&Number.isFinite(km)&&km>0&&km<latestOdometerValue(vehicleId,prefix==='se'?document.querySelector('#serviceExecutionForm')?.dataset?.id:null);wrap.classList.toggle('hidden',!retro);timeEl.required=retro;if(retro&&!timeEl.value&&existingEventAt){const d=new Date(existingEventAt);if(Number.isFinite(d.getTime()))timeEl.value=`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;}if(!retro){timeEl.required=false;if(!existingEventAt)timeEl.value=''}}
+function localTimePart(value){const d=new Date(value);return Number.isFinite(d.getTime())?`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`:''}
+function updateBranding(){const v=activeVehicle();const brand=$('#appBrandName'),sub=$('#appBrandSubtitle');if(brand)brand.textContent='Garagem da Família Delgado Rocha';if(sub)sub.textContent=v?`${garageLabel(v)} · ${v.name}${v.year?' · '+v.year:''}`:'Cadastre um veículo para começar';document.title=v?`Garagem da Família Delgado Rocha — ${garageLabel(v)}`:'Garagem da Família Delgado Rocha';const install=$('#installApp');if(install)install.setAttribute('aria-label','Instalar Garagem da Família Delgado Rocha')}
+function renderDashboard(){const v=activeVehicle();updateBranding();$('#heroVehicle').textContent=v?.name||'Nenhum veículo ativo';$('#heroSubtitle').textContent=[v?.year,v?.color,v?.plate?`Placa ${v.plate}`:''].filter(Boolean).join(' · ')||'Cadastre ou selecione um veículo';const photo=$('.vehicle-photo');if(photo){const ph=safeImg(v?.photoDataUrl);photo.style.backgroundImage=ph?`url("${ph}")`:'';photo.style.backgroundColor=ph?'#101c2b':'';photo.setAttribute('aria-label',ph?`Foto de ${v.name}`:'Imagem ilustrativa do veículo principal')}const km=lastOdometer(v?.id);$('#heroKm').textContent=km?`${km.toLocaleString('pt-BR')} ${data.settings.distanceUnit}`:'Não informada';const mine=arr=>v?(arr||[]).filter(r=>r.vehicleId===v.id):[];const doneM=mine(data.maintenance).filter(m=>m.status!=='planned'),fuelV=mine(data.fuel),expV=mine(data.expenses);$('#heroCost').textContent=money(total(doneM)+total(fuelV)+total(expV));$('#heroCount').textContent=doneM.length+fuelV.length+expV.length;$('#statMaintenance').textContent=money(total(doneM));$('#statFuel').textContent=money(total(fuelV));$('#statExpenses').textContent=money(total(expV));const planned=mine(data.maintenance).filter(m=>m.status==='planned').length+mine(data.plannedServices).filter(m=>m.status==='pending').length;$('#statUpcoming').textContent=planned;renderMaintenanceAgenda();const rec=allRecords().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,5);$('#recentList').innerHTML=rec.length?`<div>${rec.map(r=>`<div class="setting-row"><div><strong>${esc(r.title||r.description||typeLabel(r.type))}</strong><small>${fmtDate(r.date)} · ${typeLabel(r.type)} · ${esc(vehicleName(r.vehicleId))}</small></div><strong>${money(r.cost)}</strong></div>`).join('')}</div>`:'<div class="empty"><strong>Nenhum registro ainda</strong>Adicione uma manutenção, abastecimento ou despesa para começar.</div>';const docAlerts=data.documents.filter(d=>!d.supersededBy&&documentStatus(d)==='expired').length+data.documents.filter(d=>!d.supersededBy&&documentStatus(d)==='soon').length;const n=$('#docAlertSummary');if(n){n.style.display=docAlerts?'block':'none';if(docAlerts)n.textContent=`Atenção: ${docAlerts} documento(s) vencido(s) ou próximo(s) do vencimento. Consulte Documentos.`}checkDocumentNotifications(false)}
+function renderMaintenanceAgenda(){const items=[...data.maintenance.filter(m=>m.status==='planned').map(m=>({...m,planSource:'maintenance'})),...data.plannedServices.filter(p=>p.status==='pending').map(p=>({...p,title:p.title,planSource:'service'}))].map(m=>({...m,due:maintenanceDue(m,lastOdometer(m.vehicleId||activeVehicle()?.id))})).sort((a,b)=>a.due.rank-b.due.rank||(a.nextDate||'9999-12-31').localeCompare(b.nextDate||'9999-12-31')||Number(a.nextOdometer||Infinity)-Number(b.nextOdometer||Infinity)).slice(0,8);const el=$('#maintenanceAgenda');if(!el)return;if(!items.length){el.innerHTML='<div class="empty"><strong>Nenhum serviço planejado</strong>Cadastre uma manutenção planejada ou um serviço na área Planejamento e serviços.</div>';return}el.innerHTML=items.map(m=>`<div class="setting-row"><div style="min-width:0"><strong>${esc(m.title||'Manutenção')}</strong><small>${esc(vehicleName(m.vehicleId||activeVehicle()?.id))} · ${m.nextDate?'Data: '+fmtDate(m.nextDate):'Sem data prevista'} · ${Number(m.nextOdometer)>0?'Meta: '+Number(m.nextOdometer).toLocaleString('pt-BR')+' '+data.settings.distanceUnit:'Sem meta de km'}</small></div><span class="pill ${m.due.cls}">${m.due.label}</span></div>`).join('')}
+function vehicleImage(v){return safeImg(v?.photoDataUrl)?`<img class="vehicle-thumb" src="${esc(safeImg(v.photoDataUrl))}" alt="Foto de ${esc(v.name)}">`:`<div class="vehicle-thumb" style="display:grid;place-items:center;font-size:30px">${ICON('car')}</div>`}
+function renderVehicles(){const el=$('#vehicleList');if(!el)return;const list=data.vehicles;el.innerHTML=list.length?list.map(v=>{const n=allRecords().filter(r=>r.vehicleId===v.id).length+data.documents.filter(d=>d.vehicleId===v.id).length;const details=[v.year,v.fuelType,v.plate?'Placa '+v.plate:'',v.color].filter(Boolean).join(' · ');return `<article class="vehicle-card setting-row${v.isPrimary&&!v.archived?' is-active':''}"><div class="vehicle-row-main">${vehicleImage(v)}<div class="vehicle-info"><div class="vehicle-title"><strong>${esc(v.name||[v.make,v.model].filter(Boolean).join(' ')||'Veículo sem nome')}</strong><span class="vehicle-badges">${v.isPrimary&&!v.archived?'<span class="pill green">Principal</span>':''}${v.archived?'<span class="pill amber">Arquivado</span>':''}</span></div><p class="vehicle-details">${esc(details||'Sem detalhes adicionais')}</p><small class="vehicle-count">${n} ${n===1?'registro ou documento':'registros ou documentos'}</small>${v.archived&&v.saleInfo?saleLine(v):''}<small class="vehicle-garage-label">${esc(garageLabel(v))}</small></div></div><div class="record-actions vehicle-actions"><button class="btn small" data-edit-vehicle="${esc(v.id)}">Editar</button>${!v.archived&&!v.isPrimary?`<button class="btn small" data-primary-vehicle="${esc(v.id)}">Definir principal</button>`:''}${v.archived?`<button class="btn small" data-unarchive-vehicle="${esc(v.id)}">Reativar</button>`:`<button class="btn small" data-archive-vehicle="${esc(v.id)}">Arquivar</button>`}<details class="more-menu"><summary class="btn small" aria-label="Mais ações de ${esc(v.name||'veículo')}">${ICON('dots')}</summary><div class="more-menu-list">${v.archived?'':`<button class="btn small" data-sell-vehicle="${esc(v.id)}">Venda ou baixa</button>`}<button class="btn small danger" data-delete-vehicle="${esc(v.id)}">Excluir definitivamente…</button></div></details></div></article>`}).join(''):'<div class="empty"><strong>Nenhum veículo cadastrado</strong>Adicione um veículo para iniciar sua garagem.</div>'}
+function compressImageFile(file,maxBytes=450*1024){return new Promise((resolve,reject)=>{if(!file||!file.type.startsWith('image/')){reject(Error('Selecione uma imagem válida.'));return}const fr=new FileReader();fr.onerror=()=>reject(Error('Não foi possível ler a imagem.'));fr.onload=()=>{const img=new Image();img.onerror=()=>reject(Error('A imagem não pôde ser aberta.'));img.onload=()=>{const maxDim=1400,scale=Math.min(1,maxDim/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*scale));c.height=Math.max(1,Math.round(img.height*scale));const ctx=c.getContext('2d');if(!ctx){resolve(fr.result);return}ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);let q=.82,out=c.toDataURL('image/jpeg',q);while(out.length*0.75>maxBytes&&q>.42){q-=.08;out=c.toDataURL('image/jpeg',q)}if(out.length*0.75>maxBytes&&scale>.5){const c2=document.createElement('canvas');c2.width=Math.max(1,Math.round(c.width*.72));c2.height=Math.max(1,Math.round(c.height*.72));c2.getContext('2d').drawImage(c,0,0,c2.width,c2.height);out=c2.toDataURL('image/jpeg',.62)}resolve(out)};img.src=fr.result};fr.readAsDataURL(file)})}
+function openVehicleForm(id=null){const v=id?data.vehicles.find(x=>x.id===id):{};if(id&&!v)return;openModal(id?'Editar veículo':'Novo veículo',`<form id="vehicleForm"><div class="formgrid"><div class="field full form-section"><strong>Identificação</strong></div><div class="field full"><label for="v-name">Nome de exibição *</label><input id="v-name" name="name" required maxlength="100" value="${esc(v.name||'')}"></div><div class="field full form-section"><strong>Dados do carro</strong></div><div class="field"><label for="v-make">Marca</label><input id="v-make" name="make" maxlength="80" value="${esc(v.make||'')}"></div><div class="field"><label for="v-model">Modelo comercial</label><input id="v-model" name="model" maxlength="100" value="${esc(v.model||'')}"></div><div class="field"><label for="v-year">Ano</label><input id="v-year" name="year" type="number" min="1900" max="2100" value="${esc(v.year||'')}"></div><div class="field"><label for="v-plate">Placa (opcional)</label><input id="v-plate" name="plate" maxlength="10" value="${esc(v.plate||'')}"></div><div class="field"><label for="v-color">Cor</label><input id="v-color" name="color" value="${esc(v.color||'')}"></div><div class="field"><label for="v-initial-odometer">KM inicial do cadastro</label><input id="v-initial-odometer" name="initialOdometer" type="number" min="0" step="1" value="${esc(v.initialOdometer??'')}"></div><div class="field"><label for="v-fuel">Combustível</label><select id="v-fuel" name="fuelType"><option ${v.fuelType==='Flex'?'selected':''}>Flex</option><option ${v.fuelType==='Gasolina'?'selected':''}>Gasolina</option><option ${v.fuelType==='Etanol'?'selected':''}>Etanol</option><option ${v.fuelType==='Diesel'?'selected':''}>Diesel</option><option ${v.fuelType==='Outro'?'selected':''}>Outro</option></select></div><div class="field full form-section"><strong>Última troca de óleo (opcional)</strong></div><div class="field"><label for="v-last-oil-date">Última troca de óleo: data (opcional)</label><input id="v-last-oil-date" name="lastOilDate" type="date" value="${esc(v.lastOilDate||'')}"></div><div class="field"><label for="v-last-oil-km">Última troca de óleo: km (opcional)</label><input id="v-last-oil-km" name="lastOilKm" type="number" min="0" step="1" value="${esc(v.lastOilKm??'')}"></div><div class="field full"><label for="v-oil-type">Óleo utilizado (opcional)</label><input id="v-oil-type" name="oilType" maxlength="80" placeholder="ex.: Honda SAE 10W-30 API SL" value="${esc(v.oilType||'')}"></div><div class="field"><label for="v-oil-int-km">Troca de óleo: intervalo em km (opcional; vazio = referência 10.000)</label><input id="v-oil-int-km" name="oilIntervalKm" type="number" min="0" step="1" value="${esc((v.intervals||{}).oil?.km??'')}"></div><div class="field"><label for="v-oil-int-m">Troca de óleo: intervalo em meses (opcional; vazio = referência 12)</label><input id="v-oil-int-m" name="oilIntervalMonths" type="number" min="0" step="1" value="${esc((v.intervals||{}).oil?.months??'')}"></div><div class="field"><label for="v-belt-int-km">Correia dentada: intervalo em km (manual, opcional)</label><input id="v-belt-int-km" name="beltIntervalKm" type="number" min="0" step="1" value="${esc((v.intervals||{}).belt?.km??'')}"></div><div class="field"><label for="v-belt-int-m">Correia dentada: intervalo em meses (manual, opcional)</label><input id="v-belt-int-m" name="beltIntervalMonths" type="number" min="0" step="1" value="${esc((v.intervals||{}).belt?.months??'')}"></div><div class="field full form-section"><strong>Foto</strong></div><div class="field full"><label for="v-photo">Foto principal do veículo (opcional)</label><input id="v-photo" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"><small>JPG, PNG ou WEBP. A imagem será redimensionada/comprimida para reduzir o espaço ocupado.</small><div id="vehiclePhotoPreview">${safeImg(v.photoDataUrl)?`<img class="vehicle-preview" src="${esc(safeImg(v.photoDataUrl))}" alt="Foto atual do veículo">`:''}</div><button type="button" class="btn small" id="removeVehiclePhoto" ${v.photoDataUrl?'':'disabled'}>Remover foto</button></div></div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button class="btn primary">Salvar veículo</button></div></form>`);let photo=safeImg(v.photoDataUrl);$('#cancelForm').onclick=closeModal;$('#removeVehiclePhoto').onclick=()=>{photo='';$('#vehiclePhotoPreview').innerHTML='';$('#removeVehiclePhoto').disabled=true;$('#v-photo').value=''};$('#v-photo').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Formato não permitido. Use JPG, PNG ou WEBP.');photo=await compressImageFile(file,450*1024);$('#vehiclePhotoPreview').innerHTML=`<img class="vehicle-preview" src="${esc(safeImg(photo))}" alt="Prévia da foto do veículo">`;$('#removeVehiclePhoto').disabled=false;notify('Foto preparada; será salva ao gravar o veículo.')}catch(err){notify(err.message||'Não foi possível processar a foto.')}};$('#vehicleForm').onsubmit=e=>{e.preventDefault();const o=Object.fromEntries(new FormData(e.currentTarget).entries());const initialOdometer=o.initialOdometer===''?null:Number(o.initialOdometer);if(initialOdometer!==null&&(!Number.isFinite(initialOdometer)||initialOdometer<0)){notify('Informe um KM inicial válido.');return}const {oilIntervalKm,oilIntervalMonths,beltIntervalKm,beltIntervalMonths,...oRest}=o;const intervals={...((vehicleById(id)||{}).intervals||{})};const pos=x=>x===''||x==null?null:Math.max(0,Math.trunc(Number(x)));const oilKm=pos(oilIntervalKm),oilM=pos(oilIntervalMonths),beltKm=pos(beltIntervalKm),beltM=pos(beltIntervalMonths);const oldOil=((vehicleById(id)||{}).intervals||{}).oil||{};if(oilKm||oilM){const same=oldOil.confirmed&&oilKm===(Number(oldOil.km)||null)&&oilM===(Number(oldOil.months)||null);intervals.oil={km:oilKm||null,months:oilM||null,...(same?{confirmed:true}:{})}}else delete intervals.oil;if(beltKm||beltM)intervals.belt={km:beltKm||null,months:beltM||null};else delete intervals.belt;const lastOilKm=oRest.lastOilKm===''||oRest.lastOilKm==null?'':Math.max(0,Math.trunc(Number(oRest.lastOilKm)));const record={...oRest,lastOilKm,lastOilDate:oRest.lastOilDate||'',oilType:(oRest.oilType||'').trim(),intervals,year:o.year?Number(o.year):'',initialOdometer,photoDataUrl:photo,archived:!!v.archived};if(id){Object.assign(vehicleById(id),record);scheduleOilChange(vehicleById(id));if(!persist('Veículo alterado',o.name)){refreshAll();return}}else{const nv={id:uid(),...record,isPrimary:activeVehicles().length===0,createdAt:new Date().toISOString()};data.vehicles.push(nv);scheduleOilChange(nv);if(!persist('Veículo criado',o.name)){refreshAll();return}}closeModal();refreshAll();notify('Veículo salvo.')} }
+function setPrimaryVehicle(id){const v=vehicleById(id);if(!v||v.archived)return;data.vehicles.forEach(x=>x.isPrimary=x.id===id);if(!persist('Veículo principal alterado',v.name)){refreshAll();return}refreshAll();notify(`Veículo principal: ${v.name}. Identificação atualizada para ${garageLabel(v)}.`)}
+async function archiveVehicle(id){const v=vehicleById(id);if(!v||v.archived)return;if(!await askConfirm(`Arquivar "${v.name}"? O veículo sairá da lista ativa, mas seu histórico, documentos, foto e registros serão preservados.`))return;v.archived=true;if(v.isPrimary){v.isPrimary=false;const next=activeVehicles().find(x=>x.id!==id);if(next)next.isPrimary=true}if(!persist('Veículo arquivado',v.name)){refreshAll();return}refreshAll();notify('Veículo arquivado; histórico preservado.')}
+function unarchiveVehicle(id){const v=vehicleById(id);if(!v)return;v.archived=false;if(!activeVehicle()?.isPrimary)v.isPrimary=true;if(!persist('Veículo reativado',v.name)){refreshAll();return}refreshAll();notify('Veículo reativado.')}
+async function deleteVehiclePermanently(id){const v=vehicleById(id);if(!v)return;const counts={odometers:(data.odometers||[]).filter(x=>x.vehicleId===id).length,maintenance:data.maintenance.filter(x=>x.vehicleId===id).length,fuel:data.fuel.filter(x=>x.vehicleId===id).length,expenses:data.expenses.filter(x=>x.vehicleId===id).length,documents:data.documents.filter(x=>x.vehicleId===id).length,plans:data.plannedServices.filter(x=>x.vehicleId===id).length};const total=Object.values(counts).reduce((a,b)=>a+b,0);if(!await askConfirm(`EXCLUSÃO DEFINITIVA\n\nVeículo: ${v.name}\nRegistros vinculados: ${counts.maintenance} manutenções, ${counts.fuel} abastecimentos, ${counts.expenses} despesas, ${counts.documents} documentos, ${counts.odometers} leituras de odômetro e ${counts.plans} planejamentos.\n\nA operação apagará o veículo e TODOS esses dados, incluindo arquivos. Prefira arquivar se quiser preservar o histórico. Continuar?`))return;if(!await askTyped(`Confirmação final: esta exclusão não poderá ser desfeita, exceto por um backup anterior.\n\nPara confirmar, digite o nome do veículo exatamente como está cadastrado:`,v.name||'excluir'))return;data.vehicles=data.vehicles.filter(x=>x.id!==id);['maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings'].forEach(k=>data[k]=(data[k]||[]).filter(x=>x.vehicleId!==id));if(v.isPrimary){const next=activeVehicles()[0];if(next)next.isPrimary=true}if(!persist('Veículo excluído definitivamente',`${v.name}; ${total} registros/documentos removidos`)){refreshAll();return}refreshAll();notify('Veículo e dados vinculados excluídos.')}
+function commonFields(r={}){return `<div class="field full form-section"><strong>Quando e onde</strong></div><div class="field full"><label for="f-vehicle">Veículo *</label><select id="f-vehicle" name="vehicleId" required>${activeVehicles().map(v=>`<option value="${esc(v.id)}" ${(r.vehicleId||activeVehicle()?.id)===v.id?'selected':''}>${esc(v.name)}${v.isPrimary?' (principal)':''}</option>`).join('')}</select></div><div class="field"><label for="f-date">Data *</label><input id="f-date" name="date" type="date" required value="${esc(r.date||today())}"></div><div class="field full form-section"><strong>Quanto e quilometragem</strong></div><div class="field"><label for="f-cost">Valor (R$) *</label><input id="f-cost" name="cost" type="text" inputmode="decimal" data-decimal="1" min="0" step=".01" required value="${esc(r.cost??'')}"></div><div class="field"><label for="f-odo">Quilometragem (${esc(data.settings.distanceUnit)})</label><input id="f-odo" name="odometer" type="number" min="0" step="1" value="${esc(r.odometer??'')}"><small>Validação feita separadamente para cada veículo.</small></div><div class="field"><label for="f-notes">Observações</label><textarea id="f-notes" name="notes" rows="2">${esc(r.notes||'')}</textarea></div>`}
+function openRecordForm(type,id=null){const arr=type==='maintenance'?data.maintenance:type==='fuel'?data.fuel:data.expenses;const r=id?arr.find(x=>x.id===id):{};if(id&&!r)return;if(type==='maintenance'&&id&&r.serviceExecution){openServiceExecutionForm(r,null);return}const title=type==='maintenance'?'Manutenção':type==='fuel'?'Abastecimento':'Despesa';let fields='';if(type==='maintenance')fields=`<div class="field full"><label for="f-title">Serviço *</label><input id="f-title" name="title" required maxlength="120" value="${esc(r.title||'')}"></div><div class="field"><label for="f-status">Situação</label><select id="f-status" name="status"><option value="done" ${r.status!=='planned'?'selected':''}>Realizado</option><option value="planned" ${r.status==='planned'?'selected':''}>Planejado</option></select></div><div class="field"><label for="f-shop">Oficina / fornecedor</label><input id="f-shop" name="shop" maxlength="120" value="${esc(r.shop||'')}"></div><div class="field"><label for="f-nextdate">Próxima data prevista</label><input id="f-nextdate" name="nextDate" type="date" value="${esc(r.nextDate||'')}"></div><div class="field"><label for="f-nextodo">Próxima quilometragem</label><input id="f-nextodo" name="nextOdometer" type="number" min="0" step="1" value="${esc(r.nextOdometer||'')}"></div><div class="field full"><strong>Peças trocadas nesta manutenção</strong>${SERVICE_PARTS.map(p=>`<label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" name="part" value="${p.key}" ${(r.parts||[]).includes(p.key)?'checked':''}> ${esc(p.label)} <small class="muted">— ${esc(p.ref)}</small></label>`).join('')}<small>Ao salvar, o app cria a próxima revisão de cada peça marcada, com o intervalo de referência.</small></div><div class="field hidden" id="f-time-wrap"><label for="f-time">Horário exato do serviço *</label><input id="f-time" name="eventTime" type="time" value="${esc(localTimePart(r.eventAt))}"><small>Necessário porque a quilometragem é inferior à leitura atual. O horário será comparado com todo o histórico do veículo.</small></div>${commonFields(r)}`;if(type==='fuel')fields=`<div class="field full form-section"><strong>Combustível</strong></div>${fuelKindField(r)}<div class="field"><label for="f-station">Posto (opcional)</label><input id="f-station" name="station" maxlength="80" value="${esc(r.station||'')}"></div><div class="field"><label for="f-price">Preço do litro (R$)</label><input id="f-price" name="unitPrice" type="text" inputmode="decimal" data-decimal="1" min="0" step="0.001" value="${esc(r.unitPrice??'')}"><small>Com o preço e o valor total, os litros são calculados.</small></div><div class="field"><label for="f-liters">Litros</label><input id="f-liters" name="liters" type="text" inputmode="decimal" data-decimal="1" min="0" step=".001" value="${esc(r.liters??'')}"></div><div class="field"><label for="f-full">Abastecimento com tanque cheio?</label><select id="f-full" name="fullTank"><option value="no">Não informado / parcial</option><option value="yes" ${r.fullTank?'selected':''}>Sim, tanque cheio</option></select></div>${commonFields(r)}`;if(type==='expense')fields=`<div class="field full"><label for="f-title">Descrição *</label><input id="f-title" name="title" required maxlength="120" value="${esc(r.title||'')}"></div><div class="field"><label for="f-category">Categoria *</label><select id="f-category" name="category">${data.settings.categories.map(c=>`<option ${r.category===c?'selected':''} value="${esc(c)}">${esc(c)}</option>`).join('')}</select></div>${commonFields(r)}`;openModal(`${id?'Editar':'Registrar'} ${title.toLowerCase()}`,`<form id="recordForm" data-type="${type}" data-id="${esc(id||'')}"><div class="formgrid">${fields}</div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Salvar registro</button></div></form>`);$('#cancelForm').onclick=closeModal;if(type==='maintenance'){const updateRetro=()=>syncRetroTimeField('f',r.eventAt||'');['#f-odo','#f-date','#f-vehicle','#f-status'].forEach(sel=>$(sel)?.addEventListener('input',updateRetro));$('#f-vehicle')?.addEventListener('change',updateRetro);$('#f-status')?.addEventListener('change',updateRetro);updateRetro()}$('#recordForm').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.currentTarget),obj=Object.fromEntries(fd.entries());if(type==='maintenance')obj.parts=fd.getAll('part');try{obj.vehicleId=obj.vehicleId||activeVehicle()?.id;if(!vehicleById(obj.vehicleId)||vehicleById(obj.vehicleId).archived)throw Error('Selecione um veículo ativo.');const plannedMaintenance=type==='maintenance'&&obj.status==='planned';obj.odometer=validateOdometer(obj.odometer,id,obj.date,obj.vehicleId,type==='maintenance'&&!plannedMaintenance?obj.eventTime:'',plannedMaintenance,type==='maintenance'&&!plannedMaintenance);if(type==='maintenance'){obj.eventAt=!plannedMaintenance&&obj.odometer?localDateTimeIso(obj.date,obj.eventTime||'12:00'):'';delete obj.eventTime}obj.cost=Number(obj.cost);if(!Number.isFinite(obj.cost)||obj.cost<0)throw Error('Informe um valor válido.');if(type==='maintenance'){obj.status=obj.status==='planned'?'planned':'done';obj.nextOdometer=obj.nextOdometer?Number(obj.nextOdometer):'';obj.executor=r.executor||'Oficina';}if(type==='fuel'){obj.liters=obj.liters?Number(obj.liters):'';obj.unitPrice=obj.unitPrice?Number(obj.unitPrice):'';if(obj.liters!==''&&!(obj.liters>0))throw Error('Informe litros maiores que zero.');if(obj.unitPrice!==''&&!(obj.unitPrice>0))throw Error('Informe um preço do litro maior que zero.');obj.fullTank=obj.fullTank==='yes'}if(type==='expense'&&!obj.category)throw Error('Selecione uma categoria.');if(type==='maintenance'&&obj.status!=='planned')applyPartSchedules(obj,id);const now=new Date().toISOString();if(id){const idx=arr.findIndex(x=>x.id===id),previous=arr[idx];const changed=Object.keys(obj).filter(k=>JSON.stringify(previous[k]??'')!==JSON.stringify(obj[k]??''));arr[idx]={...previous,...obj,updatedAt:now};if(!persist('Registro alterado',`${title}: ${obj.title||obj.date}; campos: ${changed.join(', ')||'nenhum'}`)){refreshAll();return}}else{arr.push({id:uid(),...obj,createdAt:now,updatedAt:now});if(!persist('Registro criado',`${title}: ${obj.title||obj.date}`)){refreshAll();return}}closeModal();refreshAll();notify(`${title} salvo e gravado localmente.`)}catch(err){notify(err.message||'Não foi possível salvar.')}}}
+function renderMaintenance(){const q=($('#maintenanceSearch')?.value||'').toLowerCase(),f=$('#maintenanceFilter')?.value||'all';const rows=[...data.maintenance].filter(r=>(f==='all'||r.status===f)&&[r.title,r.shop,r.notes,vehicleName(r.vehicleId)].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(r=>`<tr><td><strong>${esc(r.title)}</strong><br><small class="muted">${esc(vehicleName(r.vehicleId))} · ${esc(r.shop||r.executor||'Sem oficina')}</small></td><td>${fmtDate(r.date)}</td><td>${r.odometer?Number(r.odometer).toLocaleString('pt-BR')+' '+data.settings.distanceUnit:'—'}</td><td>${money(r.cost)}</td><td>${r.nextDate?fmtDate(r.nextDate):''}${r.nextDate&&Number(r.nextOdometer)>0?' · ':''}${Number(r.nextOdometer)>0?Number(r.nextOdometer).toLocaleString('pt-BR')+' '+data.settings.distanceUnit:''}${!r.nextDate&&!(Number(r.nextOdometer)>0)?'—':''}</td><td><span class="pill ${r.status==='planned'?'amber':'green'}">${r.status==='planned'?'Planejado':'Realizado'}</span></td><td><div class="record-actions"><button class="btn small" data-edit="maintenance:${esc(r.id)}">Editar</button><button class="btn small" data-attachments="maintenance:${esc(r.id)}">Comprovantes ${r.attachments?.length?'('+r.attachments.length+')':''}</button><button class="btn small danger" data-delete="maintenance:${esc(r.id)}">Excluir</button></div></td></tr>`);$('#maintenanceList').innerHTML=tableOrEmpty(rows,['Serviço / veículo','Data','Quilometragem','Custo','Próxima previsão','Status','Ações'],'Nenhuma manutenção registrada','Cadastre um serviço realizado ou planeje o próximo.')}
+function fuelMetrics(vehicleId=activeVehicle()?.id){const entries=[...data.fuel].filter(r=>r.vehicleId===vehicleId&&r.date).sort((a,b)=>(a.odometer?Number(a.odometer):Infinity)-(b.odometer?Number(b.odometer):Infinity)||a.date.localeCompare(b.date));const valid=entries.filter(r=>Number(r.odometer)>0&&Number(r.liters)>0),full=valid.filter(r=>r.fullTank),intervals=[];for(let i=1;i<full.length;i++){const prev=full[i-1],cur=full[i],distance=Number(cur.odometer)-Number(prev.odometer),between=valid.filter(r=>Number(r.odometer)>Number(prev.odometer)&&Number(r.odometer)<=Number(cur.odometer)),liters=between.reduce((sum,r)=>sum+Number(r.liters||0),0),cost=between.reduce((sum,r)=>sum+Number(r.cost||0),0);if(distance>0&&liters>0)intervals.push({distance,liters,cost,consumption:distance/liters,costKm:cost/distance})}const sumD=intervals.reduce((s,x)=>s+x.distance,0),sumL=intervals.reduce((s,x)=>s+x.liters,0),sumC=intervals.reduce((s,x)=>s+x.cost,0),avg=sumL>0?sumD/sumL:null,kmCost=sumD>0?sumC/sumD:null,withLiters=valid.filter(r=>Number(r.cost)>=0),litersTotal=withLiters.reduce((s,r)=>s+Number(r.liters),0),costTotal=withLiters.reduce((s,r)=>s+Number(r.cost),0);return {intervals,avg,kmCost,literPrice:litersTotal>0?costTotal/litersTotal:null,totalCost:total(entries)}}
+function renderFuel(){const fq=($('#fuelSearch')?.value||'').trim().toLowerCase();const rows=[...data.fuel].sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(r=>`<tr><td>${esc(vehicleName(r.vehicleId))}</td><td>${fmtDate(r.date)}</td><td>${r.odometer?Number(r.odometer).toLocaleString('pt-BR')+' '+data.settings.distanceUnit:'—'}</td><td>${r.liters?Number(r.liters).toLocaleString('pt-BR')+' L':'—'}</td><td>${esc(r.station||'—')}</td><td>${Number(r.unitPrice)>0?money(r.unitPrice)+'/L':'—'}</td><td>${r.fullTank?'<span class="pill green">Sim</span>':'Não informado'}</td><td>${money(r.cost)}</td><td><div class="record-actions"><button class="btn small" data-edit="fuel:${esc(r.id)}">Editar</button><button class="btn small" data-attachments="fuel:${esc(r.id)}">Anexos ${r.attachments?.length?'('+r.attachments.length+')':''}</button><button class="btn small danger" data-delete="fuel:${esc(r.id)}">Excluir</button></div></td></tr>`).filter(h=>!fq||h.replace(/<[^>]*>/g,' ').toLowerCase().includes(fq));$('#fuelList').innerHTML=tableOrEmpty(rows,['Veículo','Data','Quilometragem','Litros','Posto','Preço/L','Tanque cheio','Valor','Ações'],'Nenhum abastecimento registrado','Registre um abastecimento para iniciar o histórico.');const m=fuelMetrics();$('#fuelAvg').textContent=m.avg===null?'—':m.avg.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})+' km/L';$('#fuelKmCost').textContent=m.kmCost===null?'—':money(m.kmCost)+'/km';$('#fuelLiterCost').textContent=m.literPrice===null?'—':money(m.literPrice)+'/L';$('#fuelTotalCost').textContent=money(total(data.fuel.filter(r=>r.vehicleId===activeVehicle()?.id)));$('#fuelAnalysis').textContent=m.intervals.length?`${m.intervals.length} intervalo(s) válido(s) para ${vehicleName(activeVehicle()?.id)}. Média: ${m.avg.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:2})} km/L; custo/km ${money(m.kmCost)}.`:`Sem dados suficientes para estimar o consumo de ${vehicleName(activeVehicle()?.id)}.`}
+function renderExpenses(){const q=($('#expenseSearch')?.value||'').toLowerCase(),f=$('#expenseCategoryFilter')?.value||'all',cats=[...new Set(data.settings.categories)];$('#expenseCategoryFilter').innerHTML='<option value="all">Todas as categorias</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');$('#expenseCategoryFilter').value=cats.includes(f)?f:'all';const rows=[...data.expenses].filter(r=>(f==='all'||r.category===f)&&[r.title,r.category,r.notes,vehicleName(r.vehicleId)].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')).map(r=>`<tr><td><strong>${esc(r.title)}</strong><br><small class="muted">${esc(vehicleName(r.vehicleId))}</small></td><td>${esc(r.category)}</td><td>${fmtDate(r.date)}</td><td>${r.odometer?Number(r.odometer).toLocaleString('pt-BR')+' '+data.settings.distanceUnit:'—'}</td><td>${money(r.cost)}</td><td><div class="record-actions"><button class="btn small" data-edit="expenses:${esc(r.id)}">Editar</button><button class="btn small" data-attachments="expenses:${esc(r.id)}">Anexos ${r.attachments?.length?'('+r.attachments.length+')':''}</button><button class="btn small danger" data-delete="expenses:${esc(r.id)}">Excluir</button></div></td></tr>`);$('#expenseList').innerHTML=tableOrEmpty(rows,['Despesa / veículo','Categoria','Data','Quilometragem','Valor','Ações'],'Nenhuma despesa registrada','Cadastre pedágios, seguro, estacionamento ou outros gastos.')}
+function renderHistory(){const q=($('#historySearch')?.value||'').toLowerCase(),f=$('#historyType')?.value||'all';let items=allRecords().map(r=>({...r,at:r.updatedAt||r.createdAt||r.date||''}));if(f==='audit')items=data.audit.map(a=>({...a,type:'audit',title:a.action,notes:a.details,date:(a.at||'').slice(0,10)}));else if(f!=='all')items=items.filter(r=>r.type===f);items=items.filter(r=>[r.title,r.description,r.notes,r.action,r.details,vehicleName(r.vehicleId)].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.at||b.date||'').localeCompare(a.at||a.date||''));const rows=items.map(r=>`<tr><td>${fmtDate(r.date||(r.at||'').slice(0,10))}</td><td><span class="pill">${typeLabel(r.type)}</span></td><td><strong>${esc(r.title||r.action||r.description||'Registro')}</strong><br><small class="muted">${esc(r.type==='audit'?(r.details||''):vehicleName(r.vehicleId)+' · '+(r.notes||''))}</small></td><td>${r.cost!==undefined?money(r.cost):'—'}</td><td>${r.type==='audit'?esc(r.user||'Usuário local'):`<button class="btn small" data-edit="${r.type==='maintenance'?'maintenance':r.type==='fuel'?'fuel':'expenses'}:${esc(r.id)}">Abrir</button>`}</td></tr>`);$('#historyList').innerHTML=tableOrEmpty(rows,['Data','Tipo','Descrição / veículo','Valor','Detalhe'],'Nenhum item encontrado','Os registros aparecerão aqui conforme forem adicionados.')}
+
+
+function documentStatus(d){if(d.supersededBy)return 'renewed';if(!d.expiresOn)return 'none';const now=today(),days=Math.ceil((new Date(d.expiresOn+'T00:00:00')-new Date(now+'T00:00:00'))/86400000);if(days<0)return 'expired';const alerts=Array.isArray(d.alertDays)?d.alertDays:[30,7,0];const threshold=alerts.length?Math.max(...alerts.map(Number).filter(n=>Number.isFinite(n)&&n>=0)):30;return days<=threshold?'soon':'valid'}
+function documentStatusLabel(s){return ({valid:'Vigente',soon:'Próximo do vencimento',expired:'Vencido',none:'Sem vencimento',renewed:'Renovado/substituído'})[s]||s}
+function documentPill(s){return s==='expired'?'red':s==='soon'?'amber':s==='valid'?'green':''}
+function renderDocuments(){const search=($('#documentSearch')?.value||'').toLowerCase(),vf=$('#documentVehicleFilter')?.value||'all',sf=$('#documentStatusFilter')?.value||'all',cf=$('#documentCategoryFilter')?.value||'all';const vfEl=$('#documentVehicleFilter'),cfEl=$('#documentCategoryFilter');if(vfEl){vfEl.innerHTML='<option value="all">Todos os veículos</option>'+data.vehicles.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}${v.archived?' (arquivado)':''}</option>`).join('');vfEl.value=[...vfEl.options].some(o=>o.value===vf)?vf:'all'}const cats=[...new Set([...data.settings.documentCategories,...data.documents.map(d=>d.category).filter(Boolean)])];if(cfEl){cfEl.innerHTML='<option value="all">Todas as categorias</option>'+cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');cfEl.value=cats.includes(cf)?cf:'all'}const docs=data.documents.filter(d=>(vf==='all'||d.vehicleId===vf)&&(cf==='all'||d.category===cf)&&[d.title,d.category,d.issuer,d.reference,d.notes,vehicleName(d.vehicleId)].join(' ').toLowerCase().includes(search));const statuses=data.documents.filter(d=>!d.supersededBy).map(documentStatus);$('#docCountValid').textContent=statuses.filter(s=>s==='valid').length;$('#docCountSoon').textContent=statuses.filter(s=>s==='soon').length;$('#docCountExpired').textContent=statuses.filter(s=>s==='expired').length;$('#docCountAll').textContent=data.documents.length;const filtered=docs.filter(d=>sf==='all'||documentStatus(d)===sf).sort((a,b)=>(a.expiresOn||'9999-12-31').localeCompare(b.expiresOn||'9999-12-31'));$('#documentList').innerHTML=filtered.length?filtered.map(d=>{const st=documentStatus(d);return `<div class="setting-row"><div style="display:flex;gap:12px;align-items:center;min-width:0">${d.mime?.startsWith('image/')&&safeFile(d.dataUrl)?`<img class="vehicle-thumb" src="${esc(safeFile(d.dataUrl))}" alt="Prévia do documento">`:`<div class="vehicle-thumb" style="display:grid;place-items:center;font-size:30px">${ICON('file')}</div>`}<div style="min-width:0"><strong>${esc(d.title)}</strong><small>${esc(vehicleName(d.vehicleId))} · ${esc(d.category)} · ${esc(d.name||'Arquivo')}</small><small>${d.issuedOn?'Emissão: '+fmtDate(d.issuedOn)+' · ':''}${d.expiresOn?'Vencimento: '+fmtDate(d.expiresOn):'Sem vencimento aplicável'}</small>${d.issuer?`<small>Emissor: ${esc(d.issuer)}</small>`:''}${d.notes?`<small>${esc(d.notes)}</small>`:''}<div class="status-line"><span class="pill ${documentPill(st)}">${documentStatusLabel(st)}</span>${d.previousVersionId?'<span class="pill">Nova versão</span>':''}</div></div></div><div class="doc-actions"><button class="btn small" data-document-open="${esc(d.id)}">Abrir</button><button class="btn small" data-document-download="${esc(d.id)}">Baixar</button><button class="btn small" data-document-share="${esc(d.id)}">Compartilhar</button><button class="btn small" data-document-edit="${esc(d.id)}">Editar</button>${!d.supersededBy?`<button class="btn small" data-document-renew="${esc(d.id)}">Registrar renovação</button>`:''}<button class="btn small danger" data-document-delete="${esc(d.id)}">Excluir</button></div></div>`}).join(''):'<div class="empty"><strong>Nenhum documento encontrado</strong>Cadastre um documento ou altere os filtros.</div>'}
+function openDocumentForm(id=null,renewFrom=null){const old=id?data.documents.find(x=>x.id===id):null,previous=renewFrom?data.documents.find(x=>x.id===renewFrom):null,doc=old||previous||{};const cats=[...new Set([...data.settings.documentCategories,...data.documents.map(d=>d.category).filter(Boolean)])];const title=renewFrom?'Registrar renovação':id?'Editar documento':'Novo documento';openModal(title,`<form id="documentForm"><div class="formgrid"><div class="field full form-section"><strong>Identificação</strong></div><div class="field full"><label for="d-title">Nome do documento *</label><input id="d-title" name="title" required maxlength="120" value="${esc(doc.title||'')}"></div><div class="field"><label for="d-vehicle">Veículo *</label><select id="d-vehicle" name="vehicleId" required>${data.vehicles.map(v=>`<option value="${esc(v.id)}" ${(doc.vehicleId||activeVehicle()?.id)===v.id?'selected':''}>${esc(v.name)}${v.archived?' (arquivado)':''}</option>`).join('')}</select></div><div class="field"><label for="d-category">Categoria *</label><select id="d-category" name="category">${cats.map(c=>`<option value="${esc(c)}" ${doc.category===c?'selected':''}>${esc(c)}</option>`).join('')}<option value="__custom">Criar categoria personalizada…</option></select></div><div class="field hidden" id="d-custom-wrap"><label for="d-custom">Nova categoria</label><input id="d-custom" maxlength="60"></div><div class="field full form-section"><strong>Datas e emissor</strong></div><div class="field"><label for="d-issued">Data de emissão</label><input id="d-issued" name="issuedOn" type="date" value="${esc(renewFrom?today():doc.issuedOn||'')}"></div><div class="field"><label for="d-expires">Data de vencimento</label><input id="d-expires" name="expiresOn" type="date" value="${esc(renewFrom?'':doc.expiresOn||'')}"><small>Deixe em branco quando o documento não tiver vencimento aplicável.</small></div><div class="field"><label for="d-issuer">Órgão/empresa emissora</label><input id="d-issuer" name="issuer" maxlength="120" value="${esc(doc.issuer||'')}"></div><div class="field"><label for="d-reference">Número de referência (opcional)</label><input id="d-reference" name="reference" maxlength="100" value="${esc(doc.reference||'')}"></div><div class="field full form-section"><strong>Arquivo e observações</strong></div><div class="field full"><label for="d-file">Arquivo PDF ou imagem ${old&&old.dataUrl?'(selecione apenas para substituir)':'*'}</label><input id="d-file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" ${old&&old.dataUrl?'':'required'}><small>PDF até 1,5 MB. Fotos (JPG, PNG ou WEBP) são comprimidas automaticamente; pode usar a foto da câmera do celular.</small><div id="d-file-status">${doc.dataUrl?`Arquivo atual: ${esc(doc.name||'Documento anexado')} (${formatBytes(doc.size||0)}).`:''}</div></div><div class="field full"><label for="d-notes">Observações</label><textarea id="d-notes" name="notes" rows="2">${esc(doc.notes||'')}</textarea></div><div class="field full"><label>Alertas antes do vencimento</label><div class="checkline"><label><input type="checkbox" name="alerts" value="90" ${(doc.alertDays||data.settings.documentAlertDays||[90,60,30,7,0]).includes(90)?'checked':''}>90 dias</label><label><input type="checkbox" name="alerts" value="60" ${(doc.alertDays||data.settings.documentAlertDays||[90,60,30,7,0]).includes(60)?'checked':''}>60 dias</label><label><input type="checkbox" name="alerts" value="30" ${(doc.alertDays||data.settings.documentAlertDays||[90,60,30,7,0]).includes(30)?'checked':''}>30 dias</label><label><input type="checkbox" name="alerts" value="7" ${(doc.alertDays||data.settings.documentAlertDays||[90,60,30,7,0]).includes(7)?'checked':''}>7 dias</label><label><input type="checkbox" name="alerts" value="0" ${(doc.alertDays||data.settings.documentAlertDays||[90,60,30,7,0]).includes(0)?'checked':''}>No vencimento</label></div></div></div><div class="notice info">Os alertas são calculados pela data informada. Para documentos oficiais, confirme o prazo no órgão emissor; o aplicativo não consulta automaticamente os sistemas governamentais.</div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button class="btn primary" type="submit">${renewFrom?'Salvar renovação':id?'Salvar alterações':'Cadastrar documento'}</button></div></form>`);$('#cancelForm').onclick=closeModal;$('#d-category').onchange=e=>$('#d-custom-wrap').classList.toggle('hidden',e.target.value!=='__custom');$('#d-file').onchange=()=>{const f=$('#d-file').files[0];$('#d-file-status').textContent=f?`${f.name} · ${formatBytes(f.size)}`:(doc.dataUrl?`Arquivo atual: ${doc.name}`:'')};$('#documentForm').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget,fd=new FormData(form),o=Object.fromEntries(fd.entries()),file=$('#d-file').files[0];try{let category=$('#d-category').value;if(category==='__custom'){category=$('#d-custom').value.trim();if(!category)throw Error('Informe o nome da categoria personalizada.');if(!data.settings.documentCategories.includes(category))data.settings.documentCategories.push(category)}let dataUrl=old?.dataUrl||'',mime=old?.mime||'',name=old?.name||'',size=old?.size||0;if(file){if(file.type==='application/pdf'&&file.size>1.5*1024*1024)throw Error('O PDF excede 1,5 MB. Comprima o PDF antes de anexar.');if(file.size>25*1024*1024)throw Error('A imagem excede 25 MB.');if(file.type==='application/pdf'){const r=await fileToDataURL(file);dataUrl=r;mime=file.type;name=file.name;size=file.size}else if(['image/jpeg','image/png','image/webp'].includes(file.type)){dataUrl=await compressImageFile(file,900*1024);mime='image/jpeg';name=file.name;size=Math.round(dataUrl.length*.75)}else throw Error('Formato não permitido. Use PDF, JPG, PNG ou WEBP.')}if(!dataUrl)throw Error('Selecione um arquivo válido.');if(o.issuedOn&&o.expiresOn&&o.expiresOn<o.issuedOn)throw Error('O vencimento não pode anteceder a emissão.');const alerts=Array.from(form.querySelectorAll('input[name="alerts"]:checked')).map(x=>Number(x.value));const record={id:old?.id||uid(),title:o.title.trim(),vehicleId:o.vehicleId,category,issuedOn:o.issuedOn||'',expiresOn:o.expiresOn||'',issuer:o.issuer.trim(),reference:o.reference.trim(),notes:o.notes.trim(),name,mime,size,dataUrl,alertDays:alerts,createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),previousVersionId:renewFrom?previous.id:(old?.previousVersionId||''),supersededBy:old?.supersededBy||''};if(renewFrom){record.id=uid();record.createdAt=new Date().toISOString();record.previousVersionId=previous.id;record.supersededBy='';previous.supersededBy=record.id;record.version=(Number(previous.version)||1)+1;record.title=previous.title;record.category=category||previous.category}if(id){data.documents[data.documents.findIndex(x=>x.id===id)]=record}else data.documents.push(record);if(!persist(renewFrom?'Documento renovado':id?'Documento alterado':'Documento cadastrado',`${record.title} · ${vehicleName(record.vehicleId)}`)){refreshAll();return}closeModal();refreshAll();notify(renewFrom?'Renovação registrada; versão anterior preservada.':'Documento salvo.')}catch(err){notify(err.message||'Não foi possível salvar o documento.')}}}
+function fileToDataURL(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>typeof r.result==='string'?resolve(r.result):reject(Error('Falha ao ler arquivo.'));r.onerror=()=>reject(Error('Falha ao ler arquivo.'));r.readAsDataURL(file)})}
+function openDocument(id){const d=data.documents.find(x=>x.id===id);if(!d||!safeFile(d.dataUrl)){notify('Arquivo documental não encontrado.');return}const w=window.open();if(!w){notify('O navegador bloqueou a abertura. Permita pop-ups para abrir o documento.');return}if(/^data:application\/pdf/.test(d.dataUrl)){const u=dataUrlToObjectUrl(d.dataUrl);w.location.href=u;setTimeout(()=>URL.revokeObjectURL(u),120000)}else{w.document.write(`<title>${esc(d.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><img class="doc-preview" src="${esc(safeFile(d.dataUrl))}" alt="${esc(d.title)}" style="max-width:100%;height:auto">`);w.document.close()}}
+async function deleteDocument(id){const d=data.documents.find(x=>x.id===id);if(!d)return;if(!await askConfirm(`Excluir o documento "${d.title}" e seu arquivo? Se houver uma versão anterior ou posterior, ela será preservada.`))return;data.documents=data.documents.filter(x=>x.id!==id);if(d.previousVersionId){const prev=data.documents.find(x=>x.id===d.previousVersionId);if(prev&&prev.supersededBy===id)prev.supersededBy=''}if(d.supersededBy){const next=data.documents.find(x=>x.id===d.supersededBy);if(next)next.previousVersionId=''}if(!persist('Documento excluído',d.title)){refreshAll();return}refreshAll();notify('Documento excluído.')}
+function checkDocumentNotifications(request=false){if(!Array.isArray(data.documents))return;const now=today();if(request&&'Notification'in window){Notification.requestPermission().then(p=>notify(p==='granted'?'Notificações autorizadas. Os avisos serão verificados quando o aplicativo estiver aberto.':'Permissão de notificação não concedida. Os avisos internos continuarão disponíveis.'));return}if(!('Notification'in window)||Notification.permission!=='granted')return;let changed=false;data.documents.forEach(d=>{if(d.supersededBy||!d.expiresOn)return;const days=Math.ceil((new Date(d.expiresOn+'T00:00:00')-new Date(now+'T00:00:00'))/86400000);const alerts=(Array.isArray(d.alertDays)?d.alertDays:[30,7,0]).map(Number).filter(n=>Number.isFinite(n)&&n>=0);const crossed=alerts.filter(a=>days>=0&&days<=a).sort((a,b)=>a-b)[0];if(crossed!==undefined){const key=`${d.id}:${d.expiresOn}:${crossed}`;data.settings._documentNotified=data.settings._documentNotified||{};if(data.settings._documentNotified[key])return;data.settings._documentNotified[key]=true;changed=true;showAppNotification(`Documento: ${d.title}`,{body:`${vehicleName(d.vehicleId)} · ${days===0?'vence hoje':'vence em '+days+' dia(s)'}`,tag:key,icon:'icon-192.png'}).catch(()=>{delete data.settings._documentNotified[key];saveQuiet()})}});if(changed)saveQuiet()}
+// No Android, new Notification() lança "Illegal constructor": é obrigatório usar o service worker.
+async function showAppNotification(title,opts){if('serviceWorker'in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg&&typeof reg.showNotification==='function'){await reg.showNotification(title,opts);return}}new Notification(title,opts)}
+function renderServices(){const pl=$('#plannedServiceList'),ex=$('#executedServiceList');if(!pl||!ex)return;const plans=[...data.plannedServices].sort((a,b)=>({urgent:0,high:1,normal:2,low:3}[a.priority]??2)-({urgent:0,high:1,normal:2,low:3}[b.priority]??2)||(a.nextDate||'9999-12-31').localeCompare(b.nextDate||'9999-12-31'));pl.innerHTML=plans.length?plans.map(p=>`<div class="setting-row"><div style="min-width:0"><strong>${esc(p.title)} ${p.status==='completed'?'<span class="pill green">Concluído</span>':`<span class="pill ${p.priority==='urgent'?'red':p.priority==='high'?'amber':''}">${esc(({low:'Baixa',normal:'Normal',high:'Alta',urgent:'Urgente'})[p.priority]||'Normal')}</span>`}</strong><small>${esc(vehicleName(p.vehicleId))} · ${p.nextDate?'Prazo: '+fmtDate(p.nextDate):'Sem data'} · ${Number(p.nextOdometer)>0?'Meta: '+Number(p.nextOdometer).toLocaleString('pt-BR')+' km':'Sem meta de km'}</small>${p.description?`<small>${esc(p.description)}</small>`:''}${p.reason?`<small>Motivo: ${esc(p.reason)}</small>`:''}${p.estimatedCost!==''&&p.estimatedCost!=null?`<small>Custo estimado: ${money(p.estimatedCost)}</small>`:''}</div><div class="record-actions">${p.status==='pending'?`<button class="btn small primary" data-service-execute="${esc(p.id)}">Concluir / executar</button><button class="btn small" data-service-edit="${esc(p.id)}">Editar</button>`:`<button class="btn small" data-service-edit="${esc(p.id)}">Detalhes</button>`}<button class="btn small danger" data-service-delete="${esc(p.id)}">Excluir</button></div></div>`).join(''):'<div class="empty"><strong>Nenhum serviço planejado</strong>Registre uma necessidade identificada por você, mesmo que o aplicativo não a tenha sugerido.</div>';const executions=data.maintenance.filter(m=>m.serviceExecution===true||m.materials?.length||m.plannedServiceId).sort((a,b)=>(b.date||'').localeCompare(a.date||''));ex.innerHTML=executions.length?tableOrEmpty(executions.map(m=>`<tr><td><strong>${esc(m.title)}</strong><br><small class="muted">${esc(vehicleName(m.vehicleId))}</small></td><td>${fmtDate(m.date)}</td><td>${esc(m.executor||'Não informado')}</td><td>${money(m.cost)}</td><td>${esc(m.shop||'—')}</td><td><div class="record-actions"><button class="btn small" data-edit="maintenance:${esc(m.id)}">Editar</button><button class="btn small" data-attachments="maintenance:${esc(m.id)}">Comprovantes</button></div></td></tr>`),['Serviço / veículo','Data','Executor','Custo total','Oficina / fornecedor','Ações'],'',''):'<div class="empty"><strong>Nenhum serviço próprio/terceiro registrado ainda</strong>Use “Registrar execução” para documentar uma tarefa realizada pelo proprietário, oficina ou terceiro.</div>'}
+function openServicePlanForm(id=null){const p=id?data.plannedServices.find(x=>x.id===id):{};if(id&&!p)return;const vId=p.vehicleId||activeVehicle()?.id;openModal(id?'Editar planejamento':'Planejar serviço',`<form id="servicePlanForm"><div class="formgrid"><div class="field full"><label for="sp-title">Serviço identificado *</label><input id="sp-title" name="title" required maxlength="120" value="${esc(p.title||'')}"></div><div class="field"><label for="sp-vehicle">Veículo *</label><select id="sp-vehicle" name="vehicleId" required>${activeVehicles().map(v=>`<option value="${esc(v.id)}" ${v.id===vId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="field"><label for="sp-priority">Prioridade *</label><select id="sp-priority" name="priority">${[['low','Baixa'],['normal','Normal'],['high','Alta'],['urgent','Urgente']].map(([v,l])=>`<option value="${v}" ${(p.priority||'normal')===v?'selected':''}>${l}</option>`).join('')}</select></div><div class="field"><label for="sp-date">Data-alvo</label><input id="sp-date" name="nextDate" type="date" value="${esc(p.nextDate||'')}"></div><div class="field"><label for="sp-km">Quilometragem-alvo</label><input id="sp-km" name="nextOdometer" type="number" min="0" step="1" value="${esc(p.nextOdometer||'')}"></div><div class="field"><label for="sp-cost">Custo estimado (R$)</label><input id="sp-cost" name="estimatedCost" type="text" inputmode="decimal" data-decimal="1" min="0" step=".01" value="${esc(p.estimatedCost??'')}"></div><div class="field"><label for="sp-type">Tipo</label><select id="sp-type" name="serviceType"><option value="preventive" ${p.serviceType==='preventive'?'selected':''}>Preventivo</option><option value="corrective" ${p.serviceType==='corrective'?'selected':''}>Corretivo</option><option value="inspection" ${p.serviceType==='inspection'?'selected':''}>Inspeção</option><option value="fluid-topup" ${p.serviceType==='fluid-topup'?'selected':''}>Reposição de fluido</option><option value="other" ${p.serviceType==='other'?'selected':''}>Outro</option></select></div><div class="field full"><label for="sp-description">Descrição</label><textarea id="sp-description" name="description" rows="2">${esc(p.description||'')}</textarea></div><div class="field full"><label for="sp-reason">Motivo / observação</label><textarea id="sp-reason" name="reason" rows="2">${esc(p.reason||'')}</textarea></div></div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button class="btn primary">Salvar planejamento</button></div></form>`);$('#cancelForm').onclick=closeModal;$('#servicePlanForm').onsubmit=e=>{e.preventDefault();const o=Object.fromEntries(new FormData(e.currentTarget).entries());o.estimatedCost=o.estimatedCost===''?'':Number(o.estimatedCost);o.nextOdometer=o.nextOdometer===''?'':Number(o.nextOdometer);const record={...p,...o,id:p.id||uid(),status:p.status||'pending',createdAt:p.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};if(id)data.plannedServices[data.plannedServices.findIndex(x=>x.id===id)]=record;else data.plannedServices.push(record);if(!persist(id?'Planejamento alterado':'Serviço planejado',record.title)){refreshAll();return}closeModal();refreshAll();notify('Planejamento salvo.')}}
+function executePlannedService(planId=null){const p=planId?data.plannedServices.find(x=>x.id===planId):null;if(planId&&(!p||p.status!=='pending'))return;openServiceExecutionForm(null,p)}
+function openServiceExecutionForm(existing=null,plan=null){const r=existing||{},vehicleId=plan?.vehicleId||r.vehicleId||activeVehicle()?.id;openModal(existing?'Editar serviço executado':plan?'Registrar execução do planejamento':'Registrar serviço executado',`<form id="serviceExecutionForm"><div class="formgrid"><div class="field full"><label for="se-title">Serviço realizado *</label><input id="se-title" name="title" required maxlength="120" value="${esc(r.title||plan?.title||'')}"></div><div class="field"><label for="se-vehicle">Veículo *</label><select id="se-vehicle" name="vehicleId" required>${activeVehicles().map(v=>`<option value="${esc(v.id)}" ${v.id===vehicleId?'selected':''}>${esc(v.name)}</option>`).join('')}</select></div><div class="field"><label for="se-date">Data de execução *</label><input id="se-date" name="date" type="date" required value="${esc(r.date||today())}"></div><div class="field"><label for="se-km">Quilometragem</label><input id="se-km" name="odometer" type="number" min="0" step="1" value="${esc(r.odometer??'')}"></div><div class="field hidden" id="se-time-wrap"><label for="se-time">Horário exato do serviço *</label><input id="se-time" name="eventTime" type="time" value="${esc(localTimePart(r.eventAt))}"><small>Necessário porque a quilometragem é inferior à leitura atual. O horário será comparado com todo o histórico do veículo.</small></div><div class="field"><label for="se-executor">Executor *</label><select id="se-executor" name="executor"><option ${r.executor==='Proprietário'?'selected':''}>Proprietário</option><option ${r.executor==='Oficina'?'selected':''}>Oficina</option><option ${r.executor==='Terceiro'?'selected':''}>Terceiro</option></select></div><div class="field"><label for="se-shop">Oficina / pessoa</label><input id="se-shop" name="shop" maxlength="120" value="${esc(r.shop||'')}"></div><div class="field"><label for="se-labor">Mão de obra (R$)</label><input id="se-labor" name="laborCost" type="text" inputmode="decimal" data-decimal="1" min="0" step=".01" value="${esc(r.laborCost??'')}"></div><div class="field"><label for="se-other">Outros custos (R$)</label><input id="se-other" name="otherCost" type="text" inputmode="decimal" data-decimal="1" min="0" step=".01" value="${esc(r.otherCost??'')}"></div><div class="field full"><label>Materiais utilizados (opcional)</label><div id="serviceMaterials">${(r.materials||[]).map((m,i)=>`<div class="service-material-row"><input name="materialName" placeholder="Produto / especificação" value="${esc(m.name)}"><input name="materialQty" type="text" inputmode="decimal" data-decimal="1" min="0" step=".001" placeholder="Qtd." value="${esc(m.quantity??'')}"><input name="materialUnit" placeholder="Unidade" value="${esc(m.unit||'')}"><input name="materialCost" type="text" inputmode="decimal" data-decimal="1" min="0" step=".01" placeholder="Custo R$" value="${esc(m.cost??'')}"><button type="button" class="btn small danger" data-remove-material>×</button></div>`).join('')}</div><button type="button" class="btn small" id="addMaterialRow">${ICON('plus')} Material</button></div><div class="field full"><label for="se-notes">Observações</label><textarea id="se-notes" name="notes" rows="2">${esc(r.notes||plan?.description||'')}</textarea></div></div><div class="notice info">Reposição, inspeção e substituição são operações diferentes. Registre a operação exata realizada; o sistema não reinicia automaticamente intervalos sem uma regra aplicável.</div><div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button class="btn primary">Salvar execução</button></div></form>`);$('#cancelForm').onclick=closeModal;const updateServiceRetro=()=>syncRetroTimeField('se',r.eventAt||'');['#se-km','#se-date','#se-vehicle'].forEach(sel=>$(sel)?.addEventListener('input',updateServiceRetro));$('#se-vehicle')?.addEventListener('change',updateServiceRetro);updateServiceRetro();const materials=$('#serviceMaterials');const addMaterial=()=>{const row=document.createElement('div');row.className='service-material-row';row.innerHTML='<input name="materialName" placeholder="Produto / especificação"><input name="materialQty" type="text" inputmode="decimal" data-decimal="1" min="0" step=".001" placeholder="Qtd."><input name="materialUnit" placeholder="Unidade"><input name="materialCost" type="text" inputmode="decimal" data-decimal="1" min="0" step=".01" placeholder="Custo R$"><button type="button" class="btn small danger" data-remove-material>×</button>';materials.appendChild(row)};$('#addMaterialRow').onclick=addMaterial;materials.addEventListener('click',e=>{if(e.target.closest('[data-remove-material]'))e.target.closest('.service-material-row').remove()});$('#serviceExecutionForm').onsubmit=e=>{e.preventDefault();const form=e.currentTarget,fd=new FormData(form),o=Object.fromEntries(fd.entries());try{if(!vehicleById(o.vehicleId)||vehicleById(o.vehicleId).archived)throw Error('Selecione um veículo ativo.');o.odometer=validateOdometer(o.odometer,existing?.id,o.date,o.vehicleId,o.eventTime||'');const eventAt=o.odometer?localDateTimeIso(o.date,o.eventTime||'12:00'):'';const materialRows=[...materials.querySelectorAll('.service-material-row')];const materialNames=materialRows.map(row=>row.querySelector('[name="materialName"]').value.trim());const materialsList=materialRows.map(row=>({name:row.querySelector('[name="materialName"]').value.trim(),quantity:row.querySelector('[name="materialQty"]').value===''?'':Number(row.querySelector('[name="materialQty"]').value),unit:row.querySelector('[name="materialUnit"]').value.trim(),cost:row.querySelector('[name="materialCost"]').value===''?0:Number(row.querySelector('[name="materialCost"]').value)})).filter(m=>m.name);const materialCost=materialsList.reduce((sum,m)=>sum+Number(m.cost||0),0),laborCost=Number(o.laborCost)||0,otherCost=Number(o.otherCost)||0,cost=materialCost+laborCost+otherCost;if([laborCost,otherCost,...materialsList.map(m=>Number(m.cost||0))].some(n=>!Number.isFinite(n)||n<0))throw Error('Os custos devem ser números válidos e não negativos.');const record={...(existing||{}),id:existing?.id||uid(),vehicleId:o.vehicleId,title:o.title.trim(),date:o.date,eventAt,odometer:o.odometer,cost,laborCost,otherCost,materials:materialsList,executor:o.executor,shop:o.shop.trim(),notes:o.notes.trim(),status:'done',serviceExecution:true,serviceType:plan?.serviceType||existing?.serviceType||'other',plannedServiceId:plan?.id||existing?.plannedServiceId||'',createdAt:existing?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};const rule=findMaintenanceRule(record.vehicleId,record.title);if(rule){if(rule.intervalMonths>0)record.nextDate=addMonths(record.date,Number(rule.intervalMonths));if(rule.intervalKm>0&&Number(record.odometer)>0)record.nextOdometer=Number(record.odometer)+Number(rule.intervalKm);record.maintenanceRuleId=rule.id;record.maintenanceRuleSource=rule.source}if(existing){data.maintenance[data.maintenance.findIndex(x=>x.id===existing.id)]=record}else data.maintenance.push(record);if(plan){const pi=data.plannedServices.findIndex(x=>x.id===plan.id);if(pi>=0){data.plannedServices[pi]={...data.plannedServices[pi],status:'completed',completedAt:new Date().toISOString(),linkedMaintenanceId:record.id};}}if(!persist(existing?'Serviço executado alterado':'Serviço executado registrado',`${record.title} · ${vehicleName(record.vehicleId)} · ${record.executor}`)){refreshAll();return}closeModal();refreshAll();notify(`Execução registrada. Custo total: ${money(cost)}.`)}catch(err){notify(err.message||'Não foi possível registrar a execução.')}}}
+function addMonths(date,months){const d=new Date(date+'T12:00:00');const day=d.getDate();d.setMonth(d.getMonth()+Number(months));if(d.getDate()<day)d.setDate(0);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+function findMaintenanceRule(vehicleId,title){const v=vehicleById(vehicleId);return (data.settings.maintenanceRules||[]).find(r=>r.enabled!==false&&(r.vehicleId==='*'||r.vehicleId===vehicleId)&&r.serviceName.trim().toLowerCase()===String(title||'').trim().toLowerCase()&&(!r.make||r.make.toLowerCase()===(v?.make||'').toLowerCase()))||null}
+function openServiceRules(){const rules=data.settings.maintenanceRules||[];openModal('Regras de manutenção preventiva',`<p class="muted">O recálculo automático só ocorre para regras cadastradas com intervalos e fonte identificável. A regra mais adequada ao modelo/condição do veículo deve prevalecer. Não use intervalos genéricos como se fossem especificação oficial do veículo.</p><div class="card" style="margin-bottom:14px"><strong>Referências Honda para conferência</strong><p class="subtle-note">A Honda informa, em orientação geral, 1ª revisão em 10.000 km ou 12 meses e 2ª em 20.000 km ou 24 meses; para condições severas, informa troca de óleo a cada 5.000 km ou 6 meses. Confirme no manual específico do ano/modelo antes de ativar regras. Fonte: <a href="https://www.honda.com.br/pos-venda/automoveis/duvida-detalhe/como-saber-quando-e-hora-de-realizar-revisao-do-seu-honda" target="_blank" rel="noopener">Honda Customer Service</a>.</p></div><div id="maintenanceRuleList">${rules.length?rules.map(r=>`<div class="setting-row"><div><strong>${esc(r.serviceName)}</strong><small>${esc(r.vehicleId==='*'?'Todos os veículos':vehicleName(r.vehicleId))} · ${r.intervalKm?`${r.intervalKm} km`:''}${r.intervalKm&&r.intervalMonths?' / ':''}${r.intervalMonths?`${r.intervalMonths} meses`:''} · Fonte: ${esc(r.source)}</small><small>${esc(r.conditions||'')}</small></div><button type="button" class="btn small danger" data-delete-rule="${esc(r.id)}">Excluir</button></div>`).join(''):'<div class="empty">Nenhuma regra ativa. O aplicativo não inventará prazos; adicione regras conforme o manual aplicável.</div>'}</div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><form id="maintenanceRuleForm"><div class="formgrid"><div class="field full"><label for="mr-name">Nome exato do serviço *</label><input id="mr-name" name="serviceName" required maxlength="120" placeholder="Ex.: Troca de óleo do motor"></div><div class="field"><label for="mr-vehicle">Aplicação *</label><select id="mr-vehicle" name="vehicleId"><option value="*">Todos os veículos (somente se aplicável)</option>${data.vehicles.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('')}</select></div><div class="field"><label for="mr-make">Marca (opcional)</label><input id="mr-make" name="make" maxlength="80" placeholder="Honda"></div><div class="field"><label for="mr-km">Intervalo em km</label><input id="mr-km" name="intervalKm" type="number" min="0" step="1"></div><div class="field"><label for="mr-months">Intervalo em meses</label><input id="mr-months" name="intervalMonths" type="number" min="0" step="1"></div><div class="field full"><label for="mr-source">Fonte verificável *</label><input id="mr-source" name="source" required maxlength="250" placeholder="Manual, página, seção ou URL"></div><div class="field full"><label for="mr-conditions">Condições / justificativa</label><textarea id="mr-conditions" name="conditions" rows="2" placeholder="Condições normais/severas, motorização, câmbio etc."></textarea></div></div><div class="form-actions"><button class="btn primary">Adicionar regra</button></div></form><div class="form-actions" style="margin-top:12px"><button class="btn" id="closeRules">Concluir</button></div>`);$('#closeRules').onclick=closeModal;$('#maintenanceRuleForm').onsubmit=e=>{e.preventDefault();const o=Object.fromEntries(new FormData(e.currentTarget).entries());const km=Number(o.intervalKm)||0,months=Number(o.intervalMonths)||0;if(km<=0&&months<=0){notify('Informe pelo menos um intervalo em km ou meses.');return}if(!o.source.trim()){notify('Informe a fonte da regra.');return}data.settings.maintenanceRules.push({id:uid(),serviceName:o.serviceName.trim(),vehicleId:o.vehicleId||'*',make:o.make.trim(),intervalKm:km,intervalMonths:months,source:o.source.trim(),conditions:o.conditions.trim(),enabled:true,createdAt:new Date().toISOString()});if(!persist('Regra preventiva criada',o.serviceName)){refreshAll();return}openServiceRules();notify('Regra preventiva cadastrada.')};$('#maintenanceRuleList').addEventListener('click',async e=>{const b=e.target.closest('[data-delete-rule]');if(!b)return;const r=data.settings.maintenanceRules.find(x=>x.id===b.dataset.deleteRule);if(!r||!await askConfirm(`Excluir a regra "${r.serviceName}"?`))return;data.settings.maintenanceRules=data.settings.maintenanceRules.filter(x=>x.id!==r.id);if(persist('Regra preventiva excluída',r.serviceName))openServiceRules()})}
+function renderDocumentsAndServices(){renderDocuments();renderServices()}
+function runSelfTests(){
+ const results=[];const check=(name,fn)=>{try{if(fn()!==true)throw Error('resultado inesperado');results.push({name,ok:true})}catch(e){results.push({name,ok:false,error:e.message||'falha'})}};
+ check('Ordenação cronológica das leituras',()=>{const x=buildOdometerTimeline([{id:'b',km:120,recordedAt:'2026-02-02T10:00:00Z'},{id:'a',km:100,recordedAt:'2026-02-01T10:00:00Z'}]);return x[0].id==='a'&&x[1].id==='b'});
+ check('Cálculo da distância entre leituras',()=>{const x=buildOdometerTimeline([{id:'a',km:100,recordedAt:'2026-02-01T10:00:00Z'},{id:'b',km:145,recordedAt:'2026-02-02T10:00:00Z'}]);return x[1].distanceFromPrevious===45&&x[1].distanceStatus==='valid'});
+ check('Primeira leitura sem distância inventada',()=>{const x=buildOdometerTimeline([{id:'a',km:100,recordedAt:'2026-02-01T10:00:00Z'}]);return x[0].distanceFromPrevious===null&&x[0].distanceStatus==='first'});
+ check('Leitura repetida ou regressiva sinalizada',()=>{const x=buildOdometerTimeline([{id:'a',km:100,recordedAt:'2026-02-01T10:00:00Z'},{id:'b',km:100,recordedAt:'2026-02-02T10:00:00Z'},{id:'c',km:90,recordedAt:'2026-02-03T10:00:00Z'}]);return x[1].distanceStatus==='inconsistent'&&x[2].distanceStatus==='inconsistent'});
+ check('Separação de históricos por veículo',()=>{const a=buildOdometerTimeline([{id:'a1',km:100,recordedAt:'2026-02-01T10:00:00Z'},{id:'a2',km:150,recordedAt:'2026-02-02T10:00:00Z'}]);const b=buildOdometerTimeline([{id:'b1',km:900,recordedAt:'2026-02-01T10:00:00Z'}]);return a[1].distanceFromPrevious===50&&b[0].distanceStatus==='first'});
+ check('Recalcular intervalo após exclusão',()=>{const all=[{id:'a',km:100,recordedAt:'2026-02-01T10:00:00Z'},{id:'b',km:130,recordedAt:'2026-02-02T10:00:00Z'},{id:'c',km:180,recordedAt:'2026-02-03T10:00:00Z'}];const afterDelete=buildOdometerTimeline(all.filter(x=>x.id!=='b'));return afterDelete.length===2&&afterDelete[1].distanceFromPrevious===80});
+ check('Manutenção retroativa anterior à leitura posterior é aceita',()=>{const original=data;try{data={...defaults(),vehicles:[{id:'test-v',initialOdometer:0}],maintenance:[],fuel:[],expenses:[],odometers:[{id:'odo-test',vehicleId:'test-v',km:15000,recordedAt:localDateTimeIso('2026-11-07','14:00')}]};return validateOdometer(12000,null,'2026-11-07','test-v','10:00')===12000}finally{data=original}});
+ check('Manutenção retroativa posterior à leitura maior é bloqueada',()=>{const original=data;try{data={...defaults(),vehicles:[{id:'test-v',initialOdometer:0}],maintenance:[],fuel:[],expenses:[],odometers:[{id:'odo-test',vehicleId:'test-v',km:15000,recordedAt:localDateTimeIso('2026-11-07','14:00')}]};try{validateOdometer(12000,null,'2026-11-07','test-v','15:00');return false}catch(e){return /Registro bloqueado/.test(e.message)}}finally{data=original}});
+ check('Quilometragem retroativa exige horário manual',()=>{const original=data;try{data={...defaults(),vehicles:[{id:'test-v',initialOdometer:0}],maintenance:[],fuel:[],expenses:[],odometers:[{id:'odo-test',vehicleId:'test-v',km:15000,recordedAt:localDateTimeIso('2026-11-07','14:00')}]};try{validateOdometer(12000,null,'2026-11-07','test-v','');return false}catch(e){return /horário exato/.test(e.message)}}finally{data=original}});
+ check('Abastecimento retroativo mantém validação por data sem exigir hora',()=>{const original=data;try{data={...defaults(),vehicles:[{id:'test-v',initialOdometer:0}],maintenance:[],fuel:[],expenses:[],odometers:[{id:'odo-test',vehicleId:'test-v',km:15000,recordedAt:localDateTimeIso('2026-11-08','14:00')}]};return validateOdometer(12000,null,'2026-11-07','test-v','',false,false)===12000}finally{data=original}});
+ check('Manutenção planejada não exige horário retroativo',()=>{const original=data;try{data={...defaults(),vehicles:[{id:'test-v',initialOdometer:0}],maintenance:[],fuel:[],expenses:[],odometers:[{id:'odo-test',vehicleId:'test-v',km:15000,recordedAt:localDateTimeIso('2026-11-07','14:00')}]};return validateOdometer(12000,null,'2026-11-07','test-v','',true,false)===12000}finally{data=original}});
+ check('Integridade aceita múltiplos comprovantes válidos',()=>{const fixture={...defaults(),vehicles:[{id:'test-v',isPrimary:true,archived:false}],maintenance:[{id:'maint-test',vehicleId:'test-v',attachments:[{id:'att-1',name:'recibo.pdf',dataUrl:'data:application/pdf;base64,JVBERi0='},{id:'att-2',name:'foto.webp',dataUrl:'data:image/webp;base64,UklGRg=='}]}]};return collectIntegrityIssues(fixture).length===0});
+ const passed=results.filter(x=>x.ok).length,failed=results.length-passed;const el=$('#selfTestSummary');if(el){el.className=failed?'notice':'setting-row';el.innerHTML=`<strong>${failed?'Testes internos: atenção':'Testes internos aprovados'}</strong><p>${passed} de ${results.length} testes passaram.</p>${failed?`<ul>${results.filter(x=>!x.ok).map(x=>`<li>${esc(x.name)}: ${esc(x.error)}</li>`).join('')}</ul>`:'<p class="muted">Ordenação, cálculo, inconsistências, cronologia retroativa, registros planejados, abastecimentos e integridade de múltiplos anexos verificados.</p>'}`}
+ return {passed,failed,results};
+}
+// 3.3.0: só a página visível é redesenhada (setPage sempre redesenha a página ao abri-la).
+// O Início (cabeçalho e cartão principal) é barato e sempre atualizado.
+let rowLimit=150;
+function renderEmptyState(){const en=$('#emptyStateNotice');if(en){const empty=!(data.vehicles||[]).length&&!!data.settings.guideDismissed;en.style.display=empty?'block':'none';en.textContent=empty?'Primeiros passos: 1) cadastre o veículo em Veículos; 2) registre a quilometragem atual; 3) lance a última troca de óleo em Manutenção, marcando as peças trocadas. Se já usava o app em outro endereço ou aparelho, importe o backup em Backup e dados.':''}}
+const PAGE_RENDER={
+  dashboard:()=>{renderBackupReminder();renderGuideCard();renderUpcomingServices();renderOdometerStale(activeVehicle());renderEmptyState()},
+  vehicles:()=>{renderVehicles();renderChecklist()},
+  maintenance:()=>{renderMaintenance();renderPartHistory()},
+  services:()=>{renderServices()},
+  documents:()=>{renderDocuments()},
+  fuel:()=>{renderFuel();applyListFilters();renderFuelKindSummary();renderFuelConsumption();renderFuelPriceChart()},
+  odometers:()=>{renderOdometers()},
+  expenses:()=>{renderExpenses();renderRecurring()},
+  reports:()=>{renderReports();renderSaleReportCard();renderVehicleCost(activeVehicle())},
+  history:()=>{renderHistory()},
+  backup:()=>{updateStorage()},
+  settings:()=>{syncSettingsForm();renderVehicleIntervals()},
+  trips:()=>{renderTrips()}
+};
+function currentPage(){const el=document.querySelector('.section.active');return el?el.id.replace(/^page-/,''):'dashboard'}
+function renderPage(page){const fn=PAGE_RENDER[page];if(fn)fn();applyCollapsedCards();labelTables()}
+function refreshAll(){const cur=currentPage();renderDashboard();renderPage(cur)}
+function labelTables(){document.querySelectorAll('.tablewrap table').forEach(t=>{const hs=[...t.querySelectorAll('thead th')].map(h=>h.textContent.trim());if(!hs.length)return;t.classList.add('as-cards');t.querySelectorAll('tbody tr').forEach(tr=>{[...tr.children].forEach((td,i)=>{if(td.tagName==='TD'&&!td.hasAttribute('data-label')&&hs[i])td.setAttribute('data-label',hs[i])})})})}
+function validateRestoreData(d){const problems=[];if(!d||typeof d!=='object'||Array.isArray(d))return ['O conteúdo principal não é um objeto JSON.'];if(d.schemaVersion!==1)problems.push('Versão do esquema incompatível.');if(!Array.isArray(d.vehicles)||!Array.isArray(d.maintenance)||!Array.isArray(d.fuel)||!Array.isArray(d.expenses)||!Array.isArray(d.audit))problems.push('Uma ou mais coleções obrigatórias estão ausentes ou inválidas.');if(problems.length)return problems;for(const [i,v] of d.vehicles.entries()){if(v&&v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))problems.push(`Veículo #${i+1}: foto em formato inválido.`)}if(problems.length)return problems;Object.assign(d,normalizeData(d));const ids=new Set();for(const k of ['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','audit'])for(const r of d[k]){if(!r||typeof r!=='object'||!r.id)problems.push(`${k}: registro sem identificador válido.`);else if(ids.has(r.id))problems.push(`${k}: identificador duplicado ${r.id}.`);else ids.add(r.id)}if(d.vehicles.filter(v=>v.isPrimary&&!v.archived).length>1)problems.push('Mais de um veículo principal ativo.');for(const doc of d.documents){if(!doc.title||!doc.vehicleId||!d.vehicles.some(v=>v.id===doc.vehicleId))problems.push('Documento sem título ou vínculo válido com veículo.');if(doc.dataUrl&&typeof doc.dataUrl!=='string')problems.push('Arquivo documental inválido.');if(doc.expiresOn&&!/^\d{4}-\d{2}-\d{2}$/.test(doc.expiresOn))problems.push('Data de vencimento inválida.')}for(const p of d.plannedServices){if(!p.title||!d.vehicles.some(v=>v.id===p.vehicleId))problems.push('Planejamento sem título ou veículo válido.')}for(const r of [...d.maintenance,...d.fuel,...d.expenses])for(const a of (Array.isArray(r.attachments)?r.attachments:[])){if(!a||!a.id||!a.name||!a.dataUrl)problems.push(`Anexo inválido no registro ${r.title||r.id}.`);else if(!/^data:(application\/pdf|image\/(jpeg|png|webp));base64,/.test(a.dataUrl))problems.push(`Formato inválido no anexo ${a.name}.`)}for(const [i,r] of d.odometers.entries()){if(!r||typeof r!=='object'||!r.id)problems.push(`Odômetro #${i+1}: registro ou identificador inválido.`);else{if(!d.vehicles.some(v=>v.id===r.vehicleId))problems.push(`Odômetro #${i+1}: veículo vinculado inexistente.`);if(!Number.isSafeInteger(Number(r.km))||Number(r.km)<0)problems.push(`Odômetro #${i+1}: quilometragem inválida.`);if(!Number.isFinite(Date.parse(r.recordedAt)))problems.push(`Odômetro #${i+1}: data/hora inválida.`)}}for(const r of [...d.maintenance,...d.fuel,...d.expenses])for(const a of (Array.isArray(r.attachments)?r.attachments:[])){if(!isValidAttachment(a))problems.push(`Anexo inválido em \"${r.title||r.date||'registro'}\".`)}for(const doc of d.documents){if(doc.dataUrl&&!/^data:(application\/pdf|image\/(jpeg|png|webp));base64,[A-Za-z0-9+\/]*={0,2}$/.test(doc.dataUrl))problems.push(`Documento \"${doc.title||'sem título'}\": arquivo inválido.`)}for(const [i,v] of d.vehicles.entries()){if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))problems.push(`Veículo #${i+1}: foto em formato inválido.`)}for(const k of ['bgLightDataUrl','bgDarkDataUrl']){const v=d.settings&&d.settings[k];if(v&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/]*={0,2}$/.test(v))problems.push('Imagem de fundo inválida nas configurações.')}return problems}
+
+function runIntegrityCheck(){const issues=collectIntegrityIssues(data),counts={vehicles:data.vehicles.length,maintenance:data.maintenance.length,fuel:data.fuel.length,odometers:data.odometers.length,expenses:data.expenses.length,documents:data.documents.length,plannedServices:data.plannedServices.length,audit:data.audit.length};const summary=$('#integritySummary'),details=$('#integrityDetails');if(!summary||!details)return;summary.className=issues.length?'empty':'setting-row';summary.innerHTML=issues.length?`<strong>Verificação concluída: ${issues.length} problema(s)</strong>Os dados não foram alterados. Exporte backup antes de tentar correções.`:'<strong>Estrutura consistente</strong>Nenhuma inconsistência estrutural detectada; isso não garante a exatidão de todos os dados.';details.innerHTML=Object.entries(counts).map(([k,v])=>`<div class="setting-row"><strong>${esc(k)}</strong><strong>${v}</strong></div>`).join('')+(issues.length?`<div class="empty"><ul>${issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:'')}
+async function exportBackup(){const pwd=((document.getElementById('backupPassword')||{}).value)||'';const pwd2=((document.getElementById('backupPassword2')||{}).value)||'';if(pwd&&pwd.length<8){notify('A senha do backup precisa ter pelo menos 8 caracteres.');return}if(pwd&&pwd!==pwd2){notify('As senhas não conferem.');return}if(!await askConfirm(pwd?'O backup será cifrado com a senha informada. Guarde a senha: sem ela o arquivo não pode ser aberto. Deseja continuar?':'O backup inclui dados pessoais, documentos e fotos e NÃO possui senha. Guarde-o em local seguro. Deseja continuar?'))return;try{const backup={format:'CivicGarageBackup',schemaVersion:1,exportedAt:new Date().toISOString(),data:migrateTripsToReadings(normalizeData(JSON.parse(JSON.stringify(data))))};const serialized=JSON.stringify(backup);if(serialized.length>24*1024*1024){notify('Backup excede 24 MB. Exporte os dados e reduza o tamanho dos arquivos antes de continuar.');return}if(pwd){const env=await encryptBackup(backup,pwd);if(!await deliverBackup(`garagem-familia-rocha-backup-cifrado-${today()}.json`,JSON.stringify(env,null,2))){notify('Backup cancelado. Nada foi salvo.');return}document.getElementById('backupPassword').value='';document.getElementById('backupPassword2').value='';markBackupDone();notify('Backup cifrado preparado. Guarde a senha em local seguro.')}else{if(!await deliverBackup(`garagem-familia-rocha-backup-${today()}.json`,JSON.stringify(backup,null,2))){notify('Backup cancelado. Nada foi salvo.');return}markBackupDone();notify('Backup completo preparado, incluindo fotos e documentos.')}}catch(e){notify('Não foi possível gerar o backup. Verifique a integridade e o espaço disponível.')}}
+function setPage(page){$$('.section').forEach(el=>el.classList.toggle('active',el.id===`page-${page}`));$$('[data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===page));const grupoVeiculos={documents:'vehicles',odometers:'vehicles',history:'vehicles',services:'vehicles',trips:'vehicles'};$$('.bottomnav [data-page]').forEach(el=>el.classList.toggle('active',el.dataset.page===(grupoVeiculos[page]||page)));{const mb=$('#moreNavBtn');if(mb)mb.classList.toggle('active',!['dashboard','vehicles','maintenance','fuel'].includes(page)&&!grupoVeiculos[page])}const titles={dashboard:'Início',vehicles:'Veículos',maintenance:'Manutenção',services:'Planejamento e serviços',documents:'Documentos',fuel:'Abastecimentos',odometers:'Odômetros',expenses:'Despesas',reports:'Relatórios',history:'Histórico',backup:'Backup e dados',settings:'Configurações'};document.title=`${titles[page]||'Garagem da Família Delgado Rocha'} — Garagem da Família Delgado Rocha`;rowLimit=150;if(page==='dashboard')renderDashboard();renderPage(page);if(page==='backup'){runStorageHealth();runIntegrityCheck();runBackupPreflight()}window.scrollTo({top:0,behavior:'smooth'})}
+function installExtensions(){document.addEventListener('click',async e=>{const ar=e.target.closest('[data-archive-vehicle]');if(ar){archiveVehicle(ar.dataset.archiveVehicle);return}const un=e.target.closest('[data-unarchive-vehicle]');if(un){unarchiveVehicle(un.dataset.unarchiveVehicle);return}const delv=e.target.closest('[data-delete-vehicle]');if(delv){deleteVehiclePermanently(delv.dataset.deleteVehicle);return}const da=e.target.closest('[data-document-open]');if(da){openDocument(da.dataset.documentOpen);return}const ddown=e.target.closest('[data-document-download]');if(ddown){downloadDocument(ddown.dataset.documentDownload);return}const dshare=e.target.closest('[data-document-share]');if(dshare){shareDocument(dshare.dataset.documentShare);return}const de=e.target.closest('[data-document-edit]');if(de){openDocumentForm(de.dataset.documentEdit);return}const dr=e.target.closest('[data-document-renew]');if(dr){openDocumentForm(null,dr.dataset.documentRenew);return}const dd=e.target.closest('[data-document-delete]');if(dd){deleteDocument(dd.dataset.documentDelete);return}const spa=e.target.closest('[data-service-execute]');if(spa){executePlannedService(spa.dataset.serviceExecute);return}const spe=e.target.closest('[data-service-edit]');if(spe){openServicePlanForm(spe.dataset.serviceEdit);return}const spd=e.target.closest('[data-service-delete]');if(spd){const p=data.plannedServices.find(x=>x.id===spd.dataset.serviceDelete);if(p&&await askConfirm(`Excluir planejamento "${p.title}"? O histórico de uma execução já concluída será preservado.`)){data.plannedServices=data.plannedServices.filter(x=>x.id!==p.id);if(persist('Planejamento excluído',p.title))refreshAll()}return}});$('#addDocumentBtn').onclick=()=>openDocumentForm();$('#enableDocumentNotifications').onclick=()=>checkDocumentNotifications(true);$('#documentSearch').oninput=renderDocuments;$('#documentVehicleFilter').onchange=renderDocuments;$('#documentStatusFilter').onchange=renderDocuments;$('#documentCategoryFilter').onchange=renderDocuments;$('#addServicePlanBtn').onclick=()=>openServicePlanForm();$('#addServiceExecutionBtn').onclick=()=>executePlannedService();$('#addServiceRuleBtn').onclick=openServiceRules;document.addEventListener('click',e=>{if(e.target.closest('[data-page="documents"]'))renderDocuments();if(e.target.closest('[data-page="services"]'))renderServices()});if('Notification'in window&&Notification.permission==='granted')setTimeout(()=>checkDocumentNotifications(false),1800);setInterval(()=>checkDocumentNotifications(false),6*60*60*1000)}
+
+
+function allReportRows(){const rows=[];data.maintenance.filter(r=>r.status!=='planned').forEach(r=>rows.push({date:r.date||'',type:'Manutenção',title:r.title||'Manutenção',category:'Manutenção',cost:Number(r.cost)||0,vehicleId:r.vehicleId,vehicle:vehicleName(r.vehicleId),executor:r.executor||'—'}));data.fuel.forEach(r=>rows.push({date:r.date||'',type:'Combustível',title:'Abastecimento',category:'Combustível',cost:Number(r.cost)||0,vehicleId:r.vehicleId,vehicle:vehicleName(r.vehicleId),executor:'—'}));data.expenses.forEach(r=>rows.push({date:r.date||'',type:'Despesa',title:r.title||'Despesa',category:r.category||'Outros',cost:Number(r.cost)||0,vehicleId:r.vehicleId,vehicle:vehicleName(r.vehicleId),executor:'—'}));return rows}
+function renderPlannedServiceReport(){const el=$('#reportPlannedServices');if(!el)return;const rows=[...data.plannedServices.filter(p=>p.status==='pending').map(p=>({vehicle:vehicleName(p.vehicleId),title:p.title,status:'Pendente',priority:({low:'Baixa',normal:'Normal',high:'Alta',urgent:'Urgente'})[p.priority]||'Normal',due:p.nextDate?fmtDate(p.nextDate):Number(p.nextOdometer)>0?`${Number(p.nextOdometer).toLocaleString('pt-BR')} km`:'Sem prazo',cost:p.estimatedCost})),...data.maintenance.filter(m=>m.status==='planned').map(m=>({vehicle:vehicleName(m.vehicleId),title:m.title,status:'Planejado',priority:'—',due:m.nextDate?fmtDate(m.nextDate):Number(m.nextOdometer)>0?`${Number(m.nextOdometer).toLocaleString('pt-BR')} km`:'Sem prazo',cost:m.cost}))];el.innerHTML=rows.length?`<div class="tablewrap"><table><thead><tr><th>Veículo</th><th>Serviço</th><th>Situação</th><th>Prioridade</th><th>Prazo</th><th>Estimativa (R$)</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.vehicle)}</td><td>${esc(r.title)}</td><td>${esc(r.status)}</td><td>${esc(r.priority)}</td><td>${esc(r.due)}</td><td>${r.cost!==''&&r.cost!=null?money(r.cost):'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty"><strong>Nenhum planejamento pendente</strong>Os valores estimados não são contabilizados como despesas realizadas.</div>'}
+function renderReports(){if(!$('#reportStart')||!$('#reportEnd'))return;const rows=reportRows(),sum=k=>rows.filter(r=>r.type===k).reduce((a,r)=>a+r.cost,0),maintenance=sum('Manutenção'),fuel=sum('Combustível'),expenses=sum('Despesa');$('#reportTotal').textContent=money(maintenance+fuel+expenses);$('#reportMaintenance').textContent=money(maintenance);$('#reportFuel').textContent=money(fuel);$('#reportExpenses').textContent=money(expenses);$('#reportCount').textContent=`${rows.length} registro(s)`;const all=allReportRows().filter(r=>r.date),monthly={};all.forEach(r=>{const m=r.date.slice(0,7);if(m)monthly[m]=(monthly[m]||0)+r.cost});const {start,end}=reportRange(),months=Object.keys(monthly).filter(m=>m+'-31'>=start&&m+'-01'<=end).sort((a,b)=>b.localeCompare(a));$('#reportMonthly').innerHTML=months.length?`<div class="tablewrap"><table><thead><tr><th>Mês</th><th>Custo total</th><th>Variação vs mês anterior</th></tr></thead><tbody>${monthlyVariationRows(months,monthly)}</tbody></table></div>`:'<div class="empty">Sem lançamentos no período.</div>';const cats={};rows.filter(r=>r.type==='Despesa').forEach(r=>cats[r.category]=(cats[r.category]||0)+r.cost);$('#reportCategories').innerHTML=Object.keys(cats).length?Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="setting-row"><strong>${esc(c)}</strong><strong>${money(v)}</strong></div>`).join(''):'<div class="empty">Sem despesas por categoria.</div>';$('#reportRecords').innerHTML=rows.length?`<div class="tablewrap"><table><thead><tr><th>Data</th><th>Veículo</th><th>Tipo</th><th>Descrição</th><th>Executor</th><th>Categoria</th><th>Valor</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${fmtDate(r.date)}</td><td>${esc(r.vehicle)}</td><td>${esc(r.type)}</td><td>${esc(r.title)}</td><td>${esc(r.executor||'—')}</td><td>${esc(r.category)}</td><td>${money(r.cost)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Sem lançamentos no período.</div>';renderPlannedServiceReport()}
+async function exportReportCSV(){const rows=reportRows();if(!rows.length){notify('Não há lançamentos no período para exportar.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Exporte apenas para um local confiável. Continuar?'))return;const lines=[['Data','Veículo','Tipo','Descrição','Executor','Categoria','Valor'].map(csvCell).join(';'),...rows.map(r=>[r.date,r.vehicle||vehicleName(r.vehicleId),r.type,r.title,r.executor||'—',r.category,r.cost].map(csvCell).join(';'))];download(`garagem-familia-rocha-relatorio-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8');notify('Relatório exportado.')}
+async function exportCSV(module){const lists={vehicles:data.vehicles,maintenance:data.maintenance,fuel:data.fuel,expenses:data.expenses,documents:data.documents,plannedServices:data.plannedServices,audit:data.audit};const list=lists[module]||data.audit;if(!list.length){notify('Não há registros para exportar neste módulo.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Fotos e conteúdo binário são omitidos; use o backup JSON para preservar arquivos. Continuar?'))return;const clean=list.map(r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['dataUrl','photoDataUrl','attachments'].includes(k))));const keys=[...new Set(clean.flatMap(Object.keys))];const lines=[keys.map(csvCell).join(';'),...clean.map(r=>keys.map(k=>csvCell(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])).join(';'))];download(`garagem-familia-rocha-${module}-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8')}
+function runStorageHealth(){const summary=$('#storageHealthSummary'),list=$('#largestAttachments');if(!summary||!list)return;let raw='';try{raw=localStorage.getItem(KEY)||''}catch(e){}const bytes=new Blob([raw]).size+blobBytes(),files=[];for(const r of [...data.maintenance,...data.fuel,...data.expenses])for(const a of (Array.isArray(r.attachments)?r.attachments:[]))files.push({name:a.name||'Anexo',size:Number(a.size)||Math.round(String(a.dataUrl||'').length*.75),type:'Anexo de registro',record:r.title||r.date||'Registro'});for(const d of data.documents)files.push({name:d.name||d.title||'Documento',size:Number(d.size)||Math.round(String(d.dataUrl||'').length*.75),type:`Documento · ${d.category||'Outro'}`,record:`${d.title||'Documento'} · ${vehicleName(d.vehicleId)}`});for(const v of data.vehicles)if(v.photoDataUrl)files.push({name:`Foto: ${v.name}`,size:Math.round(v.photoDataUrl.length*.75),type:'Foto do veículo',record:v.name});files.sort((a,b)=>b.size-a.size);const kb=(bytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1}),fileBytes=files.reduce((n,x)=>n+x.size,0),state=bytes>4*1024*1024?'Atenção: volume local elevado':bytes>2*1024*1024?'Acompanhe o crescimento dos dados':'Armazenamento sob observação';summary.className=bytes>4*1024*1024?'notice':bytes>2*1024*1024?'notice info':'empty';summary.innerHTML=`<strong>${state}</strong><div class="setting-row"><div><small>Dados serializados do app (estimativa)</small></div><strong>${kb} KB</strong></div><div class="setting-row"><div><small>Arquivos: anexos, documentos e fotos</small></div><strong>${files.length}</strong></div><div class="setting-row"><div><small>Tamanho original estimado dos arquivos</small></div><strong>${(fileBytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB</strong></div><p class="muted">O tamanho estimado não representa a quota total do navegador nem garante espaço para novas gravações.</p>`;list.innerHTML=files.length?`<h4>Arquivos maiores</h4>${files.slice(0,8).map(a=>`<div class="setting-row"><div style="min-width:0"><strong>${esc(a.name)}</strong><small>${esc(a.type)} · ${esc(a.record)}</small></div><strong>${(a.size/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB</strong></div>`).join('')}<p class="muted">Para liberar espaço, exporte um backup antes de remover arquivos.</p>`:'<div class="empty">Nenhum arquivo anexado. Os dados ainda ocupam espaço local.</div>'}
+function runBackupPreflight(){const el=$('#backupPreflightResult');if(!el)return;let serialized='',issues=[];try{serialized=JSON.stringify(data);JSON.parse(serialized)}catch(e){issues.push('Falha ao serializar os dados: '+e.message)}for(const k of ['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','audit'])if(!Array.isArray(data[k]))issues.push(`Coleção ${k} inválida.`);const files=data.documents.length+data.vehicles.filter(v=>v.photoDataUrl).length+[...data.maintenance,...data.fuel,...data.expenses].reduce((n,r)=>n+(r.attachments?.length||0),0),kb=(new Blob([serialized]).size/1024).toLocaleString('pt-BR',{maximumFractionDigits:1});el.className=issues.length?'empty':'setting-row';el.innerHTML=issues.length?`<strong>Pré-verificação encontrou ${issues.length} problema(s)</strong><ul>${issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`<strong>Dados serializáveis</strong><p>JSON estimado: ${kb} KB.</p><p>Veículos: ${data.vehicles.length} · Manutenções: ${data.maintenance.length} · Abastecimentos: ${data.fuel.length} · Despesas: ${data.expenses.length} · Odômetros: ${data.odometers.length} · Documentos: ${data.documents.length} · Planejamentos: ${data.plannedServices.length} · Arquivos anexados/fotos: ${files} · Auditoria: ${data.audit.length}</p><p class="muted">O teste de serialização não substitui um teste de restauração. Preserve o arquivo original.</p>`}
+function initRestore(){const file=$('#restoreFile').files[0];if(!file)return;restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').classList.remove('hidden');$('#restorePreview').textContent='Lendo e validando o arquivo…';if(file.size>25*1024*1024){$('#restorePreview').textContent='Arquivo recusado: excede 25 MB.';return}const reader=new FileReader();reader.onload=async()=>{try{let obj=JSON.parse(reader.result);if(obj&&obj.format==='CivicGarageBackupEncrypted'){const pwd=await askPassword('Este backup está protegido por senha. Digite a senha para abri-lo.');if(pwd===null){$('#restorePreview').textContent='Leitura cancelada. Nenhum dado foi alterado.';return}obj=await decryptBackup(obj,pwd)}if(obj&&obj.format==='CivicGarageBackup'&&obj.schemaVersion!==1)throw Error('Versão do envelope incompatível.');const d=obj&&obj.format==='CivicGarageBackup'?obj.data:obj;const problems=validateRestoreData(d);if(problems.length)throw Error(problems.slice(0,8).join(' '));restoreCandidate=d;const att=[...d.maintenance,...d.fuel,...d.expenses].reduce((n,r)=>n+(r.attachments?.length||0),0),photos=d.vehicles.filter(v=>v.photoDataUrl).length,bytes=new Blob([reader.result]).size;$('#restorePreview').className='notice info';$('#restorePreview').textContent=`Arquivo validado (${(bytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB). Veículos: ${d.vehicles.length}; manutenções: ${d.maintenance.length}; abastecimentos: ${d.fuel.length}; despesas: ${d.expenses.length}; documentos: ${d.documents.length}; planejamentos: ${d.plannedServices.length}; odômetros: ${d.odometers.length}; fotos: ${photos}; anexos de registros: ${att}; auditoria: ${d.audit.length}. A restauração substituirá os dados locais atuais.`;$('#confirmRestore').classList.remove('hidden')}catch(e){restoreCandidate=null;$('#restorePreview').className='notice';$('#restorePreview').textContent='Arquivo recusado; nenhum dado foi alterado. Motivo: '+(e.message||'JSON inválido.');$('#confirmRestore').classList.add('hidden')}};reader.onerror=()=>{$('#restorePreview').textContent='Não foi possível ler o arquivo.'};reader.readAsText(file)}
+function collectIntegrityIssues(source){const issues=[];if(!source||typeof source!=='object')return ['Estrutura principal inválida.'];for(const k of ['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','audit'])if(!Array.isArray(source[k]))issues.push(`Coleção ${k} inválida.`);const vehicles=Array.isArray(source.vehicles)?source.vehicles:[],seen=new Set();for(const k of ['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','audit'])if(Array.isArray(source[k]))source[k].forEach((r,i)=>{if(!r||!r.id)issues.push(`${k} #${i+1}: ID ausente.`);else if(seen.has(r.id))issues.push(`${k} #${i+1}: ID duplicado.`);else seen.add(r.id);if(r?.vehicleId&&!vehicles.some(v=>v.id===r.vehicleId))issues.push(`${k} #${i+1}: veículo vinculado inexistente.`)});if(vehicles.length){if(vehicles.filter(v=>v.isPrimary&&!v.archived).length>1)issues.push('Mais de um veículo principal ativo.');vehicles.forEach((v,i)=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))issues.push(`Veículo #${i+1}: foto em formato inválido.`)})}if(Array.isArray(source.documents))source.documents.forEach((d,i)=>{if(!d.title||!d.dataUrl)issues.push(`Documento #${i+1}: título ou arquivo ausente.`);if(d.dataUrl&&!/^data:(application\/pdf|image\/(jpeg|png|webp));base64,/.test(d.dataUrl))issues.push(`Documento #${i+1}: formato inválido.`)});const attachmentIds=new Set();for(const [i,r] of [...(source.maintenance||[]),...(source.fuel||[]),...(source.expenses||[])].entries()){if(r.attachments!==undefined&&!Array.isArray(r.attachments)){issues.push(`Anexos do registro ${r.title||r.id||i+1}: estrutura inválida.`);continue}for(const [j,a] of (r.attachments||[]).entries()){if(!a||!a.id||!a.name||!a.dataUrl)issues.push(`Anexo ${j+1} do registro ${r.title||r.id||i+1}: metadados ou conteúdo ausente.`);else{if(attachmentIds.has(a.id))issues.push(`Anexo ${a.name}: identificador duplicado.`);attachmentIds.add(a.id);if(!/^data:(application\/pdf|image\/(jpeg|png|webp));base64,/.test(a.dataUrl))issues.push(`Anexo ${a.name}: formato de arquivo inválido.`)}}}for(const v of vehicles){const events=[];for(const r of (source.odometers||[]).filter(x=>x.vehicleId===v.id)){const at=Date.parse(r.recordedAt);if(Number.isFinite(at))events.push({km:Number(r.km),at,label:'odômetro'})}for(const r of [...(source.maintenance||[]),...(source.fuel||[]),...(source.expenses||[])].filter(x=>x.vehicleId===v.id&&Number(x.odometer)>0)){const at=recordTimestampMs(r);if(Number.isFinite(at))events.push({km:Number(r.odometer),at,label:r.title||'registro'})}events.sort((a,b)=>a.at-b.at);for(let i=1;i<events.length;i++)if(events[i].km<events[i-1].km)issues.push(`Histórico cronológico de ${v.name||v.id}: ${events[i].label} (${events[i].km.toLocaleString('pt-BR')} km) está abaixo do registro anterior (${events[i-1].km.toLocaleString('pt-BR')} km).`)}return issues}
+
+
+function downloadDocument(id){const d=data.documents.find(x=>x.id===id);if(!d||!d.dataUrl){notify('Arquivo documental não encontrado.');return}const a=document.createElement('a');a.href=d.dataUrl;a.download=(d.name||d.title||'documento').replace(/[\\/:*?"<>|]/g,'_');a.rel='noopener';document.body.appendChild(a);a.click();a.remove();notify('Download solicitado. Verifique a pasta de downloads do dispositivo.')}
+async function shareDocument(id){const d=data.documents.find(x=>x.id===id);if(!d||!d.dataUrl){notify('Arquivo documental não encontrado.');return}try{if(!navigator.share){downloadDocument(id);notify('Compartilhamento direto não disponível neste navegador; o download foi solicitado.');return}const response=await fetch(d.dataUrl);const blob=await response.blob();const file=new File([blob],d.name||`${d.title||'documento'}.${d.mime==='application/pdf'?'pdf':'jpg'}`,{type:d.mime||blob.type||'application/octet-stream'});if(navigator.canShare&& !navigator.canShare({files:[file]})){downloadDocument(id);notify('Este navegador não permite compartilhar esse arquivo diretamente; o download foi solicitado.');return}await navigator.share({title:d.title||'Documento do veículo',text:`${d.title||'Documento'} · ${vehicleName(d.vehicleId)}`,files:[file]});}catch(e){if(e&&e.name==='AbortError')return;notify('Não foi possível compartilhar diretamente. Tente baixar o arquivo e compartilhar pelo dispositivo.')}}
+
+function buildBackupObject(){return {format:'CivicGarageBackup',schemaVersion:1,exportedAt:new Date().toISOString(),data:normalizeData(JSON.parse(JSON.stringify(data)))}}
+
+window.cgToggleTheme=function(){
+  const current=data.settings.theme;
+  data.settings.theme=(current==='dark'||(current==='system'&&document.documentElement.dataset.theme==='dark'))?'light':'dark';
+  applyTheme();syncSettingsForm();persist('Configuração alterada','Tema: '+data.settings.theme);
+};
+await hydrateBlobs();requestPersistentStorage();wire();installExtensions();installV14Events();installBackgroundOptions();installV16Events();installV18Events();installGuideEvents();installSettingsEvents();installDecimalInputs();installUiEvents();installConfirmEvents();installTripEvents();installMergeEvents();installSearchEvents();installV17Events();installTabSync();installSheets();installTableLabels();installMoreMenus();
+  if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});applyTheme();syncSettingsForm();refreshAll();setReportPreset('month');if(storageLoadIssue){const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice){recoveryNotice.style.display='block';recoveryNotice.textContent='Atenção: '+storageLoadIssue+' As gravações estão bloqueadas para evitar sobrescrever os dados anteriores. Acesse “Backup e dados” e restaure um backup válido. Se não houver backup, não limpe os dados do navegador.'}}runSelfTests();
+
+// Instalação: o arquivo continua sendo um HTML único. Para instalação PWA completa,
+// use um endereço HTTPS (manifest + service worker).
+(function setupInstall(){
+  const btn=document.getElementById('installApp');
+  if(!btn)return;
+  let deferredPrompt=null;
+  const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true;
+  const refresh=()=>{if(isStandalone()){btn.style.display='none';} };
+  const installDiagnostics=async()=>{
+    const lines=[];
+    const https=location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1';
+    lines.push('• Endereço seguro (HTTPS): '+(https?'sim':'NÃO — publique o app em HTTPS'));
+    let sw='não suportado neste navegador';
+    if('serviceWorker' in navigator){
+      const reg=await navigator.serviceWorker.getRegistration().catch(()=>null);
+      sw=navigator.serviceWorker.controller?'ativo'
+        :(reg?'registrado, mas ainda não ativo — feche e reabra o app'
+        :'NÃO registrado'+(window.__swErr?' ('+window.__swErr+')':''));
+    }
+    lines.push('• Service worker (sw.js): '+sw);
+    try{const r=await fetch('manifest.webmanifest',{cache:'no-store'});const j=r.ok?await r.json():null;
+      lines.push('• Manifesto (manifest.webmanifest): '+(j&&j.icons?'encontrado':'NÃO encontrado (HTTP '+r.status+')'));}
+    catch(e){lines.push('• Manifesto (manifest.webmanifest): erro ao ler')}
+    try{const r=await fetch('icon-512.png',{cache:'no-store'});lines.push('• Ícone 512 px: '+(r.ok?'encontrado':'NÃO encontrado (HTTP '+r.status+')'));}
+    catch(e){lines.push('• Ícone 512 px: erro ao ler')}
+    return lines.join('\n');
+  };
+  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();deferredPrompt=event;btn.style.display='';});
+  window.addEventListener('appinstalled',()=>{deferredPrompt=null;btn.style.display='none';});
+  btn.addEventListener('click',async()=>{
+    if(isStandalone()){showPersistentNotice('A Garagem da Família Delgado Rocha já está aberta no modo aplicativo.');return;}
+    if(deferredPrompt){deferredPrompt.prompt();try{await deferredPrompt.userChoice;}catch(e){}deferredPrompt=null;return;}
+    const localFile=location.protocol==='file:';
+    const msg=localFile
+      ? 'Este arquivo não pode ser instalado. Para instalar, abra o app em um endereço HTTPS (onde a pasta do aplicativo estiver publicada) e use “Instalar aplicativo” no menu do navegador. Os dados não se transferem entre endereços: antes de trocar, exporte um backup em Backup e dados e importe-o no aplicativo instalado.'
+      : 'A instalação automática não está disponível neste navegador. No Chrome, toque em ⋮ (menu) e escolha “Instalar aplicativo” ou “Adicionar à tela inicial”. Os dados não se transferem entre endereços: se a garagem aparecer vazia, importe o backup em Backup e dados.';
+    const diag=await installDiagnostics();
+    showPersistentNotice(msg+'\n\nDiagnóstico:\n'+diag);
+  });
+  refresh();
+})();
+
+let confirmResolve=null;
+let confirmMode='bool';
+function askConfirm(message){return new Promise(resolve=>{if(confirmResolve){confirmResolve(false);confirmResolve=null}$('#confirmText').textContent=message;confirmMode='bool';$('#confirmPwd').hidden=true;confirmResolve=resolve;$('#confirmBack').classList.add('open');setTimeout(()=>$('#confirmYes').focus(),30)})}
+function askPassword(message){return new Promise(resolve=>{if(confirmResolve){confirmResolve(false);confirmResolve=null}$('#confirmText').textContent=message;confirmMode='pwd';$('#confirmPwd').hidden=false;$('#confirmPwd').value='';confirmResolve=resolve;$('#confirmBack').classList.add('open');setTimeout(()=>$('#confirmPwd').focus(),30)})}
+let confirmExpected='';
+function askTyped(message,expected){return new Promise(resolve=>{if(confirmResolve){confirmResolve(false);confirmResolve=null}$('#confirmText').textContent=message;confirmMode='type';confirmExpected=String(expected||'').trim().toLowerCase();const t=$('#confirmType');t.hidden=false;t.value='';t.placeholder=expected;$('#confirmYes').disabled=true;confirmResolve=resolve;$('#confirmBack').classList.add('open');setTimeout(()=>t.focus(),30)})}
+function finishConfirm(ok){const mode=confirmMode;const pwd=$('#confirmPwd').value;if(mode==='type'&&ok&&$('#confirmType').value.trim().toLowerCase()!==confirmExpected)return;$('#confirmBack').classList.remove('open');$('#confirmPwd').value='';$('#confirmPwd').hidden=true;$('#confirmType').value='';$('#confirmType').hidden=true;$('#confirmYes').disabled=false;confirmMode='bool';const r=confirmResolve;confirmResolve=null;if(r)r(mode==='pwd'?(ok?pwd:null):ok);if(!ok&&externalChangePending&&!$('#modalBack').classList.contains('open'))reloadFromOtherTab()}
+function installConfirmEvents(){
+  $('#confirmYes').addEventListener('click',()=>finishConfirm(true));
+  $('#confirmNo').addEventListener('click',()=>finishConfirm(false));
+  $('#confirmPwd').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();finishConfirm(true)}});
+  $('#confirmType').addEventListener('input',()=>{$('#confirmYes').disabled=$('#confirmType').value.trim().toLowerCase()!==confirmExpected});
+  $('#confirmType').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();finishConfirm(true)}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#confirmBack').classList.contains('open')){e.preventDefault();finishConfirm(false)}});
+}
+})();

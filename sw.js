@@ -1,7 +1,14 @@
-// Service worker: o app inteiro está em index.html, então basta guardar esse arquivo e os ícones.
-// Estratégia: rede primeiro (sempre a versão mais nova quando há internet) e cache como reserva offline.
-const CACHE = 'garagem-v3-2-0';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
+// Service worker da Garagem da Família Delgado Rocha.
+// Estratégias:
+//  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
+//    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
+//  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
+const CACHE = 'garagem-v3-3-0';
+const SHELL = [
+  './', './index.html', './css/app.css?v=3.3.0', './js/app.js?v=3.3.0', './js/theme-boot.js?v=3.3.0',
+  './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'
+];
+const NETWORK_TIMEOUT_MS = 3000;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -15,21 +22,49 @@ self.addEventListener('activate', event => {
   );
 });
 
+function isStatic(url) {
+  return /\.(png|svg|webmanifest|ico)$/i.test(url.pathname);
+}
+
+function fromNetworkWithTimeout(req) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('timeout')), NETWORK_TIMEOUT_MS);
+    fetch(req).then(res => { clearTimeout(timer); resolve(res); }, err => { clearTimeout(timer); reject(err); });
+  });
+}
+
+function offlineFallback(req) {
+  return caches.match(req, { ignoreSearch: false })
+    .then(hit => hit || caches.match(req, { ignoreSearch: true }))
+    .then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()));
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  if (isStatic(url)) {
+    event.respondWith(
+      caches.match(req).then(cached => {
+        const refresh = fetch(req).then(res => {
+          if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
+          return res;
+        }).catch(() => cached || Response.error());
+        return cached || refresh;
+      })
+    );
+    return;
+  }
+
   event.respondWith(
-    fetch(req)
+    fromNetworkWithTimeout(req)
       .then(res => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then(cache => cache.put(req, copy));
-        }
+        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
         return res;
       })
-      .catch(() => caches.match(req).then(cached => cached || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
+      .catch(() => offlineFallback(req))
   );
 });
 
