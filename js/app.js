@@ -473,7 +473,7 @@ function parseDec(v){const r=parseDecStr(v);return r===null||r===''?NaN:Number(r
 // O tempo é calculado pela hora de largada (Date.now), não por um contador: não atrasa com a tela apagada.
 // Por escolha do usuário, o trajeto em andamento NÃO é salvo se o app for fechado (fica só na memória).
 const TA_ORIENT_KEY='garagemTaOrientation';
-const ta={state:'idle',startAt:0,endAt:0,timer:null,wake:null,watch:null,gps:null,pending:null,hold:null,orient:'portrait',locked:false,startKm:null,vehicleId:null,useMap:false,map:null,mapLine:null,mapOutline:null,mapMe:null,mapCenter:null,mapFixed:false,follow:true};
+const ta={state:'idle',startAt:0,endAt:0,timer:null,wake:null,watch:null,gps:null,pending:null,hold:null,orient:'portrait',locked:false,startKm:null,vehicleId:null,useMap:false,map:null,mapLine:null,mapOutline:null,mapMe:null,mapCenter:null,mapFixed:false,follow:true,speed:NaN,speedAt:0,maxSpeed:0,avgSpeed:0,lastFixForSpeed:null,limitOnline:false,limit:{manual:null,auto:null,status:''},sound:true,beeps:0};
 const fmtDur=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`};
 const fmtDiff=ms=>{const s=Math.round(Math.abs(ms)/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;const body=h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`;return (ms<0?'−':'+')+body};
 const fmtClock=ts=>new Date(ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
@@ -494,7 +494,7 @@ function gpsOnPos(p){
   const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now()};
   g.acc=c.accuracy;g.status='on';
   if(!(c.accuracy<=50)){g.status='weak';updateTaView();return}           // precisão ruim: ignora o ponto
-  g.fixes++;taMapFix(fix);
+  g.fixes++;taMapFix(fix);speedOnFix(fix,c);limitOnFix(fix);
   if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000)];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
   const dt=(fix.ts-g.lastTs)/1000;
   if(dt>60){g.gapMs+=dt*1000;g.gaps++}                                   // tela apagada/app em segundo plano
@@ -643,6 +643,240 @@ function toggleTaMap(){
   if(ta.useMap)taMapOn();
 }
 
+// ===== 3.6.0: velocímetro (desenho original), limite da via e alerta sonoro =====
+// Velocidade: GPS do aparelho (coords.speed quando o aparelho informa; senão distância/tempo entre leituras).
+// Limite: OpenStreetMap pela internet (só se o usuário ligar), padrão do CTB art. 61 quando a rua não tem limite
+// cadastrado (marcado como estimado) ou valor escolhido à mão. A placa da via sempre prevalece.
+const VMAX=200, GCX=270, GCY=182, GR=148;
+const gAng=v=>225-270*Math.max(0,Math.min(VMAX,v))/VMAX;
+const gPt=(r,deg,cx=GCX,cy=GCY)=>{const a=deg*Math.PI/180;return [cx+r*Math.cos(a),cy-r*Math.sin(a)]};
+function gArc(r,d0,d1,cx=GCX,cy=GCY){ // de d0 a d1 (graus, sentido horário na tela)
+  const [x0,y0]=gPt(r,d0,cx,cy),[x1,y1]=gPt(r,d1,cx,cy);const sweep=d0-d1;
+  if(sweep<=0.01)return '';
+  return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${sweep>180?1:0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
+}
+const AVG_R=180,AVG_A0=208,AVG_SPAN=86;          // arco lateral (velocidade média)
+const GPS_CX=74,GPS_CY=322,GPS_R=40;             // medidor pequeno (sinal do GPS)
+const gpsAng=q=>200-220*q;                       // q: 0 (fraco) a 1 (forte)
+function buildGauge(){
+  const el=$('#taGauge');if(!el||el.dataset.built)return;
+  let ticks='',labels='';
+  for(let v=0;v<=VMAX;v+=5){
+    const lab=v%40===0,major=v%20===0,mid=v%10===0;
+    const [x0,y0]=gPt(lab?108:major?114:mid?121:126,gAng(v)),[x1,y1]=gPt(133,gAng(v));
+    ticks+=`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="${major?'tk-major':mid?'tk-mid':'tk-minor'}"/>`;
+    if(lab){const [lx,ly]=gPt(90,gAng(v));labels+=`<text x="${lx.toFixed(1)}" y="${(ly+6).toFixed(1)}" class="g-num" text-anchor="middle">${v}</text>`}
+  }
+  const avgTrack=gArc(AVG_R,AVG_A0,AVG_A0-AVG_SPAN);
+  let gpsTicks='';for(let i=0;i<=8;i++){const a=gpsAng(i/8);const [x0,y0]=gPt(GPS_R-9,a,GPS_CX,GPS_CY),[x1,y1]=gPt(GPS_R-2,a,GPS_CX,GPS_CY);gpsTicks+=`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="tk-minor"/>`}
+  const [cx0,cy0]=gPt(AVG_R,AVG_A0+9);
+  el.innerHTML=`<svg viewBox="0 0 440 380" class="gauge-svg" role="img" aria-labelledby="gTitle"><title id="gTitle">Velocímetro</title>
+  <defs><radialGradient id="gBg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#0b1220" stop-opacity=".92"/><stop offset=".8" stop-color="#05080e" stop-opacity=".85"/><stop offset="1" stop-color="#05080e" stop-opacity="0"/></radialGradient>
+  <filter id="gGlow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+  <circle cx="${GCX}" cy="${GCY}" r="${GR+14}" fill="url(#gBg)"/>
+  <path d="${gArc(GR,225,-45)}" class="ring-track"/>
+  <path id="gRingBlue" class="ring-blue" filter="url(#gGlow)" d=""/>
+  <path id="gRingRed" class="ring-red" filter="url(#gGlow)" d=""/>
+  <path id="gSpeedArc" class="ring-speed" d=""/>
+  <path d="${gArc(133,225,-45)}" class="ring-inner"/>
+  ${ticks}${labels}
+  <polygon id="gMaxMark" class="max-mark" points="0,0 0,0 0,0"/>
+  <text x="${GCX}" y="${GCY-44}" class="g-small" text-anchor="middle" id="gMax">MAX --</text>
+  <text x="${GCX}" y="${GCY+14}" class="g-speed" text-anchor="middle" id="gSpeed">--</text>
+  <text x="${GCX}" y="${GCY+38}" class="g-unit" text-anchor="middle">KM/H</text>
+  <g id="gNeedle" class="needle" style="transform-origin:${GCX}px ${GCY}px;transform:rotate(${-225}deg)"><polygon points="${GCX+24},${GCY-3} ${GCX+132},${GCY-0.8} ${GCX+132},${GCY+0.8} ${GCX+24},${GCY+3}" class="needle-body" filter="url(#gGlow)"/></g>
+  <g id="gLimit" class="limit-sign" role="button" tabindex="0" aria-label="Limite da via: toque para definir">
+    <circle cx="${GCX}" cy="${GCY+78}" r="25" class="sign-face"/><circle cx="${GCX}" cy="${GCY+78}" r="21.5" class="sign-ring"/>
+    <text x="${GCX}" y="${GCY+86}" class="sign-num" text-anchor="middle" id="gLimitTxt">--</text>
+    <text x="${GCX}" y="${GCY+117}" class="g-tiny" text-anchor="middle" id="gLimitSrc">DEFINIR</text></g>
+  <path d="${avgTrack}" class="avg-track"/><path id="gAvgArc" class="avg-fill" d=""/>
+  <g class="avg-ic" transform="translate(${(cx0-14).toFixed(1)} ${(cy0+2).toFixed(1)})"><circle cx="11" cy="13" r="9" class="ic-line"/><path d="M11 8v5l3 2M8 2h6" class="ic-line"/></g>
+  <text x="${(cx0+12).toFixed(1)}" y="${(cy0+20).toFixed(1)}" class="g-small" id="gAvgTxt">MED --</text>
+  <path d="${gArc(GPS_R,200,-20,GPS_CX,GPS_CY)}" class="gps-track"/>
+  <path d="${gArc(GPS_R,200,158,GPS_CX,GPS_CY)}" class="gps-red"/>
+  ${gpsTicks}
+  <text x="${GPS_CX-GPS_R-2}" y="${GPS_CY+20}" class="g-tiny" text-anchor="middle">-</text><text x="${GPS_CX+GPS_R+2}" y="${GPS_CY+20}" class="g-tiny" text-anchor="middle">+</text>
+  <text x="${GPS_CX}" y="${GPS_CY+19}" class="g-small" text-anchor="middle">GPS</text>
+  <text x="${GPS_CX}" y="${GPS_CY+34}" class="g-tiny" text-anchor="middle" id="gGpsTxt">--</text>
+  <g id="gGpsNeedle" style="transform-origin:${GPS_CX}px ${GPS_CY}px;transform:rotate(-200deg)" class="needle"><line x1="${GPS_CX+8}" y1="${GPS_CY}" x2="${GPS_CX+GPS_R-4}" y2="${GPS_CY}" class="gps-needle"/></g>
+  <g id="gSound" class="sound-btn" role="button" tabindex="0" aria-label="Som do alerta de velocidade" transform="translate(${GCX-17} ${GCY+150})"><rect width="34" height="34" rx="9" class="sound-bg"/><path d="M8 13h5l6-5v18l-6-5H8z" class="ic-fill"/><path id="gSoundOn" d="M23 12a7 7 0 0 1 0 10" class="ic-line"/><path id="gSoundOff" d="M22 13l6 8M28 13l-6 8" class="ic-line off"/></g>
+  </svg>`;
+  el.dataset.built='1';
+  const lim=$('#gLimit'),snd=$('#gSound');
+  lim.addEventListener('click',openLimitPicker);lim.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openLimitPicker()}});
+  snd.addEventListener('click',toggleTaSound);snd.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleTaSound()}});
+  updateGauge(true);
+}
+function updateGauge(force){
+  if(!$('#taGauge')||!$('#gSpeed'))return;
+  const sp=ta.speed,lim=currentLimit(),over=lim&&Number.isFinite(sp)&&sp>lim.value+1;
+  const v=Number.isFinite(sp)?sp:0;
+  $('#gNeedle').style.transform=`rotate(${-gAng(v)}deg)`;
+  const spTxt=Number.isFinite(sp)?String(Math.round(sp)):'--';$('#gSpeed').textContent=spTxt;$('#gSpeed').style.fontSize=spTxt.length>=3?'44px':'56px';
+  $('#gSpeedArc').setAttribute('d',v>0.5?gArc(140,225,gAng(v)):'');
+  const L=lim?Math.min(VMAX,lim.value):VMAX;
+  $('#gRingBlue').setAttribute('d',gArc(GR,225,gAng(L)));
+  $('#gRingRed').setAttribute('d',lim&&lim.value<VMAX?gArc(GR,gAng(L),-45):'');
+  const mx=ta.maxSpeed||0;
+  if(mx>0){const a=gAng(mx),[x0,y0]=gPt(GR+8,a),[xl,yl]=gPt(GR+20,a+2.2),[xr,yr]=gPt(GR+20,a-2.2);$('#gMaxMark').setAttribute('points',`${x0.toFixed(1)},${y0.toFixed(1)} ${xl.toFixed(1)},${yl.toFixed(1)} ${xr.toFixed(1)},${yr.toFixed(1)}`)}else $('#gMaxMark').setAttribute('points','0,0 0,0 0,0');
+  $('#gMax').textContent=mx>0?`MAX ${Math.round(mx)}`:'MAX --';
+  const avg=ta.avgSpeed;
+  $('#gAvgArc').setAttribute('d',avg>0.5?gArc(AVG_R,AVG_A0,AVG_A0-AVG_SPAN*Math.min(1,avg/VMAX)):'');
+  $('#gAvgArc').classList.toggle('over',!!(lim&&avg>lim.value));
+  $('#gAvgTxt').textContent=avg>0?`MED ${Math.round(avg)}`:'MED --';
+  const g=ta.gps,acc=g&&g.acc;const q=Number.isFinite(acc)?Math.max(0,Math.min(1,(50-acc)/45)):0;
+  $('#gGpsNeedle').style.transform=`rotate(${-gpsAng(q)}deg)`;
+  $('#gGpsTxt').textContent=Number.isFinite(acc)?`±${Math.round(acc)} M`:(g&&g.status==='denied'?'NEGADO':'--');
+  $('#gLimitTxt').textContent=lim?String(lim.value):'--';
+  $('#gLimitSrc').textContent=lim?({osm:'OSM',ctb:'ESTIMADO',manual:'MANUAL'}[lim.src]||''):(ta.limitOnline&&ta.limit.status==='erro'?'SEM REDE':ta.limitOnline&&ta.state==='running'?'BUSCANDO':'DEFINIR');
+  $('#gLimit').classList.toggle('is-empty',!lim);
+  $('#gLimit').setAttribute('aria-label',lim?`Limite da via ${lim.value} km/h (${({osm:'OpenStreetMap',ctb:'estimado pelo CTB',manual:'definido por você'})[lim.src]}). Toque para mudar.`:'Limite da via não definido. Toque para definir.');
+  $('#gSoundOn').style.display=ta.sound?'':'none';$('#gSoundOff').style.display=ta.sound?'none':'';
+  $('#taGauge').classList.toggle('over',!!over);
+  const mini=$('#taMini');
+  if(mini){mini.querySelector('.v').textContent=Number.isFinite(sp)?String(Math.round(sp)):'--';const ml=mini.querySelector('.lim');ml.textContent=lim?String(lim.value):'--';ml.classList.toggle('is-empty',!lim);mini.classList.toggle('over',!!over)}
+}
+
+// --- velocidade a partir do GPS ---
+function speedOnFix(fix,c){
+  const prev=ta.lastFixForSpeed;ta.lastFixForSpeed=fix;
+  let kmh=null;
+  if(Number.isFinite(c.speed)&&c.speed>=0)kmh=c.speed*3.6;
+  else if(prev){const dt=(fix.ts-prev.ts)/1000;if(dt>=0.8&&dt<=15){const d=haversine(prev,fix);kmh=d/dt*3.6}}
+  if(kmh===null||!Number.isFinite(kmh)||kmh>260)return;
+  if(kmh<3)kmh=0;
+  ta.speed=Number.isFinite(ta.speed)?ta.speed*0.4+kmh*0.6:kmh;
+  ta.speedAt=Date.now();
+  if(c.accuracy<=25&&ta.speed>(ta.maxSpeed||0))ta.maxSpeed=ta.speed;
+  checkSpeedAlert();
+}
+function speedTick(){ // sem leitura nova há mais de 6 s: velocidade desconhecida
+  if(ta.state!=='running')return;
+  if(ta.speedAt&&Date.now()-ta.speedAt>6000)ta.speed=NaN;
+  const el=Date.now()-ta.startAt;ta.avgSpeed=ta.gps&&ta.gps.meters>0&&el>0?(ta.gps.meters/1000)/(el/3600000):0;
+  updateGauge();
+}
+
+// --- limite da via ---
+const LIMIT_VALUES=[30,40,50,60,70,80,90,100,110,120];
+const HW_RE='motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link';
+function currentLimit(){
+  const L=ta.limit;
+  if(L.manual)return {value:L.manual,src:'manual'};
+  if(ta.limitOnline&&L.auto)return L.auto;
+  return null;
+}
+function parseMaxspeed(v){
+  if(!v)return null;const s=String(v).trim().toLowerCase();
+  const m=s.match(/^(\d{1,3})(\s*(km\/h|kmh|kph|mph))?$/);if(!m)return null;
+  let n=Number(m[1]);if(m[3]==='mph')n=Math.round(n*1.609);
+  return n>=5&&n<=150?n:null;
+}
+// CTB art. 61 §1º (redação da Lei 13.281/2016), quando a via não tem placa cadastrada no mapa. Estimativa pelo tipo de via.
+function ctbDefault(tags){
+  const h=String(tags.highway||'').replace('_link','');const isLink=/_link$/.test(tags.highway||'');
+  const rodovia=/^(BR|[A-Z]{2})[- ]?\d{2,3}/.test(String(tags.ref||'').toUpperCase());
+  const dupla=tags.oneway==='yes'||tags.dual_carriageway==='yes';
+  const terra=/unpaved|dirt|gravel|ground|earth|sand/.test(String(tags.surface||''));
+  if(isLink)return 40;
+  if(terra)return 60;                                  // estradas (vias rurais não pavimentadas)
+  if(rodovia&&/^(motorway|trunk|primary|secondary|tertiary)$/.test(h))return dupla?110:100;
+  if(h==='motorway')return 80;                         // via urbana de trânsito rápido
+  if(h==='trunk'||h==='primary'||h==='secondary')return 60;   // arterial
+  if(h==='tertiary'||h==='unclassified')return 40;    // coletora
+  return 30;                                           // local
+}
+function bearing(a,b){const r=Math.PI/180,y=Math.sin((b.lon-a.lon)*r)*Math.cos(b.lat*r),x=Math.cos(a.lat*r)*Math.sin(b.lat*r)-Math.sin(a.lat*r)*Math.cos(b.lat*r)*Math.cos((b.lon-a.lon)*r);return (Math.atan2(y,x)/r+360)%360}
+function nearestWay(ways,pt,head){
+  const kx=111320*Math.cos(pt.lat*Math.PI/180),ky=110540;let best=null;
+  for(const w of ways){
+    const g=w.geometry||[];
+    for(let i=1;i<g.length;i++){
+      const ax=(g[i-1].lon-pt.lon)*kx,ay=(g[i-1].lat-pt.lat)*ky,bx=(g[i].lon-pt.lon)*kx,by=(g[i].lat-pt.lat)*ky;
+      const dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;let t=l2?-(ax*dx+ay*dy)/l2:0;t=Math.max(0,Math.min(1,t));
+      let d=Math.hypot(ax+t*dx,ay+t*dy);
+      if(Number.isFinite(head)){const sb=bearing({lat:g[i-1].lat,lon:g[i-1].lon},{lat:g[i].lat,lon:g[i].lon});let df=Math.abs(sb-head)%180;df=Math.min(df,180-df);if(df>40)d+=25}
+      if(!best||d<best.d)best={d,w};
+    }
+  }
+  return best&&best.d<=40?best.w:null;
+}
+async function queryRoad(fix){
+  const L=ta.limit;if(L.busy)return;L.busy=true;L.lastQ={lat:fix.lat,lon:fix.lon,ts:Date.now()};
+  const lat=fix.lat.toFixed(5),lon=fix.lon.toFixed(5);
+  const q=`[out:json][timeout:8];way(around:35,${lat},${lon})[highway~"^(${HW_RE})$"];out tags geom;`;
+  try{
+    const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),10000);
+    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal,referrerPolicy:'strict-origin-when-cross-origin',credentials:'omit'});
+    clearTimeout(tm);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const js=await r.json();
+    const raw=ta.gps&&ta.gps.raw||[];const n=raw.length;
+    const head=n>=2?bearing({lat:raw[n-2][0],lon:raw[n-2][1]},{lat:raw[n-1][0],lon:raw[n-1][1]}):NaN;
+    const w=nearestWay((js.elements||[]).filter(e=>e.type==='way'),fix,head);
+    L.status='ok';
+    if(w){
+      const t=w.tags||{};const v=parseMaxspeed(t.maxspeed)||Math.min(parseMaxspeed(t['maxspeed:forward'])||999,parseMaxspeed(t['maxspeed:backward'])||999);
+      const auto=v&&v<999?{value:v,src:'osm'}:{value:ctbDefault(t),src:'ctb'};
+      if(L.wayId!==w.id){L.wayId=w.id;if(L.manual&&ta.limitOnline)L.manual=null}   // nova rua: volta ao automático
+      auto.name=t.name||t.ref||'';L.auto=auto;
+    }
+  }catch(e){L.status='erro'}
+  finally{L.busy=false;updateGauge()}
+}
+function limitOnFix(fix){
+  if(!ta.limitOnline||ta.state!=='running')return;
+  if(navigator.onLine===false){ta.limit.status='erro';return}
+  const lq=ta.limit.lastQ;
+  if(!lq||haversine(lq,fix)>=150||Date.now()-lq.ts>=45000)queryRoad(fix);
+}
+function openLimitPicker(){
+  const lim=currentLimit();
+  const box=$('#taLimitSheet');
+  box.innerHTML=`<div class="sheet"><h2>Limite da via</h2><p class="lp-note">A placa da via sempre prevalece. O alerta toca quando a velocidade passa do limite escolhido.</p><div class="lp-grid">${LIMIT_VALUES.map(v=>`<button type="button" data-limit="${v}" class="${lim&&lim.src==='manual'&&lim.value===v?'sel':''}"><span>${v}</span></button>`).join('')}</div><div class="lp-actions">${ta.limitOnline?'<button type="button" class="btn" data-limit="auto">Automático (OpenStreetMap)</button>':''}<button type="button" class="btn" data-limit="none">Sem limite</button></div></div>`;
+  box.classList.add('open');
+  setTimeout(()=>{const b=box.querySelector('button');b&&b.focus()},30);
+}
+function onLimitPick(e){
+  const box=$('#taLimitSheet');
+  if(e.target===box){box.classList.remove('open');return}
+  const b=e.target.closest('[data-limit]');if(!b)return;
+  const v=b.dataset.limit;
+  if(v==='auto'||v==='none')ta.limit.manual=null; else ta.limit.manual=Number(v);
+  if(v==='none'){ta.limit.auto=null;ta.limitOnline=false;taOptionsUi()}
+  ta.limit.alerted=false;box.classList.remove('open');updateGauge();
+}
+
+// --- alerta sonoro ---
+let taAudio=null;
+function taAudioUnlock(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!taAudio)taAudio=new AC();if(taAudio.state==='suspended')taAudio.resume()}catch(e){}}
+function taBeep(){
+  if(!ta.sound)return;
+  try{if(navigator.vibrate)navigator.vibrate([120,80,120])}catch(e){}
+  if(!taAudio)return;
+  const t0=taAudio.currentTime+0.02;
+  [[1046.5,0],[1318.5,0.16],[1046.5,0.32],[1318.5,0.48]].forEach(([f,dt])=>{const o=taAudio.createOscillator(),g=taAudio.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(0.0001,t0+dt);g.gain.exponentialRampToValueAtTime(0.22,t0+dt+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t0+dt+0.13);o.connect(g).connect(taAudio.destination);o.start(t0+dt);o.stop(t0+dt+0.14)});
+  ta.beeps=(ta.beeps||0)+1;
+}
+function checkSpeedAlert(){
+  const lim=currentLimit(),sp=ta.speed,L=ta.limit;
+  if(!lim||!Number.isFinite(sp)){L.alerted=false;return}
+  if(sp>lim.value+1){if(!L.alerted||Date.now()-(L.alertAt||0)>=10000){L.alerted=true;L.alertAt=Date.now();taBeep()}}
+  else if(sp<=lim.value-2)L.alerted=false;
+}
+function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound){taAudioUnlock()}updateGauge()}
+
+// --- opções antes de iniciar (mapa e limite online) ---
+function taOptionsUi(){
+  const b=$('#taLimitToggle');if(b){b.setAttribute('aria-checked',ta.limitOnline?'true':'false');b.classList.toggle('on',!!ta.limitOnline)}
+  updateGauge();
+}
+function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;if(!ta.limitOnline){ta.limit.auto=null}taOptionsUi()}
+function resetTaRunState(){
+  ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.beeps=0;
+  ta.limit={manual:ta.limit&&ta.limit.manual||null,auto:null,status:'',wayId:null,lastQ:null,busy:false,alerted:false,alertAt:0};
+}
+
 // --- tela sempre ligada ---
 async function wakeOn(){try{if('wakeLock' in navigator&&ta.state==='running'&&!ta.wake){ta.wake=await navigator.wakeLock.request('screen');ta.wake.addEventListener('release',()=>{ta.wake=null})}}catch(e){ta.wake=null}}
 function wakeOff(){try{if(ta.wake)ta.wake.release()}catch(e){}ta.wake=null}
@@ -698,14 +932,17 @@ function setTaState(s){
   ta.state=s;const root=$('#timeAttack');root.dataset.state=s;
   $('#taStart').hidden=s!=='idle';$('#taStop').hidden=s!=='running';$('#taDone').hidden=s!=='finished';
   $('#taClose').hidden=s==='running';
-  $('#taMapToggle').hidden=s!=='idle';
-  updateTaView();
+  $('#taOptions').hidden=s!=='idle';
+  updateTaView();updateGauge();
 }
 function openTimeAttack(){
   if(!activeVehicles().length){notify('Cadastre um veículo antes de usar o cronômetro de trajeto.');return}
   if(ta.state==='finished'&&ta.pending){showTa();return}
   try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
   ta.useMap=false;ta.mapFixed=false;taMapApplyUi();   // o mapa SEMPRE começa desligado
+  ta.limitOnline=false;ta.limit={manual:null,auto:null,status:''};resetTaRunState();   // limite online também começa desligado
+  try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
+  buildGauge();taOptionsUi();
   setTaState('idle');showTa();
   const v=activeVehicle();$('#taVehicle').textContent=v?v.name:'';
 }
@@ -714,8 +951,9 @@ function hideTa(){ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;do
 function startTa(){
   const v=activeVehicle();ta.vehicleId=v?.id||null;ta.startKm=v?(currentOdometer(v.id)||null):null;
   ta.startAt=Date.now();ta.endAt=0;ta.pending=null;
+  taAudioUnlock();resetTaRunState();
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
-  clearInterval(ta.timer);ta.timer=setInterval(updateTaView,250);
+  clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick()},250);
   if(ta.orient==='landscape'&&!ta.locked)setTaOrientation('landscape');
 }
 function stopTa(){
@@ -725,6 +963,8 @@ function stopTa(){
   ta.pending={startAt:ta.startAt,endAt:ta.endAt,durationMs:ta.endAt-ta.startAt,vehicleId:ta.vehicleId,startKm:ta.startKm,
     gpsKm:g.fixes>1&&g.meters>0?Math.round(g.meters/100)/10:null,gpsGaps:g.gaps||0,gpsCoverage:ta.endAt>ta.startAt?Math.max(0,Math.min(1,1-(g.gapMs||0)/(ta.endAt-ta.startAt))):null};
   ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];
+  ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
+  ta.speed=NaN;updateGauge();
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
   taMapFit(ta.pending.track);
   openTaSaveForm();
@@ -756,6 +996,18 @@ function taRecordLine(from,to){
   const d=ta.pending.durationMs-s.best.durationMs;
   return d<0?`Novo recorde do trajeto: ${fmtDiff(d)} em relação ao melhor anterior (${fmtDur(s.best.durationMs)}).`:`${fmtDiff(d)} em relação ao melhor tempo (${fmtDur(s.best.durationMs)} em ${fmtDate(runDate(s.best))}). Média do trajeto: ${fmtDur(s.avg)} em ${s.count} tempo(s).`;
 }
+// estimativa do odômetro na chegada: km de saída + distância medida pelo GPS
+function odoEstimate(){const p=ta.pending,s=Number(($('#ta-km-start')||{}).value);return p&&p.gpsKm!=null&&Number.isFinite(s)&&s>=0&&String(($('#ta-km-start')||{}).value).trim()!==''?Math.round(s+p.gpsKm):null}
+function renderOdoConfirm(){
+  const box=$('#taOdoBox');if(!box)return;const est=odoEstimate();
+  if(est!==null&&ta.odoMode!=='edit'){
+    box.innerHTML=`<div class="odo-confirm${ta.odoMode==='ok'?' ok':''}"><p>O odômetro do carro marca <strong>${est.toLocaleString('pt-BR')} km</strong> agora?</p><small>Estimativa: km de saída + ${fmtKm(ta.pending.gpsKm)} km medidos pelo GPS.</small><div class="odo-actions"><button type="button" class="btn${ta.odoMode==='ok'?' primary':''}" id="taOdoYes" aria-pressed="${ta.odoMode==='ok'}">${ICON('check')} Sim, confere</button><button type="button" class="btn" id="taOdoNo">Não, corrigir</button></div><input type="hidden" id="ta-km-end" value="${est}"></div>`;
+    $('#taOdoYes').onclick=()=>{ta.odoMode='ok';renderOdoConfirm()};
+    $('#taOdoNo').onclick=()=>{ta.odoMode='edit';renderOdoConfirm();setTimeout(()=>{const i=$('#ta-km-end');i.focus();i.select()},30)};
+  }else{
+    box.innerHTML=`<label for="ta-km-end">Km no painel do carro agora *</label><input id="ta-km-end" type="number" min="0" step="1" inputmode="numeric" required value="${est!==null?est:''}"><small>${est!==null?'Digite o valor exato do painel; ele passa a ser o odômetro do app.':'Sem distância pelo GPS: digite o km que o painel do carro mostra.'}</small>`;
+  }
+}
 function openTaSaveForm(){
   const p=ta.pending;if(!p)return;
   const vs=activeVehicles();const places=knownPlaces();
@@ -767,10 +1019,10 @@ function openTaSaveForm(){
   <div class="field"><label for="ta-to">Para (lugar Y) *</label><input id="ta-to" list="taPlaces" required maxlength="80" autocomplete="off" placeholder="Ex.: Trabalho"></div>
   <div class="field full"><button type="button" class="btn small" id="taSwap">${ICON('transfer')} Inverter origem e destino</button></div>
   <div class="field full"><div class="notice info" id="taRecord" role="status">${esc(taRecordLine('',''))}</div></div>
-  <div class="field full form-section"><strong>Veículo e quilometragem (opcional)</strong></div>
+  <div class="field full form-section"><strong>Viagem e odômetro</strong></div>
   <div class="field full"><label for="ta-vehicle">Veículo</label><select id="ta-vehicle">${vs.map(x=>`<option value="${esc(x.id)}" ${x.id===p.vehicleId?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
-  <div class="field"><label for="ta-km-start">Km de saída</label><input id="ta-km-start" type="number" min="0" step="1" inputmode="numeric" value="${p.startKm||''}"></div>
-  <div class="field"><label for="ta-km-end">Km de chegada</label><input id="ta-km-end" type="number" min="0" step="1" inputmode="numeric" placeholder="${p.startKm&&p.gpsKm?'≈ '+Math.round(p.startKm+p.gpsKm):''}"><small>Com o km de chegada, o trajeto também vira uma Viagem (consumo e custo) e atualiza o odômetro.</small></div>
+  <div class="field full"><label for="ta-km-start">Km na saída (registrado no app) *</label><input id="ta-km-start" type="number" min="0" step="1" inputmode="numeric" required value="${p.startKm||''}"><small>${p.startKm?'Último odômetro registrado. Corrija se não for o que o carro marcava na saída.':'O app ainda não tem odômetro deste carro: informe o km da saída.'}</small></div>
+  <div class="field full" id="taOdoBox"></div>
   ${p.track&&p.track.length>1?`<div class="field full"><label class="checkline"><input type="checkbox" id="ta-keep-track" checked> Guardar o percurso (${p.track.length} pontos) para ver a trilha depois</label><small>As coordenadas ficam só neste aparelho e entram no backup. Desmarque se não quiser registrar os lugares por onde passou.</small></div>`:''}
   <div class="field full"><label for="ta-notes">Observações</label><input id="ta-notes" maxlength="200" placeholder="Ex.: chuva, trânsito na marginal"></div></div>
   <div class="form-actions"><button type="button" class="btn danger" id="taDiscard">Descartar</button><button type="submit" class="btn primary">Salvar trajeto</button></div></form>`);
@@ -778,6 +1030,8 @@ function openTaSaveForm(){
   $('#ta-from').addEventListener('input',upd);$('#ta-to').addEventListener('input',upd);
   $('#taSwap').onclick=()=>{const a=$('#ta-from').value;$('#ta-from').value=$('#ta-to').value;$('#ta-to').value=a;upd()};
   $('#taDiscard').onclick=discardTa;
+  ta.odoMode=null;renderOdoConfirm();
+  $('#ta-km-start').addEventListener('input',()=>{if(ta.odoMode!=='edit')renderOdoConfirm()});
   $('#taForm').onsubmit=e=>{e.preventDefault();saveTaRun()};
   setTimeout(()=>$('#ta-from').focus(),60);
 }
@@ -787,33 +1041,41 @@ async function saveTaRun(){
   const from=canon($('#ta-from').value),to=canon($('#ta-to').value);
   if(!from||!to){notify('Informe de onde saiu (lugar X) e aonde chegou (lugar Y).');return}
   const vehicleId=$('#ta-vehicle').value||p.vehicleId;
-  const ks=$('#ta-km-start').value.trim(),ke=$('#ta-km-end').value.trim();
-  const startKm=ks===''?null:Number(ks),endKm=ke===''?null:Number(ke);
-  if(endKm!==null){
-    if(!Number.isSafeInteger(endKm)||startKm===null||!Number.isSafeInteger(startKm)||startKm<0){notify('Informe km de saída e de chegada como números inteiros.');return}
-    if(endKm<=startKm){notify('A quilometragem de chegada precisa ser maior que a de saída.');return}
-    const odoKm=endKm-startKm;
-    if(p.gpsKm&&Math.abs(odoKm-p.gpsKm)>Math.max(5,p.gpsKm*.3)&&!await askConfirm(`A distância pelo odômetro (${odoKm} km) difere bastante da medida pelo GPS (${fmtKm(p.gpsKm)} km). Salvar mesmo assim?`))return;
+  const ks=$('#ta-km-start').value.trim(),ke=($('#ta-km-end')||{value:''}).value.trim();
+  let startKm=Number(ks);const endKm=Number(ke);
+  if(ks===''||!Number.isSafeInteger(startKm)||startKm<0){notify('Informe o km de saída (número inteiro).');$('#ta-km-start').focus();return}
+  const est=odoEstimate();
+  if(est!==null&&ta.odoMode!=='ok'&&ta.odoMode!=='edit'){notify('Confirme se o odômetro do carro marca '+est.toLocaleString('pt-BR')+' km, ou toque em "Não, corrigir".');return}
+  if(ke===''||!Number.isSafeInteger(endKm)){notify('Informe o km que o painel do carro mostra agora.');const i=$('#ta-km-end');i&&i.focus&&i.focus();return}
+  if(endKm<startKm){
+    // o painel marca menos do que o app tinha: o odômetro do app estava adiantado. Ajusta a saída mantendo a distância medida.
+    const dist=Math.max(0,Math.round(p.gpsKm||0)),fix=Math.max(0,endKm-dist);
+    if(!await askConfirm(`O painel marca ${endKm.toLocaleString('pt-BR')} km, menos do que o app registrava na saída (${startKm.toLocaleString('pt-BR')} km). O odômetro do app estava adiantado.\n\nCorrigir o km de saída para ${fix.toLocaleString('pt-BR')} km (chegada − ${dist} km do GPS) e atualizar o odômetro do app?`))return;
+    startKm=fix;$('#ta-km-start').value=String(fix);
   }
-  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm:endKm!==null?startKm:null,endKm,notes:$('#ta-notes').value.trim(),track:($('#ta-keep-track')&&$('#ta-keep-track').checked&&p.track)?p.track:[],tripId:'',createdAt:new Date().toISOString()};
+  const odoKm=endKm-startKm;
+  if(ta.odoMode==='edit'&&p.gpsKm&&Math.abs(odoKm-p.gpsKm)>Math.max(5,p.gpsKm*.3)&&!await askConfirm(`Pelo odômetro informado, o trajeto teve ${odoKm} km, mas o GPS mediu ${fmtKm(p.gpsKm)} km. Confira se digitou certo. Salvar assim mesmo?`))return;
+  const appKm=currentOdometer(vehicleId)||0;
+  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm,endKm,odoCheck:est===null?'digitado':ta.odoMode==='ok'?'confirmado':'corrigido',maxKmh:p.maxKmh,avgKmh:p.durationMs>0?Math.round((odoKm||p.gpsKm||0)/(p.durationMs/3600000)):null,notes:$('#ta-notes').value.trim(),track:($('#ta-keep-track')&&$('#ta-keep-track').checked&&p.track)?p.track:[],tripId:'',createdAt:new Date().toISOString()};
   const before=routeSummary(routeRuns(from,to));
   data.timedRuns=timedRuns();
-  if(endKm!==null){
-    const tid=uid();run.tripId=tid;data.readings=data.readings||[];
-    data.readings.push({id:tid+'-saida',vehicleId,km:startKm,date:isoDate(new Date(p.startAt)),type:'saida',tripId:tid,notes:`${from} → ${to}`,extra:0},{id:tid+'-chegada',vehicleId,km:endKm,date:isoDate(new Date(p.endAt)),type:'chegada',tripId:tid});
-  }
+  // toda cronometragem vira uma Viagem; a chegada passa a ser o odômetro do carro
+  const tid=uid();run.tripId=tid;data.readings=data.readings||[];
+  data.readings.push({id:tid+'-saida',vehicleId,km:startKm,date:isoDate(new Date(p.startAt)),at:run.startAt,type:'saida',tripId:tid,notes:`${from} → ${to}`,extra:0},{id:tid+'-chegada',vehicleId,km:endKm,date:isoDate(new Date(p.endAt)),at:run.endAt,type:'chegada',tripId:tid});
+  const odoMsg=endKm!==appKm&&appKm>0&&endKm<appKm?` Odômetro do app ajustado de ${appKm.toLocaleString('pt-BR')} para ${endKm.toLocaleString('pt-BR')} km.`:'';
+  ta.lastOdoMsg=odoMsg;
   data.timedRuns.push(run);
-  if(!persist('Trajeto cronometrado',`${from} → ${to} · ${fmtDur(p.durationMs)}`)){refreshAll();return}
+  if(!persist('Trajeto cronometrado',`${from} → ${to} · ${fmtDur(p.durationMs)} · odômetro ${endKm.toLocaleString('pt-BR')} km (${run.odoCheck})`)){refreshAll();return}
   ta.pending=null;setTaState('idle');hideTa();refreshAll();
   showTaResult(run,before);
 }
 function showTaResult(run,before){
-  const dist=run.endKm!==null?run.endKm-run.startKm:run.gpsKm;
-  const src=run.endKm!==null?'pelo odômetro':'pelo GPS';
+  const dist=run.endKm!=null&&run.endKm>run.startKm?run.endKm-run.startKm:run.gpsKm;
+  const src=run.endKm!=null&&run.endKm>run.startKm?'pelo odômetro':'pelo GPS';
   let cmp;
   if(!before)cmp='<p class="ta-cmp">Primeiro tempo registrado neste trajeto.</p>';
   else{const d=run.durationMs-before.best.durationMs;cmp=d<0?`<p class="ta-cmp best">Novo recorde do trajeto · ${esc(fmtDiff(d))}</p><p class="muted">Melhor anterior: ${fmtDur(before.best.durationMs)} (${fmtDate(runDate(before.best))}).</p>`:`<p class="ta-cmp">${esc(fmtDiff(d))} em relação ao melhor tempo</p><p class="muted">Melhor: ${fmtDur(before.best.durationMs)} em ${fmtDate(runDate(before.best))} · média anterior: ${fmtDur(before.avg)} em ${before.count} tempo(s).</p>`}
-  openModal('Trajeto registrado',`<div class="ta-result"><span class="eyebrow">Trajeto feito</span><h3>De ${esc(run.from)} para ${esc(run.to)}</h3><div class="ta-result-time">${fmtDur(run.durationMs)}</div><p class="muted">${fmtDate(runDate(run))} · saída ${fmtClock(Date.parse(run.startAt))} · chegada ${fmtClock(Date.parse(run.endAt))} · ${esc(vehicleName(run.vehicleId))}</p>${dist?`<p>${fmtKm(dist)} km ${src} · média ${Math.round(dist/(run.durationMs/3600000))} km/h</p>`:''}${cmp}${run.track&&run.track.length>1?trackSvg(run.track,{from:run.from,to:run.to}):''}</div><div class="form-actions"><button type="button" class="btn" data-page="trips" id="taSeeHistory">Ver histórico</button><button type="button" class="btn primary" id="taResultClose">Fechar</button></div>`);
+  openModal('Trajeto registrado',`<div class="ta-result"><span class="eyebrow">Trajeto feito</span><h3>De ${esc(run.from)} para ${esc(run.to)}</h3><div class="ta-result-time">${fmtDur(run.durationMs)}</div><p class="muted">${fmtDate(runDate(run))} · saída ${fmtClock(Date.parse(run.startAt))} · chegada ${fmtClock(Date.parse(run.endAt))} · ${esc(vehicleName(run.vehicleId))}</p>${dist?`<p>${fmtKm(dist)} km ${src} · média ${Math.round(dist/(run.durationMs/3600000))} km/h${run.maxKmh?` · máxima ${run.maxKmh} km/h`:''}</p>`:''}<p class="muted">Viagem registrada · odômetro ${Number(run.endKm).toLocaleString('pt-BR')} km (${esc(run.odoCheck)}).${esc(ta.lastOdoMsg||'')}</p>${cmp}${run.track&&run.track.length>1?trackSvg(run.track,{from:run.from,to:run.to}):''}</div><div class="form-actions"><button type="button" class="btn" data-page="trips" id="taSeeHistory">Ver histórico</button><button type="button" class="btn primary" id="taResultClose">Fechar</button></div>`);
   $('#taResultClose').onclick=closeModal;$('#taSeeHistory').addEventListener('click',()=>closeModal());
 }
 
@@ -853,6 +1115,10 @@ function installTimeAttack(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
   document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk){const row=tk.closest('.setting-row'),nx=row.nextElementSibling;if(nx&&nx.classList.contains('track-box')){nx.remove();return}const r=timedRuns().find(x=>x.id===tk.dataset.runTrack);if(r)row.insertAdjacentHTML('afterend','<div class="track-box">'+trackSvg(r.track,{from:r.from,to:r.to})+'</div>')}});
   $('#taMapToggle').addEventListener('click',toggleTaMap);
+  $('#taLimitToggle').addEventListener('click',toggleTaLimit);
+  $('#taLimitSheet').addEventListener('click',onLimitPick);
+  $('#taMini').addEventListener('click',openLimitPicker);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#taLimitSheet').classList.contains('open')){$('#taLimitSheet').classList.remove('open');e.stopPropagation()}},true);
   $('#taRecenter').addEventListener('click',()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:true})});
   $('#taZoomIn').addEventListener('click',()=>ta.map&&ta.map.zoomIn());
   $('#taZoomOut').addEventListener('click',()=>ta.map&&ta.map.zoomOut());
@@ -1203,7 +1469,7 @@ function renderTrips(){
       ?s.liters.toLocaleString('pt-BR',{maximumFractionDigits:1})+' L'+(s.kmPerL?' · '+s.kmPerL.toLocaleString('pt-BR',{maximumFractionDigits:2})+' '+unit+'/L':'')
       :'sem abastecimentos no trecho';
     const custo=s.costPerKm?' · combustível '+money(s.costPerKm)+'/'+unit:'';
-    const ext=Number(t.extra)>0?' · extras '+money(t.extra):'';const run=timedRuns().find(r=>r.tripId===t.id);const obs=(run?' · '+esc(run.from)+' → '+esc(run.to)+' em '+fmtDur(run.durationMs):(t.notes?' · '+esc(t.notes):''))+ext;
+    const ext=Number(t.extra)>0?' · extras '+money(t.extra):'';const run=timedRuns().find(r=>r.tripId===t.id);const obs=(run?' · '+esc(run.from)+' → '+esc(run.to)+' em '+fmtDur(run.durationMs)+(run.avgKmh?' · média '+run.avgKmh+' km/h':'')+(run.maxKmh?' · máx. '+run.maxKmh+' km/h':'')+' · odômetro '+esc(run.odoCheck||''):(t.notes?' · '+esc(t.notes):''))+ext;
     return `<div class="setting-row"><div style="min-width:0"><strong>${esc(fmtDate(t.startDate))}${t.endDate!==t.startDate?' → '+esc(fmtDate(t.endDate)):''}</strong><small>${s.dist.toLocaleString('pt-BR')} ${unit} · ${esc(comb)}${custo}${obs}</small></div><button class="btn small danger" data-trip-del="${esc(t.id)}" type="button">Excluir</button></div>`;
   }).join('');
 }
@@ -1604,7 +1870,7 @@ function odometerSeries(vehicleId,excludeId=null){
   for(const r of (data.readings||[])){
     if(r.vehicleId!==vehicleId||r.id===excludeId)continue;
     const km=Number(r.km);
-    if(Number.isSafeInteger(km)&&km>=0){const ts=Date.parse(r.date+'T12:00:00');if(Number.isFinite(ts))out.push({km,ts})}
+    if(Number.isSafeInteger(km)&&km>=0){const ts=Date.parse(r.at||(r.date+'T12:00:00'));if(Number.isFinite(ts))out.push({km,ts})}
   }
   return out;
 }
@@ -1679,9 +1945,16 @@ function runSelfTests(){
 // 3.3.0: só a página visível é redesenhada (setPage sempre redesenha a página ao abri-la).
 // O Início (cabeçalho e cartão principal) é barato e sempre atualizado.
 let rowLimit=150;
+function renderTaLaunch(){
+  const el=$('#taLaunchInfo');if(!el)return;
+  const runs=timedRuns();if(!runs.length){el.textContent='Velocímetro, limite da via com alerta sonoro e trilha do percurso.';return}
+  const last=[...runs].sort((a,b)=>String(b.startAt).localeCompare(String(a.startAt)))[0];
+  const s=routeSummary(routeRuns(last.from,last.to));
+  el.textContent=`Último: ${last.from} → ${last.to} em ${fmtDur(last.durationMs)}${s&&s.count>1?` · melhor ${fmtDur(s.best.durationMs)}`:''}`;
+}
 function renderEmptyState(){const en=$('#emptyStateNotice');if(en){const empty=!(data.vehicles||[]).length&&!!data.settings.guideDismissed;en.style.display=empty?'block':'none';en.textContent=empty?'Primeiros passos: 1) cadastre o veículo em Veículos; 2) registre a quilometragem atual; 3) lance a última troca de óleo em Manutenção, marcando as peças trocadas. Se já usava o app em outro endereço ou aparelho, importe o backup em Backup e dados.':''}}
 const PAGE_RENDER={
-  dashboard:()=>{renderBackupReminder();renderGuideCard();renderUpcomingServices();renderOdometerStale(activeVehicle());renderEmptyState()},
+  dashboard:()=>{renderTaLaunch();renderBackupReminder();renderGuideCard();renderUpcomingServices();renderOdometerStale(activeVehicle());renderEmptyState()},
   vehicles:()=>{renderVehicles();renderChecklist()},
   maintenance:()=>{renderMaintenance();renderPartHistory()},
   services:()=>{renderServices()},

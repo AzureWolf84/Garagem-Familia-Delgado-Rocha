@@ -441,14 +441,14 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta[data-map="on"] .ta-top .iconbtn span{display:none}
 .ta[data-map="on"] .ta-top .iconbtn{min-width:44px;padding:8px}
 .ta[data-map="on"] .ta-main{position:absolute;left:12px;top:calc(66px + env(safe-area-inset-top,0px));align-items:flex-start;text-align:left;pointer-events:none;justify-content:flex-start}
-.ta[data-map="on"] .ta-hud{padding:5px 18px 7px 14px;border-left-width:6px;gap:2px}
+.ta[data-map="on"] .ta-hud{padding:4px 14px 6px 12px;border-left-width:6px;gap:2px}
 .ta[data-map="on"] .ta-hud::after{display:none}
 .ta[data-map="on"] .ta-hud-label{font-size:9px;letter-spacing:.3em}
-.ta[data-map="on"] .ta-time{font-size:30px;text-shadow:2px 2px 0 #6b3d00}
+.ta[data-map="on"] .ta-time{font-size:24px;text-shadow:2px 2px 0 #6b3d00}
 .ta[data-map="on"] .ta-sub{display:none}
 .ta[data-map="on"] .ta-gps{margin-top:8px;max-width:calc(100vw - 24px);font-size:11px;line-height:1.3;color:#d7ebff;background:rgba(2,12,24,.78);padding:3px 8px;border-radius:6px;transform:none}
 .ta[data-map="on"] .ta-actions{position:absolute;right:12px;bottom:calc(16px + env(safe-area-inset-bottom,0px));left:auto}
-.ta[data-map="on"] .ta-btn{width:136px;min-height:52px;font-size:15px;border-radius:15px;gap:2px;flex-direction:row;box-shadow:0 6px 18px rgba(0,0,0,.55)}
+.ta[data-map="on"] .ta-btn{width:128px;min-height:50px;font-size:15px;border-radius:15px;gap:2px;flex-direction:row;box-shadow:0 6px 18px rgba(0,0,0,.55)}
 .ta[data-map="on"] .ta-btn .ic{font-size:20px}
 .ta[data-map="on"] .ta-btn.stop{flex-direction:column;line-height:1.05}
 .ta[data-map="on"] .ta-btn.stop small{font-size:10px}
@@ -474,3 +474,113 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .track-box{padding:0 0 12px}
 .ta[data-map="on"] .ta-gps.ta-quiet{display:none}
 @media(max-width:480px){.ta-top #taRotate span{display:none}.ta-top #taRotate{min-width:44px;padding:8px}.ta-head{flex:1 1 0}.ta-head strong{font-size:13px;line-height:1.15}.ta-head span{font-size:11px}.ta-switch{padding-left:10px;gap:6px}}
+
+/* ---------- 18. Cronômetro 3.6.0: fonte própria, velocímetro, limite da via ---------- */
+@font-face{font-family:"Garagem Cronometro";src:url("../fonts/GaragemCronometro.woff2") format("woff2");font-display:swap}
+.ta{--ta-font:"Garagem Cronometro","Arial Black",Impact,system-ui,sans-serif}
+.ta-time{font-family:var(--ta-font);font-style:normal;font-weight:400;letter-spacing:0}
+.ta-hud-label,.ta-btn>span,.ta-btn .ta-stop-label,.ta-btn small{font-family:var(--ta-font);font-weight:400;letter-spacing:.06em;text-transform:uppercase}
+.ta-stage{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto;grid-template-areas:"top" "main" "gauge" "opts" "act";gap:8px}
+.ta-top{grid-area:top}.ta-main{grid-area:main}.ta-gauge{grid-area:gauge}.ta-options{grid-area:opts}.ta-actions{grid-area:act}
+.ta-time{font-size:min(12cqw,8cqh)}
+.ta-main{min-width:0}.ta-hud{max-width:100%}
+.ta-sub{margin-top:8px}
+.ta-gps.ta-quiet{display:none}
+.ta-gauge{display:flex;align-items:center;justify-content:center;min-height:0;min-width:0}
+.gauge-svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%;overflow:visible}
+.ta-options{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.ta-options[hidden]{display:none}
+.ta-opt{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;flex:1 1 150px}
+.ta-opt .ta-switch{max-width:100%}
+.ta-opt .ta-note{margin:0;font-size:10.5px;line-height:1.3;text-align:center;color:#9fc3e4;max-width:none}
+.ta-btn{min-height:76px}
+.ta-stage.ta-land{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"top top" "gauge main" "gauge opts" "gauge act";column-gap:22px}
+.ta-stage.ta-land .ta-time{font-size:min(7.5cqw,12cqh)}
+.ta-stage.ta-land .ta-btn{width:100%;min-height:72px}
+.ta-stage.ta-land .ta-options{align-self:end}
+/* velocímetro */
+.ring-track{fill:none;stroke:rgba(255,255,255,.08);stroke-width:13}
+.ring-blue{fill:none;stroke:#1c8cff;stroke-width:9}
+.ring-red{fill:none;stroke:#ff3b30;stroke-width:9}
+.ring-speed{fill:none;stroke:rgba(255,255,255,.88);stroke-width:3;stroke-linecap:round}
+.ring-inner{fill:none;stroke:rgba(255,255,255,.3);stroke-width:1.5}
+.tk-major{stroke:#fff;stroke-width:3.2}
+.tk-mid{stroke:#fff;stroke-width:2;opacity:.85}
+.tk-minor{stroke:#cfd8e3;stroke-width:1.2;opacity:.6}
+.g-num{fill:#fff;font-family:var(--ta-font);font-size:17px}
+.g-speed{fill:#fff;font-family:var(--ta-font);font-size:62px}
+.g-unit{fill:#8fcbff;font-family:var(--ta-font);font-size:15px;letter-spacing:.12em}
+.g-small{fill:#dbe9f7;font-family:var(--ta-font);font-size:13px;letter-spacing:.06em}
+.g-tiny{fill:#9fb7cf;font-family:var(--ta-font);font-size:9.5px;letter-spacing:.08em}
+.needle{transition:transform .35s cubic-bezier(.2,.8,.3,1)}
+.needle-body{fill:#ff2d2d}
+.max-mark{fill:#ffe27a}
+.limit-sign{cursor:pointer;outline:none}
+.sign-face{fill:#fff}
+.sign-ring{fill:none;stroke:#d71920;stroke-width:6}
+.sign-num{fill:#111;font:900 21px "Arial Black","Segoe UI Black",Impact,sans-serif}
+.limit-sign.is-empty .sign-face{fill:#1b2533}
+.limit-sign.is-empty .sign-ring{stroke:#6b7785;stroke-dasharray:5 4}
+.limit-sign.is-empty .sign-num{fill:#cfd8e3}
+.limit-sign:focus-visible .sign-ring,.sound-btn:focus-visible .sound-bg{stroke:#38d6ff;stroke-width:4}
+.avg-track{fill:none;stroke:rgba(255,255,255,.12);stroke-width:10}
+.avg-fill{fill:none;stroke:#f4f7fb;stroke-width:10}
+.avg-fill.over{stroke:#ff3b30}
+.ic-line{fill:none;stroke:#dbe9f7;stroke-width:2;stroke-linecap:round}
+.ic-line.off{stroke:#ff6b6b;stroke-width:2.4}
+.ic-fill{fill:#dbe9f7}
+.gps-track{fill:none;stroke:rgba(255,255,255,.75);stroke-width:4}
+.gps-red{fill:none;stroke:#ff3b30;stroke-width:4}
+.gps-needle{stroke:#ff2d2d;stroke-width:3;stroke-linecap:round}
+.sound-btn{cursor:pointer;outline:none}
+.sound-bg{fill:rgba(255,255,255,.08);stroke:rgba(150,210,255,.35)}
+.ta-gauge.over .g-speed{fill:#ff5a4f}
+.ta-gauge.over .ring-red{animation:taPulse .8s ease-in-out infinite alternate}
+@keyframes taPulse{from{opacity:1}to{opacity:.35}}
+/* mini velocímetro (com mapa) */
+.ta-mini{display:none}
+.ta[data-map="on"] .ta-gauge{display:none}
+.ta[data-map="on"] .ta-mini{display:flex;align-items:center;gap:6px;position:absolute;right:12px;top:calc(66px + env(safe-area-inset-top,0px));z-index:3;padding:3px 4px 3px 8px;border:0;border-radius:12px;background:rgba(2,12,24,.84);color:#fff}
+.ta-mini .v{font-family:var(--ta-font);font-size:21px;line-height:1;min-width:2.1ch;text-align:right}
+.ta-mini small{font-family:var(--ta-font);font-size:8px;color:#8fcbff;letter-spacing:.08em}
+.ta-mini .lim{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid #d71920;color:#111;font:900 11px "Arial Black",Impact,sans-serif}
+.ta-mini .lim.is-empty{background:#1b2533;border:3px dashed #6b7785;color:#cfd8e3}
+.ta-mini.over .v{color:#ff5a4f}
+.ta[data-map="on"] .ta-options{position:absolute;left:12px;right:160px;bottom:calc(26px + env(safe-area-inset-bottom,0px));flex-direction:column;align-items:flex-start;gap:6px}
+.ta[data-map="on"] .ta-opt{flex:0 0 auto}
+.ta[data-map="on"] .ta-opt .ta-note{display:none}
+.ta[data-map="on"] .ta-switch{font-size:12px;min-height:38px}
+/* escolha do limite */
+.ta-limit-sheet{position:fixed;z-index:20}
+.ta-limit-sheet .sheet{max-width:520px}
+.lp-note{margin:0 4px 12px;font-size:13px;color:var(--muted)}
+.lp-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.lp-grid button{aspect-ratio:1;border-radius:50%;background:#fff;border:6px solid #d71920;color:#111;font:900 19px "Arial Black",Impact,sans-serif;display:grid;place-items:center;padding:0}
+.lp-grid button.sel{box-shadow:0 0 0 3px #38d6ff}
+.lp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+/* confirmação do odômetro */
+.odo-confirm{border:1px solid var(--line-strong);border-radius:14px;padding:12px 14px;background:var(--surface-2)}
+.odo-confirm.ok{border-color:var(--green);box-shadow:inset 3px 0 0 var(--green)}
+.odo-confirm p{margin:0 0 2px;font-size:15px}
+.odo-confirm small{color:var(--muted)}
+.odo-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+/* destaque no Início */
+.ta-launch{display:flex;align-items:center;gap:14px;width:100%;margin:0 0 18px;padding:16px 18px;border-radius:20px;border:1px solid #f2b705;background:linear-gradient(120deg,#10131a 0%,#1a2230 60%,#2b250f 100%);color:#fff;text-align:left;box-shadow:0 10px 26px rgba(0,0,0,.25),inset 0 0 24px rgba(242,183,5,.08)}
+.ta-launch:hover{filter:brightness(1.06)}
+.ta-launch-ic{display:grid;place-items:center;flex:0 0 52px;width:52px;height:52px;border-radius:16px;background:#f2b705;color:#111;font-size:28px}
+.ta-launch-txt{flex:1;min-width:0}
+.ta-launch-txt strong{display:block;font-size:17px}
+.ta-launch-txt small{display:block;color:#cdd9e6;font-size:13px;margin-top:2px}
+.ta-launch-go{flex:0 0 auto;padding:10px 16px;border-radius:999px;background:#f2b705;color:#111;font-weight:850}
+@media(max-width:420px){.ta-launch-go{display:none}}
+/* modo mapa: tamanhos proporcionais à tela para manter o mapa livre também em celulares pequenos */
+.ta[data-map="on"] .ta-time{font-size:clamp(16px,5.4vmin,24px)}
+.ta[data-map="on"] .ta-hud{padding:3px 12px 5px 10px;border-left-width:5px}
+.ta[data-map="on"] .ta-hud-label{font-size:8px}
+.ta[data-map="on"] .ta-btn{width:clamp(94px,27vmin,124px);min-height:clamp(42px,11vmin,48px);font-size:clamp(12px,3.6vmin,15px)}
+.ta[data-map="on"] .ta-btn.done{width:auto}
+.ta[data-map="on"] .ta-mini{gap:4px;padding:2px 3px 2px 7px;border-radius:10px}
+.ta-mini .v{font-size:clamp(15px,4.6vmin,20px)}
+.ta-mini small{font-size:7px}
+.ta-mini .lim{width:clamp(22px,6.4vmin,27px);height:clamp(22px,6.4vmin,27px);border-width:3px;font-size:clamp(9px,2.6vmin,11px)}
+@media (max-width:420px){.ta-mini small{display:none}}
