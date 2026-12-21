@@ -577,6 +577,33 @@ function loadLeaflet(){
   }).catch(e=>{TA_MAP.loading=null;throw e});
   return TA_MAP.loading;
 }
+// 3.7.0: verificação de atualização do mapa. O OpenStreetMap informa (cabeçalho Last-Modified) quando desenhou a área;
+// o app mostra essa data e avisa quando ela mudou desde a última vez que você viu a mesma área. Respeita o cache do navegador
+// (que revalida sozinho quando a cópia vence), como pede a política de uso dos servidores do OpenStreetMap.
+const MAP_SEEN_KEY='garagemMapSeen';
+function tileXY(lat,lon,z){const n=2**z,r=lat*Math.PI/180;return [Math.floor((lon+180)/360*n),Math.floor((1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*n)]}
+async function checkMapFreshness(){
+  if(!ta.map)return;
+  const c=ta.map.getCenter(),z=16,[x,y]=tileXY(c.lat,c.lng,z),key=`${z}/${x}/${y}`;
+  if(TA_MAP.freshKey===key&&Date.now()-(TA_MAP.freshAt||0)<600000)return;
+  TA_MAP.freshKey=key;TA_MAP.freshAt=Date.now();
+  try{
+    const r=await fetch(`https://tile.openstreetmap.org/${key}.png`,{credentials:'omit',referrerPolicy:'strict-origin-when-cross-origin'});
+    const lm=Date.parse(r.headers.get('last-modified')||'');if(!r.ok||!Number.isFinite(lm))return;
+    let seen={};try{seen=JSON.parse(localStorage.getItem(MAP_SEEN_KEY)||'{}')||{}}catch(e){}
+    const area=`14/${x>>2}/${y>>2}`,prev=Number(seen[area])||0,isNew=prev>0&&lm>prev;
+    delete seen[area];seen[area]=Math.max(lm,prev);
+    const ks=Object.keys(seen);if(ks.length>300)ks.slice(0,ks.length-300).forEach(k=>delete seen[k]);
+    try{localStorage.setItem(MAP_SEEN_KEY,JSON.stringify(seen))}catch(e){}
+    TA_MAP.fresh={lm,isNew,prev};updateMapFresh();
+  }catch(e){}
+}
+function updateMapFresh(){
+  const el=$('#taMapFresh');if(!el)return;const f=TA_MAP.fresh;
+  el.textContent=f?` · área atualizada em ${new Date(f.lm).toLocaleDateString('pt-BR')}${f.isNew?' (nova versão)':''}`:'';
+  el.classList.toggle('is-new',!!(f&&f.isNew));
+  if(f&&f.isNew&&!TA_MAP.freshNotified){TA_MAP.freshNotified=true;notify('O mapa desta área foi atualizado pelo OpenStreetMap desde a sua última passagem.')}
+}
 async function taMapOn(){
   if(ta.map)return;
   try{await loadLeaflet()}catch(e){notify('Não foi possível carregar o mapa. Verifique a conexão e tente de novo.');ta.useMap=false;taMapApplyUi();return}
@@ -587,6 +614,7 @@ async function taMapOn(){
   const layer=L.tileLayer(TILE_URL,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'});
   layer.on('tileerror',()=>{TA_MAP.tileErr++;updateTaView()});layer.on('tileload',()=>{if(TA_MAP.tileErr){TA_MAP.tileErr=0;updateTaView()}});
   layer.addTo(m);
+  m.on('moveend',()=>{clearTimeout(TA_MAP.freshT);TA_MAP.freshT=setTimeout(checkMapFreshness,1500)});
   ta.map=m;ta.follow=true;
   ta.mapOutline=L.polyline([],{color:'#02111f',weight:11,opacity:.6,lineCap:'round',lineJoin:'round'}).addTo(m);
   ta.mapLine=L.polyline([],{color:'#38d6ff',weight:6,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(m);
@@ -598,7 +626,7 @@ async function taMapOn(){
 }
 function taMapOff(){
   if(ta.map){try{ta.map.remove()}catch(e){}}
-  ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;
+  ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
   const r=$('#taRecenter');if(r)r.hidden=true;
 }
 function taMapFix(fix){

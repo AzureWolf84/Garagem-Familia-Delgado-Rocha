@@ -597,3 +597,4 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta[data-map="on"] .ta-recenter{left:auto;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 .ta[data-map="on"] .ta-options{top:calc(124px + env(safe-area-inset-top,0px));bottom:auto;right:auto}
 .ta.ta-map-rot .ta-zoom{top:40%}
+#taMapFresh.is-new{color:#7fe3b0;font-weight:700}
