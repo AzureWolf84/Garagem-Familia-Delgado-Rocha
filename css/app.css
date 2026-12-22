@@ -761,3 +761,14 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .over-list ol{margin:6px 0 0;padding-left:22px}
 .over-list li{margin:3px 0}
 .over-txt{color:var(--red)}
+/* 3.9.0: consumo estimado */
+.fuel-est{margin:10px 0;padding:10px 12px;border:1px solid var(--line-strong);border-radius:12px;text-align:left;background:var(--surface-2)}
+.fuel-est>strong{display:block;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.fuel-est p{margin:6px 0 8px}
+.fuel-est small{display:block;color:var(--muted);line-height:1.4}
+.fuel-val{font-weight:850;font-size:17px;font-variant-numeric:tabular-nums;margin:4px 0}
+.fuel-est .setting-row .fuel-val{font-size:14px;text-align:right}
+.fuel-est>.btn{margin-top:8px}
+#taLimitInfo:empty{display:none}
+.ta[data-map="on"] #taLimitInfo,.ta[data-state="idle"] .ta-stage.ta-land #taLimitInfo,.ta[data-media="on"] #taLimitInfo{display:none}
+.cons-real{display:block;color:var(--muted);font-weight:400}
