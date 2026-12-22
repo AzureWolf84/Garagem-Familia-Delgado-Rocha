@@ -635,9 +635,8 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .gh-car{display:grid;place-items:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,.8))}
 .gc-shadow{fill:rgba(0,0,0,.45)}.gc-body{fill:var(--gc);stroke:#fff;stroke-width:1.2}.gc-roof{fill:var(--gc);stroke:rgba(0,0,0,.35)}
 .gc-glass{fill:#0b1622;opacity:.85}.gc-line{fill:none;stroke:rgba(0,0,0,.35);stroke-width:1.5}.gc-light{fill:#fffbe0}.gc-wing{fill:#0b1622}
-.gh-tag{position:absolute;left:50%;top:100%;transform:translate(-50%,-6px);font:800 9px/1.2 system-ui,sans-serif;color:var(--gc);text-shadow:0 0 3px #000,0 0 3px #000}
-.gh-warn{position:absolute;left:50%;bottom:100%;transform:translate(-50%,calc(2px - var(--gi,0)*23px));padding:3px 7px;border-radius:8px;background:#d71920;color:#fff;font:800 11px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 0 0 2px #fff}
-.gh-warn[hidden]{display:none}
+.gh-tag{position:absolute;left:50%;top:50%;transform:translate(-50%,calc(-50% + var(--ly,28px)));padding:0 6px;border-radius:7px;border:1px solid var(--gc);background:rgba(2,12,24,.88);color:#fff;font:800 10px/13px system-ui,sans-serif;white-space:nowrap}
+.gh.speeding .gh-tag{background:#d71920;border-color:#fff}
 .ta-road{display:none}
 .ta[data-map="on"] .ta-road{display:flex;flex-direction:column;align-items:center;gap:3px;position:absolute;right:12px;top:calc(62px + env(safe-area-inset-top,0px));z-index:3;width:76px;padding:0;border:0;background:none;color:#fff}
 .ta-road b{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#fff;border:6px solid #d71920;color:#111;font:900 20px "Arial Black",Impact,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.6)}
@@ -656,7 +655,6 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta[data-map="on"] .ta-media{position:absolute;right:8px;bottom:calc(80px + env(safe-area-inset-bottom,0px));width:200px;height:200px}
 .ta[data-map="on"][data-media="on"] .ta-stage:not(.ta-land) .ta-gauge{width:min(47vmin,215px)}
 .ta[data-map="on"][data-media="on"] .ta-stage:not(.ta-land) .ta-recenter{bottom:calc(290px + env(safe-area-inset-bottom,0px))}
-.gh.stacked .gh-tag{display:none}
 .ta[data-map="on"] .ta-btn.go{font-size:clamp(11px,3vmin,13px);gap:5px}
 .ta[data-map="on"] .ta-stage.ta-land .ta-media{width:300px;bottom:calc(76px + env(safe-area-inset-bottom,0px));right:100px}
 .ta[data-map="on"] .ta-music{max-width:420px}
@@ -737,7 +735,6 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .hs-names{display:flex;flex-wrap:wrap;gap:6px}
 .hs-all{margin:14px 0 2px;font-size:13px;color:var(--muted)}
 #taGhostInfo button{min-height:32px;border:0;background:none;color:inherit;font-size:12px;padding:2px 6px}
-.gh-tag{white-space:nowrap}
 .route-group .hs{margin-inline:-10px;padding-inline:4px}
 .route-group .hs-row{gap:6px;padding-inline:6px;grid-template-columns:30px minmax(0,1fr) auto auto auto}
 .route-group .hs-time{font-size:15px}
@@ -772,3 +769,26 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #taLimitInfo:empty{display:none}
 .ta[data-map="on"] #taLimitInfo,.ta[data-state="idle"] .ta-stage.ta-land #taLimitInfo,.ta[data-media="on"] #taLimitInfo{display:none}
 .cons-real{display:block;color:var(--muted);font-weight:400}
+/* 3.10.0: pistas, selos do ranking e resumo dos fantasmas */
+.gh-chip u{text-decoration:none}.gh-chip u.ok{color:#7fe3b0}.gh-chip u.bad{color:#ff6b61}
+.gh-chip.pos{border-color:#ffd24a;color:#ffd24a}
+.hs-sum{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 6px;font-size:11px;font-weight:800;color:#9fb7cf}
+.hs-sum .ok{color:#7fe3b0}.hs-sum .bad{color:#ff8a80}
+.hs-row.clean,.hs-row.clean:nth-child(odd){background:rgba(18,183,106,.2);box-shadow:inset 4px 0 0 #2fe08c}
+.hs-row.clean.hl{box-shadow:inset 4px 0 0 #2fe08c,inset 0 0 0 2px #ffd24a}
+.hs-flag.ok{padding:2px 8px;border-radius:6px;background:#087a43;color:#fff;letter-spacing:.02em}
+.hs-win.clean{color:#0a8f4f}.hs-win.over{color:#d10f1f}
+.clean-note{margin:0 0 8px;padding:8px 10px;border-radius:8px;background:#087a43;color:#fff;font-weight:800}
+.clean-txt{color:#0a8f4f}
+.pista{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px 12px;align-items:center;padding:10px;border:1px solid var(--line-strong);border-radius:12px;background:var(--surface-2);text-align:left}
+.pista+.pista{margin-top:8px}
+.pista-shape{width:96px;height:64px;border-radius:8px;background:#06182c}
+.pista-shape polyline{fill:none;stroke:#ffd24a;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}
+.pista-shape .go{fill:#12b76a;stroke:#fff;stroke-width:1.5}.pista-shape .end{fill:#111827;stroke:#fff;stroke-width:1.5}
+.pista-info{min-width:0}.pista-info strong{display:block;font-size:15px}.pista-info small{display:block;color:var(--muted);line-height:1.4}
+.pista-actions{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.pista-line{margin:6px 0}
+.pista-tag{color:var(--accent-text)}
+.ta .pista{background:rgba(255,255,255,.06);border-color:rgba(150,210,255,.3);color:#eaf6ff}.ta .pista-info small{color:#9fc3e4}.ta .clean-txt{color:#7fe3b0}
+.ta-opt-grid>#taPistaBtn{grid-column:1/-1;border-color:#ffd24a;color:#ffd24a}
+@media(max-height:700px){.ta-opt-grid>#taPistaBtn{min-height:34px}.ta:not([data-map="on"]) .ta-options:has(#taPistaBtn:not([hidden])) #taMapNote{display:none}}
