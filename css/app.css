@@ -877,9 +877,9 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"] #taClose{display:grid;place-items:center;position:absolute;z-index:5;left:calc(var(--u)*12 + env(safe-area-inset-left,0px));top:calc(var(--u)*7);width:calc(var(--u)*46);height:calc(var(--u)*46);min-width:0;min-height:0;padding:0}
 #timeAttack[data-state="running"] #taClose .ic{width:calc(var(--u)*24);height:calc(var(--u)*24);stroke-width:3}
 #timeAttack[data-state="running"] #taRotate{display:grid;place-items:center;position:absolute;z-index:5;right:calc(var(--u)*8 + env(safe-area-inset-right,0px));top:calc(var(--u)*7);width:calc(var(--u)*44);height:calc(var(--u)*44);min-width:0;min-height:0;padding:0}
-#timeAttack[data-state="running"] .ta-plate{display:flex;align-items:center;justify-content:center;position:absolute;z-index:4;left:calc(var(--u)*68);top:calc(var(--u)*9);width:calc(var(--u)*272);height:calc(var(--u)*38);padding:0 calc(var(--u)*30)}
+#timeAttack[data-state="running"] .ta-plate{display:flex;align-items:center;justify-content:center;position:absolute;z-index:4;left:calc(var(--u)*68);top:calc(var(--u)*9);right:calc(50% - var(--u)*282);height:calc(var(--u)*38);padding:0 calc(var(--u)*124) 0 calc(var(--u)*30)}
 #timeAttack[data-state="running"] #taPlateTxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:italic 800 calc(var(--u)*17)/1.2 system-ui,"Segoe UI",Roboto,sans-serif;text-shadow:0 0 8px rgba(90,190,255,.8)}
-#timeAttack[data-state="running"] .ta-music{position:absolute;z-index:5;left:calc(50% + var(--u)*70);top:calc(var(--u)*9);width:calc(var(--u)*212);height:calc(var(--u)*36);max-width:none;flex:none;justify-content:flex-end;gap:calc(var(--u)*6);padding:0 calc(var(--u)*24) 0 0}
+#timeAttack[data-state="running"] .ta-music{position:absolute;z-index:5;left:calc(50% + var(--u)*168);top:calc(var(--u)*10);width:calc(var(--u)*114);height:calc(var(--u)*36);max-width:none;flex:none;justify-content:flex-end;gap:calc(var(--u)*6);padding:0 calc(var(--u)*24) 0 0}
 #timeAttack[data-state="running"] .ta-music[hidden]{display:none}
 #timeAttack[data-state="running"] .mu-btn{flex:0 0 calc(var(--u)*42);width:calc(var(--u)*42);height:calc(var(--u)*36)}
 #timeAttack[data-state="running"] .mu-btn svg{width:calc(var(--u)*24);height:calc(var(--u)*24);fill:currentColor}
@@ -925,13 +925,15 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"] .ta-media,#timeAttack[data-state="running"] .ta-stage.ta-land .ta-media{position:absolute;z-index:4;right:calc(var(--u)*100);top:calc(var(--u)*56);bottom:auto;width:200px;height:200px}
 #timeAttack[data-state="running"] .ta-media[hidden]{display:none}
 /* dirigindo na vertical: mesmas peças, rearrumadas */
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-plate{left:calc(var(--u)*62);width:auto;right:calc(var(--u)*60)}
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-music{left:50%;transform:translateX(-50%);top:calc(var(--u)*56)}
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-hud{top:calc(var(--u)*100)}
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-gps{top:calc(var(--u)*194)}
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-ghosts{top:calc(var(--u)*158)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-plate{left:calc(var(--u)*62);right:calc(var(--u)*60);padding:0 calc(var(--u)*104) 0 calc(var(--u)*22)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) #taPlateTxt{font-size:calc(var(--u)*15)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-music{left:auto;right:calc(var(--u)*60);width:calc(var(--u)*100);padding-right:calc(var(--u)*16);gap:calc(var(--u)*4)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .mu-btn{flex:0 0 calc(var(--u)*38);width:calc(var(--u)*38)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-hud{top:calc(var(--u)*56)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-gps{top:calc(var(--u)*150)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-ghosts{top:calc(var(--u)*114)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .gh-more{left:0;top:calc(var(--u)*31)}
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-road{top:calc(var(--u)*102)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-road{top:calc(var(--u)*61)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-recenter{top:auto;bottom:calc(var(--u)*252)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-zoom{top:auto;bottom:calc(var(--u)*146)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-gauge{left:calc(var(--u)*6);bottom:calc(var(--u)*78);width:calc(var(--u)*216);height:calc(var(--u)*216)}
@@ -939,7 +941,7 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-info{left:calc(var(--u)*6);width:auto;right:calc(var(--u)*6);bottom:calc(var(--u)*22)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-btn.stop{bottom:calc(var(--u)*86);width:calc(var(--u)*178)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-attrib{height:calc(var(--u)*20);padding-top:calc(var(--u)*5)}
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-media{top:calc(var(--u)*205);bottom:auto;right:calc(var(--u)*8)}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-media{top:calc(var(--u)*170);bottom:auto;right:calc(var(--u)*8)}
 /* acabamento: anel com brilho, unidades legíveis (K e X do Anexo 1 parecem H em corpo pequeno) */
 #timeAttack .gauge-svg .g-bezel,#timeAttack .ta-compass .g-bezel{stroke:url(#skBlue);stroke-width:4}
 #timeAttack .g-glass{stroke:url(#skBlue);opacity:.55}
@@ -958,9 +960,20 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-road{top:calc(var(--u)*90)}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-gauge{left:calc(50% - var(--u)*170);bottom:calc(var(--u)*170);width:calc(var(--u)*340);height:calc(var(--u)*340)}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-compass{left:calc(var(--u)*6);bottom:calc(var(--u)*150)}
-#timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-gps{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--u)*194)}
-#timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-road{top:calc(var(--u)*102)}
+#timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-gps{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--u)*150)}
+#timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-road{top:calc(var(--u)*61)}
 /* tela inicial em vertical com música: o título fica numa linha; a fonte se escolhe no botão Música */
 #timeAttack:not([data-state="running"]) .ta-stage:not(.ta-land) .mu-title{display:none}
 #timeAttack .ta-stage:not(.ta-land) .ta-head strong{font-size:clamp(12px,3.6vw,15px);line-height:1.2}
 #timeAttack[data-music="on"] .ta-stage:not(.ta-land) .ta-head span{display:none}
+/* barra única no topo: o tocador não tem placa própria, fica dentro da barra do título */
+#timeAttack .ta-plate .sk.narrow,#timeAttack .ta-head .sk.long{display:none}
+#timeAttack .ta-stage:not(.ta-land) .ta-plate .sk.wide{display:none}
+#timeAttack .ta-stage:not(.ta-land) .ta-plate .sk.narrow{display:block}
+#timeAttack:not([data-state="running"]) .mu-title{display:none}
+#timeAttack:not([data-state="running"])[data-music="on"] .ta-stage .ta-head{flex:1 1 0;width:auto;margin-right:0}
+#timeAttack:not([data-state="running"])[data-music="on"] .ta-head .sk.short{display:none}
+#timeAttack:not([data-state="running"])[data-music="on"] .ta-head .sk.long{display:block;width:calc(100% + 106px)}
+#timeAttack:not([data-state="running"]) .ta-music{flex:0 0 96px;height:38px;gap:2px;padding:0 10px 0 0;justify-content:flex-end;-webkit-backdrop-filter:none;backdrop-filter:none}
+#timeAttack:not([data-state="running"]) .mu-btn{flex:0 0 40px;height:36px}
+#timeAttack[data-state] .ta-stage.ta-land .ta-hud .ta-hud-label{display:block} /* a placa do tempo sempre leva o rótulo */

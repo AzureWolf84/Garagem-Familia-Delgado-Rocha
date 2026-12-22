@@ -849,8 +849,10 @@ function plate(w,h,pts,cls,extra=''){ // fundo em SVG de uma placa inclinada
 const checkers=(x,y,sz,cols,rows,skew,color)=>{let o='';for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)if((r+c)%2===0)o+=`<path d="M${x+c*sz+(rows-r)*skew} ${y+r*sz}h${sz}l${-skew} ${sz}h${-sz}z" fill="${color}" opacity="${(0.35+0.65*(color==='#fff'?c/cols:1-c/cols*0.5)).toFixed(2)}"/>`;return o};
 function buildSkin(){
   const put=(sel,html)=>{const e=$(sel);if(e&&!e.querySelector(':scope>.sk'))e.insertAdjacentHTML('afterbegin',html)};
-  const title=[[22,1],[271,1],[244,37],[1,37]],player=[[1,1],[192,1],[211,18],[195,35],[20,35]],time=[[22,1],[229,1],[204,49],[12,49],[1,36]],go=[[37,1],[181,1],[187,12],[165,49],[1,49]];
-  put('#taPlate',plate(272,38,title,''));put('.ta-head',plate(272,38,title,''));put('#taMusic',plate(212,36,player,''));
+  const title=[[22,1],[271,1],[244,37],[1,37]],time=[[22,1],[229,1],[204,49],[12,49],[1,36]],go=[[37,1],[181,1],[187,12],[165,49],[1,49]];
+  // barra única do título até os botões: desenhos próprios para horizontal, vertical e tela inicial com música
+  const barra=w=>[[22,1],[w-20,1],[w-1,18],[w-17,37],[1,37]];
+  put('#taPlate',plate(664,38,barra(664),'wide')+plate(290,38,barra(290),'narrow'));put('.ta-head',plate(272,38,title,'short')+plate(440,38,barra(440),'long'));
   put('.ta-hud',plate(230,50,time,'gold',checkers(158,7,9,6,4,3,'#fff')));
   put('#taStop',plate(188,50,go,'red',checkers(14,8,9,5,4,4,'#ff3b30')));put('#taStart',plate(188,50,go,'green'));put('#taDone',plate(188,50,go,''));
   put('#taInfo',plate(462,46,[[35,1],[415,1],[461,45],[1,45]],'','<path class="sk-b" d="M166 1L150 45M304 1L288 45"/>'));
