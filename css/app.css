@@ -507,7 +507,7 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .tk-major{stroke:#fff;stroke-width:3.2}
 .tk-mid{stroke:#fff;stroke-width:2;opacity:.85}
 .tk-minor{stroke:#cfd8e3;stroke-width:1.2;opacity:.6}
-.g-num{fill:#fff;font-family:var(--ta-font);font-size:17px}
+.g-num{fill:#fff;font-family:var(--ta-font);font-size:12.5px}
 .g-speed{fill:#fff;font-family:var(--ta-font);font-size:62px}
 .g-unit{fill:#8fcbff;font-family:var(--ta-font);font-size:15px;letter-spacing:.12em}
 .g-small{fill:#dbe9f7;font-family:var(--ta-font);font-size:13px;letter-spacing:.06em}
@@ -598,3 +598,110 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta[data-map="on"] .ta-options{top:calc(124px + env(safe-area-inset-top,0px));bottom:auto;right:auto}
 .ta.ta-map-rot .ta-zoom{top:40%}
 #taMapFresh.is-new{color:#7fe3b0;font-weight:700}
+
+/* ---------- 20. 3.8.0: placa no mapa, fantasmas, trilha no mapa, tocador ---------- */
+.ta-stage{grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"top" "main" "ghosts" "media" "gauge" "opts" "act"}
+.ta-stage.ta-land{grid-template-rows:auto auto auto auto minmax(0,1fr) auto;grid-template-areas:"top top" "gauge main" "gauge ghosts" "gauge media" "gauge opts" "gauge act"}
+.ta-ghosts{grid-area:ghosts;position:relative;z-index:2;display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.ta-media{grid-area:media;position:relative;z-index:3;justify-self:center;width:min(100%,356px);height:200px;border-radius:12px;overflow:hidden;background:#000}
+.ta-media iframe{display:block;width:100%;height:100%;border:0}
+.ta-ghosts[hidden],.ta-media[hidden],.ta-music[hidden]{display:none}
+.ta-options{flex-direction:column;align-items:center;gap:5px}
+.ta-opt-grid{display:grid;grid-template-columns:repeat(20,minmax(0,1fr));row-gap:6px;width:100%;max-width:460px}
+.ta-opt-grid>*{grid-column:span 10;margin:0 3px}
+.ta-opt-grid>:nth-child(3){grid-column:span 8}
+.ta-opt-grid>:nth-child(n+4){grid-column:span 6}
+.ta-opt-grid .ta-switch{min-width:0;min-height:40px;justify-content:space-between;gap:5px;padding:4px 7px 4px 10px;font-size:13px;white-space:nowrap}
+.ta-opt-grid .ta-switch span{overflow:hidden;text-overflow:ellipsis}
+.ta-opt-grid>:nth-child(n+3){font-size:12px;padding:4px 6px 4px 8px}
+.ta-opt-grid .ta-switch.plain{justify-content:center}
+.ta-opt-grid .knob{flex:0 0 32px;width:32px;height:20px}
+.ta-opt-grid .knob::after{width:14px;height:14px}
+.ta-options .ta-note{margin:0;max-width:52ch;font-size:10.500px;line-height:1.3;text-align:center;color:#9fc3e4}
+#taGhostInfo{color:#ffd7f3}
+.ta-music{flex:1;min-width:0;display:flex;align-items:center;gap:2px;height:44px;padding:0 2px 0 12px;border:1px solid rgba(150,210,255,.35);border-radius:999px;background:rgba(2,12,24,.8)}
+.ta[data-music="on"] .ta-head{display:none}
+.mu-title{flex:1;min-width:0;height:44px;border:0;background:none;color:#eaf6ff;font-size:13px;font-weight:700;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mu-btn{flex:0 0 42px;height:42px;border:0;border-radius:50%;background:none;color:#8fd3ff;display:grid;place-items:center}
+.mu-btn svg{width:22px;height:22px;fill:currentColor}
+.gh-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;border:1px solid var(--gc);background:rgba(2,12,24,.82);color:#eaf6ff;font-size:11px;font-weight:700}
+.gh-chip i{width:9px;height:9px;border-radius:3px;background:var(--gc)}
+.gh-chip b{font-variant-numeric:tabular-nums}
+.gh-chip .ahead{color:#7fe3b0}.gh-chip .behind{color:#ffb4ad}
+.gh-chip em{font-style:normal;color:#ffcf6a}
+.gh-chip.over{border-color:#ff3b30}
+.gh{position:relative;width:60px;height:60px;display:grid;place-items:center;opacity:.92}
+.gh.done{opacity:.45}
+.gh-car{display:grid;place-items:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,.8))}
+.gc-shadow{fill:rgba(0,0,0,.45)}.gc-body{fill:var(--gc);stroke:#fff;stroke-width:1.2}.gc-roof{fill:var(--gc);stroke:rgba(0,0,0,.35)}
+.gc-glass{fill:#0b1622;opacity:.85}.gc-line{fill:none;stroke:rgba(0,0,0,.35);stroke-width:1.5}.gc-light{fill:#fffbe0}.gc-wing{fill:#0b1622}
+.gh-tag{position:absolute;left:50%;top:100%;transform:translate(-50%,-6px);font:800 9px/1.2 system-ui,sans-serif;color:var(--gc);text-shadow:0 0 3px #000,0 0 3px #000}
+.gh-warn{position:absolute;left:50%;bottom:100%;transform:translate(-50%,calc(2px - var(--gi,0)*23px));padding:3px 7px;border-radius:8px;background:#d71920;color:#fff;font:800 11px/1.2 system-ui,sans-serif;white-space:nowrap;box-shadow:0 0 0 2px #fff}
+.gh-warn[hidden]{display:none}
+.ta-road{display:none}
+.ta[data-map="on"] .ta-road{display:flex;flex-direction:column;align-items:center;gap:3px;position:absolute;right:12px;top:calc(62px + env(safe-area-inset-top,0px));z-index:3;width:76px;padding:0;border:0;background:none;color:#fff}
+.ta-road b{display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#fff;border:6px solid #d71920;color:#111;font:900 20px "Arial Black",Impact,sans-serif;box-shadow:0 3px 10px rgba(0,0,0,.6)}
+.ta-road.none b{background:#1b2533;border:4px dashed #6b7785;color:#cfd8e3}
+.ta-road.over b{animation:taPulse .5s ease-in-out infinite alternate}
+.ta-road span{display:block;max-width:76px;padding:1px 5px;border-radius:6px;background:rgba(2,12,24,.82);font-size:10px;line-height:1.2}
+.ta-road small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:10px}
+.ta-road em{display:block;font-style:normal;color:#ffcf6a}
+.ta-road em[hidden]{display:none}
+.ta[data-map="on"] .ta-mini{top:auto;right:auto;left:12px;bottom:calc(24px + env(safe-area-inset-bottom,0px))}
+.ta[data-map="on"] .ta-mini .lim{display:none}
+.ta[data-map="on"] .ta-mini .v{font-size:26px}
+.ta[data-map="on"] .ta-mini small{display:block;font-size:9px;margin-right:4px}
+.ta[data-map="on"] .ta-ghosts{position:absolute;left:12px;top:calc(122px + env(safe-area-inset-top,0px));flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none}
+.ta[data-map="on"] .gh-chip{padding:2px 7px;font-size:10px}
+.ta[data-map="on"] .ta-media{position:absolute;right:8px;bottom:calc(80px + env(safe-area-inset-bottom,0px));width:200px;height:200px}
+.ta[data-map="on"][data-media="on"] .ta-stage:not(.ta-land) .ta-gauge{width:min(47vmin,215px)}
+.ta[data-map="on"][data-media="on"] .ta-stage:not(.ta-land) .ta-recenter{bottom:calc(290px + env(safe-area-inset-bottom,0px))}
+.gh.stacked .gh-tag{display:none}
+.ta[data-map="on"] .ta-btn.go{font-size:clamp(11px,3vmin,13px);gap:5px}
+.ta[data-map="on"] .ta-stage.ta-land .ta-media{width:300px;bottom:calc(76px + env(safe-area-inset-bottom,0px));right:100px}
+.ta[data-map="on"] .ta-music{max-width:420px}
+.ta[data-map="on"] .ta-options{align-items:flex-start;width:min(210px,56vw)}
+.ta[data-map="on"] .ta-opt-grid{grid-template-columns:minmax(0,1fr)}
+.ta[data-map="on"] .ta-opt-grid>*,.ta[data-map="on"] .ta-opt-grid>:nth-child(n+3){grid-column:auto;margin:0;font-size:12px;min-height:36px;justify-content:space-between}
+.ta[data-map="on"] .ta-options .ta-note{padding:2px 7px;border-radius:6px;background:rgba(2,12,24,.8);text-align:left}
+.ta[data-map="on"] #taMapNote{display:none}
+.ta[data-map="off"] .ta-stage.ta-land .ta-sub,.ta[data-media="on"] .ta-gps,.ta[data-media="on"] .ta-stage.ta-land .ta-hud-label{display:none}
+.mu-sheet{max-height:88%;overflow:auto}
+.mu-sheet h3{font-size:14px;margin:14px 0 6px}
+.mu-row{display:flex;flex-wrap:wrap;gap:8px}
+.mu-sheet .btn.sel{border-color:var(--cyan);box-shadow:0 0 0 2px var(--cyan)}
+.mu-item{display:flex;gap:8px;margin-bottom:6px}
+.mu-item>:first-child{flex:1;min-width:0;flex-direction:column;align-items:flex-start;gap:0;text-align:left}
+.mu-item small{color:var(--muted);font-weight:500}
+#muForm{display:grid;gap:8px;margin-top:8px}
+#muForm label{font-size:13px;font-weight:750}
+.mu-err{margin:0;color:var(--red);font-size:13px}
+.track-map{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);margin-top:12px}
+.track-map[hidden]{display:none}
+.track-map-el{height:300px;z-index:0;background:var(--surface-3)}
+[data-theme="dark"] .track-map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.92) saturate(.8)}
+.track-map-c{position:absolute;right:0;bottom:0;z-index:2;padding:1px 6px;font-size:10px;background:rgba(255,255,255,.85);color:#123}
+.track-map-c a{color:#0a5ad0}
+.track-view.with-map .track-svg{display:none}
+.track-note{font-size:12px;text-align:center;margin:4px 0 0}
+.track-note:empty{display:none}
+.over-note{color:var(--red);font-weight:700}
+.ta[data-map="on"] .ta-opt-grid .ta-switch.plain{justify-content:flex-start;gap:12px}
+/* horizontal com vídeo aberto: três colunas (velocímetro | tempo e botões | vídeo) */
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(200px,30%);grid-template-rows:auto auto auto minmax(0,1fr) auto;grid-template-areas:"top top top" "gauge main media" "gauge ghosts media" "gauge opts media" "gauge act media";column-gap:14px;row-gap:8px}
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land .ta-media{width:100%;height:min(100%,240px);min-height:200px;align-self:center}
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land .ta-time{font-size:clamp(18px,3.4vmax,34px)}
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land .ta-note{display:none}
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land .ta-opt-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land .ta-opt-grid>*{grid-column:auto;margin:0;font-size:11.5px;min-height:36px;padding:3px 6px}
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land .ta-opt-grid .ic{display:none}
+.ta[data-map="off"][data-media="on"] .ta-stage.ta-land .ta-btn{min-height:56px;padding-block:4px}
+/* horizontal sobre o mapa: antes da largada as chaves ocupam o lugar do velocímetro, que aparece ao iniciar */
+.ta[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-gauge{display:none}
+.ta[data-map="on"] .ta-stage.ta-land .ta-options{top:calc(112px + env(safe-area-inset-top,0px))}
+.ta[data-map="on"] .ta-btn small{white-space:nowrap}
+/* horizontal, antes de iniciar: libera altura para as chaves */
+.ta[data-map="off"][data-state="idle"] .ta-stage.ta-land :is(.ta-gps,.ta-hud-label,#taMapNote){display:none}
+.ta[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-btn{min-height:60px;padding-block:4px}
+.ta[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid>*{font-size:11.5px;padding-inline:7px}
+.ta[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid>:nth-child(n+3) .ic{display:none}

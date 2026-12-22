@@ -1,4 +1,4 @@
-GARAGEM DA FAMILIA DELGADO ROCHA - versao 3.7.0 (GitHub Pages)
+GARAGEM DA FAMILIA DELGADO ROCHA - versao 3.8.0 (GitHub Pages)
 Envie para a raiz do repositorio: index.html, sw.js, manifest.webmanifest, icon*.png, icon.svg e as pastas css/, js/ e fonts/ (inclui js/vendor e css/vendor com a biblioteca Leaflet).
 A pasta design/ guarda os icones e o CSS antigos (nao e usada pelo app).
-O rodape deve mostrar Edicao 3.7.0. Se o celular continuar mostrando a versao anterior, feche o app por completo e abra de novo.
+O rodape deve mostrar Edicao 3.8.0. Se o celular continuar mostrando a versao anterior, feche o app por completo e abra de novo.

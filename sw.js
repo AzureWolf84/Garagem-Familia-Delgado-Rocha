@@ -3,9 +3,9 @@
 //  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
 //    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
 //  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
-const CACHE = 'garagem-v3-7-0';
+const CACHE = 'garagem-v3-8-0';
 const SHELL = [
-  './', './index.html', './css/app.css?v=3.7.0', './js/app.js?v=3.7.0', './js/theme-boot.js?v=3.7.0', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
+  './', './index.html', './css/app.css?v=3.8.0', './js/app.js?v=3.8.0', './js/theme-boot.js?v=3.8.0', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'
 ];
 const NETWORK_TIMEOUT_MS = 3000;
@@ -17,7 +17,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && !k.startsWith('garagem-vias')).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

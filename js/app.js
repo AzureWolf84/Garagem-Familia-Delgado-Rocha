@@ -473,7 +473,7 @@ function parseDec(v){const r=parseDecStr(v);return r===null||r===''?NaN:Number(r
 // O tempo é calculado pela hora de largada (Date.now), não por um contador: não atrasa com a tela apagada.
 // Por escolha do usuário, o trajeto em andamento NÃO é salvo se o app for fechado (fica só na memória).
 const TA_ORIENT_KEY='garagemTaOrientation';
-const ta={state:'idle',startAt:0,endAt:0,timer:null,wake:null,watch:null,gps:null,pending:null,hold:null,orient:'portrait',locked:false,startKm:null,vehicleId:null,useMap:false,map:null,mapLine:null,mapOutline:null,mapMe:null,mapCenter:null,mapFixed:false,follow:true,speed:NaN,speedAt:0,maxSpeed:0,avgSpeed:0,lastFixForSpeed:null,limitOnline:false,limit:{manual:null,auto:null,status:''},sound:true,beeps:0};
+const ta={state:'idle',startAt:0,endAt:0,timer:null,wake:null,watch:null,gps:null,pending:null,hold:null,orient:'portrait',locked:false,startKm:null,vehicleId:null,useMap:false,map:null,mapLine:null,mapOutline:null,mapMe:null,mapCenter:null,mapFixed:false,follow:true,speed:NaN,speedAt:0,maxSpeed:0,avgSpeed:0,lastFixForSpeed:null,limitOnline:false,limit:{manual:null,auto:null,status:''},sound:true,beeps:0,ghosts:[],ghostsOn:true,ghostRoute:null,lastFix:null,overSec:0,overMax:0};
 const fmtDur=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`};
 const fmtDiff=ms=>{const s=Math.round(Math.abs(ms)/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;const body=h?`${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`:`${m}:${String(x).padStart(2,'0')}`;return (ms<0?'−':'+')+body};
 const fmtClock=ts=>new Date(ts).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
@@ -491,18 +491,18 @@ function haversine(a,b){const R=6371000,r=x=>x*Math.PI/180;const dLat=r(b.lat-a.
 function gpsReset(){ta.gps={status:'off',meters:0,anchor:null,lastTs:0,acc:null,fixes:0,gapMs:0,gaps:0,error:'',raw:[]}}
 function gpsOnPos(p){
   const g=ta.gps;if(!g||ta.state!=='running')return;
-  const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now()};
+  const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now(),head:Number.isFinite(c.heading)&&c.speed>2?c.heading:NaN};
   g.acc=c.accuracy;g.status='on';
   if(!(c.accuracy<=50)){g.status='weak';updateTaView();return}           // precisão ruim: ignora o ponto
-  g.fixes++;taMapFix(fix);speedOnFix(fix,c);limitOnFix(fix);
-  if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000)];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
+  g.fixes++;taMapFix(fix);limitOnFix(fix);speedOnFix(fix,c);if(Date.now()-(ta.ghostEval||0)>4000){ta.ghostEval=Date.now();evalGhosts(fix)}
+  if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000),(currentLimit()||{}).value||0];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
   const dt=(fix.ts-g.lastTs)/1000;
   if(dt>60){g.gapMs+=dt*1000;g.gaps++}                                   // tela apagada/app em segundo plano
   g.lastTs=fix.ts;
   const d=haversine(g.anchor,fix),dtA=(fix.ts-g.anchor.ts)/1000;
   if(dtA>0&&d/dtA>70){g.rejects=(g.rejects||0)+1;if(g.rejects>=3){g.anchor=fix;g.rejects=0}updateTaView();return} // salto impossível (>250 km/h): descarta o ponto; após 3 seguidos, recomeça do ponto atual
   g.rejects=0;
-  if(d>=Math.max(10,(g.anchor.acc+fix.acc)/2*.5)){g.meters+=d;g.anchor=fix;const pn=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000)];g.raw.push(pn);taMapTrackPoint(pn)} // filtra a "dança" do GPS parado
+  if(d>=Math.max(10,(g.anchor.acc+fix.acc)/2*.5)){g.meters+=d;g.anchor=fix;const pn=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000),(currentLimit()||{}).value||0];g.raw.push(pn);taMapTrackPoint(pn)} // filtra a "dança" do GPS parado
   updateTaView();
 }
 function gpsOnErr(e){const g=ta.gps;if(!g)return;g.status=e&&e.code===1?'denied':'error';g.error=e&&e.code===1?'permissão negada':e&&e.code===3?'sem sinal':'indisponível';updateTaView()}
@@ -510,30 +510,13 @@ function gpsStart(){gpsReset();if(!('geolocation' in navigator)){ta.gps.status='
 function gpsStop(){if(ta.watch!==null&&navigator.geolocation){try{navigator.geolocation.clearWatch(ta.watch)}catch(e){}}ta.watch=null}
 
 // --- trilha gravada (3.5.0): simplificação e desenho local, sem internet (opção A) ---
-function rdp(pts,eps){ // Ramer–Douglas–Peucker; pts=[[lat,lon,t],...]; eps em metros
-  if(pts.length<3)return pts.slice();
-  const kx=111320*Math.cos(pts[0][0]*Math.PI/180),ky=110540;
-  const P=pts.map(p=>[p[1]*kx,p[0]*ky]);
-  const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;
-  const stack=[[0,pts.length-1]];
-  while(stack.length){
-    const [a,b]=stack.pop();let max=0,idx=-1;
-    const ax=P[a][0],ay=P[a][1],dx=P[b][0]-ax,dy=P[b][1]-ay,len2=dx*dx+dy*dy;
-    for(let i=a+1;i<b;i++){let t=len2?((P[i][0]-ax)*dx+(P[i][1]-ay)*dy)/len2:0;t=Math.max(0,Math.min(1,t));const d=Math.hypot(P[i][0]-(ax+t*dx),P[i][1]-(ay+t*dy));if(d>max){max=d;idx=i}}
-    if(max>eps&&idx>0){keep[idx]=1;stack.push([a,idx],[idx,b])}
-  }
-  return pts.filter((_,i)=>keep[i]);
-}
-function simplifyTrack(raw,maxPts=600){
-  let eps=5,out=rdp(raw,eps);
-  for(let i=0;i<8&&out.length>maxPts;i++){eps*=1.8;out=rdp(raw,eps)}
-  if(out.length>maxPts){const step=Math.ceil(out.length/maxPts);out=out.filter((_,i)=>i%step===0||i===out.length-1)}
-  return out.map(p=>[Math.round(p[0]*1e5)/1e5,Math.round(p[1]*1e5)/1e5,Math.round(p[2])]);
-}
 function sanitizeTimedRuns(a){
   return (Array.isArray(a)?a:[]).filter(r=>r&&typeof r==='object'&&typeof r.id==='string'&&typeof r.from==='string'&&typeof r.to==='string'&&Number.isFinite(Number(r.durationMs))&&Number(r.durationMs)>=0&&Number.isFinite(Date.parse(r.startAt))&&Number.isFinite(Date.parse(r.endAt))).map(r=>{
     r.durationMs=Number(r.durationMs);
-    r.track=Array.isArray(r.track)?r.track.slice(0,2000).filter(p=>Array.isArray(p)&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1]))&&Math.abs(Number(p[0]))<=90&&Math.abs(Number(p[1]))<=180).map(p=>[Number(p[0]),Number(p[1]),Number(p[2])||0]):[];
+    // 3.8.0: a trilha passa a ser guardada compactada em r.trk; a versão antiga (lista em r.track) é convertida
+    if(Array.isArray(r.track)&&r.track.length&&!r.trk)r.trk=encTrack(r.track.slice(0,2000).filter(p=>Array.isArray(p)&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1]))&&Math.abs(Number(p[0]))<=90&&Math.abs(Number(p[1]))<=180).map(p=>[Number(p[0]),Number(p[1]),Math.max(0,Number(p[2])||0),0]));
+    delete r.track;r.trk=decTrack(r.trk).length>1?r.trk:'';
+    r.overSec=Math.max(0,Number(r.overSec)||0);r.overMax=Math.max(0,Number(r.overMax)||0);
     return r;
   });
 }
@@ -622,9 +605,9 @@ async function taMapOn(){
   m.on('dragstart',()=>{ta.follow=false;$('#taRecenter').hidden=false});
   if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)})}
   taMapLayout();updateTaView();
-  if(ta.state==='idle')taMapPreviewPos();
 }
 function taMapOff(){
+  clearGhostMarkers();
   if(ta.map){try{ta.map.remove()}catch(e){}}
   ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
   const r=$('#taRecenter');if(r)r.hidden=true;
@@ -639,10 +622,6 @@ function taMapTrackPoint(p){
   if(!ta.map)return;
   const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll);
   if(!TA_MAP.startMk){TA_MAP.startMk=window.L.circleMarker(ll,{radius:7,color:'#fff',weight:3,fillColor:'#12b76a',fillOpacity:1}).addTo(ta.map)}
-}
-function taMapPreviewPos(){
-  if(!('geolocation' in navigator))return;
-  try{navigator.geolocation.getCurrentPosition(p=>{if(ta.state==='idle'&&ta.map)taMapFix({lat:p.coords.latitude,lon:p.coords.longitude})},()=>{},{enableHighAccuracy:true,timeout:12000,maximumAge:30000})}catch(e){}
 }
 function taMapFit(track){
   if(!ta.map||!track||track.length<2)return;
@@ -667,15 +646,17 @@ function taMapApplyUi(){
 }
 function toggleTaMap(){
   if(ta.state!=='idle')return;
-  ta.useMap=!ta.useMap;taMapApplyUi();
-  if(ta.useMap)taMapOn();
+  ta.useMap=!ta.useMap;setPref('garagemTaMap',ta.useMap);
+  if(ta.useMap&&!ta.limitOnline){ta.limitOnline=true;setPref('garagemTaLimit',true)}
+  taMapApplyUi();taOptionsUi();
+  if(ta.useMap){taMapOn();idlePosition()}
 }
 
 // ===== 3.6.0: velocímetro (desenho original), limite da via e alerta sonoro =====
 // Velocidade: GPS do aparelho (coords.speed quando o aparelho informa; senão distância/tempo entre leituras).
 // Limite: OpenStreetMap pela internet (só se o usuário ligar), padrão do CTB art. 61 quando a rua não tem limite
 // cadastrado (marcado como estimado) ou valor escolhido à mão. A placa da via sempre prevalece.
-const VMAX=200, GCX=270, GCY=182, GR=148;
+const VMAX=240, GCX=270, GCY=182, GR=148;
 const gAng=v=>225-270*Math.max(0,Math.min(VMAX,v))/VMAX;
 const gPt=(r,deg,cx=GCX,cy=GCY)=>{const a=deg*Math.PI/180;return [cx+r*Math.cos(a),cy-r*Math.sin(a)]};
 function gArc(r,d0,d1,cx=GCX,cy=GCY){ // de d0 a d1 (graus, sentido horário na tela)
@@ -690,10 +671,10 @@ function buildGauge(){
   const el=$('#taGauge');if(!el||el.dataset.built)return;
   let ticks='',labels='';
   for(let v=0;v<=VMAX;v+=5){
-    const lab=v%40===0,major=v%20===0,mid=v%10===0;
+    const lab=v%20===0,major=v%20===0,mid=v%10===0;
     const [x0,y0]=gPt(lab?108:major?114:mid?121:126,gAng(v)),[x1,y1]=gPt(133,gAng(v));
     ticks+=`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="${major?'tk-major':mid?'tk-mid':'tk-minor'}"/>`;
-    if(lab){const [lx,ly]=gPt(90,gAng(v));labels+=`<text x="${lx.toFixed(1)}" y="${(ly+6).toFixed(1)}" class="g-num" text-anchor="middle">${v}</text>`}
+    if(lab){const [lx,ly]=gPt(94,gAng(v));labels+=`<text x="${lx.toFixed(1)}" y="${(ly+6).toFixed(1)}" class="g-num" text-anchor="middle">${v}</text>`}
   }
   const avgTrack=gArc(AVG_R,AVG_A0,AVG_A0-AVG_SPAN);
   let gpsTicks='';for(let i=0;i<=8;i++){const a=gpsAng(i/8);const [x0,y0]=gPt(GPS_R-9,a,GPS_CX,GPS_CY),[x1,y1]=gPt(GPS_R-2,a,GPS_CX,GPS_CY);gpsTicks+=`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="tk-minor"/>`}
@@ -743,7 +724,7 @@ function updateGauge(force){
   const sp=ta.speed,lim=currentLimit(),over=lim&&Number.isFinite(sp)&&sp>lim.value+1;
   const v=Number.isFinite(sp)?sp:0;
   $('#gNeedle').style.transform=`rotate(${-gAng(v)}deg)`;
-  const spTxt=Number.isFinite(sp)?String(Math.round(sp)):'--';$('#gSpeed').textContent=spTxt;$('#gSpeed').style.fontSize=spTxt.length>=3?'44px':'56px';
+  const spTxt=Number.isFinite(sp)?String(Math.round(sp)):'--';$('#gSpeed').textContent=spTxt;$('#gSpeed').style.fontSize=spTxt.length>=3?'40px':'52px';
   $('#gSpeedArc').setAttribute('d',v>0.5?gArc(140,225,gAng(v)):'');
   const L=lim?Math.min(VMAX,lim.value):VMAX;
   $('#gRingBlue').setAttribute('d',gArc(GR,225,gAng(L)));
@@ -759,11 +740,12 @@ function updateGauge(force){
   $('#gGpsNeedle').style.transform=`rotate(${-gpsAng(q)}deg)`;
   $('#gGpsTxt').textContent=Number.isFinite(acc)?`±${Math.round(acc)} M`:(g&&g.status==='denied'?'NEGADO':'--');
   $('#gLimitTxt').textContent=lim?String(lim.value):'--';
-  $('#gLimitSrc').textContent=lim?({osm:'OSM',ctb:'ESTIMADO',manual:'MANUAL'}[lim.src]||''):(ta.limitOnline&&ta.limit.status==='erro'?'SEM REDE':ta.limitOnline&&ta.state==='running'?'BUSCANDO':'DEFINIR');
+  $('#gLimitSrc').textContent=lim?({osm:'OSM',ctb:'ESTIMADO',manual:'MANUAL'}[lim.src]||''):limitStatusText();
   $('#gLimit').classList.toggle('is-empty',!lim);
   $('#gLimit').setAttribute('aria-label',lim?`Limite da via ${lim.value} km/h (${({osm:'OpenStreetMap',ctb:'estimado pelo CTB',manual:'definido por você'})[lim.src]}). Toque para mudar.`:'Limite da via não definido. Toque para definir.');
   $('#gSoundOn').style.display=ta.sound?'':'none';$('#gSoundOff').style.display=ta.sound?'none':'';
   $('#taGauge').classList.toggle('over',!!over);
+  updateRoadSign();
   const mini=$('#taMini');
   if(mini){mini.querySelector('.v').textContent=Number.isFinite(sp)?String(Math.round(sp)):'--';const ml=mini.querySelector('.lim');ml.textContent=lim?String(lim.value):'--';ml.classList.toggle('is-empty',!lim);mini.classList.toggle('over',!!over)}
 }
@@ -777,6 +759,7 @@ function speedOnFix(fix,c){
   if(kmh===null||!Number.isFinite(kmh)||kmh>260)return;
   if(kmh<3)kmh=0;
   ta.speed=Number.isFinite(ta.speed)?ta.speed*0.4+kmh*0.6:kmh;
+  const lm=currentLimit();if(lm&&ta.speedAt&&ta.speed>lm.value+1){ta.overSec+=Math.min(5,(Date.now()-ta.speedAt)/1000);ta.overMax=Math.max(ta.overMax,ta.speed-lm.value)}
   ta.speedAt=Date.now();
   if(c.accuracy<=25&&ta.speed>(ta.maxSpeed||0))ta.maxSpeed=ta.speed;
   checkSpeedAlert();
@@ -784,6 +767,8 @@ function speedOnFix(fix,c){
 function speedTick(){ // sem leitura nova há mais de 6 s: velocidade desconhecida
   if(ta.state!=='running')return;
   if(ta.speedAt&&Date.now()-ta.speedAt>6000)ta.speed=NaN;
+  // sem limite não há com o que comparar: avisa em vez de ficar mudo
+  if(!ta.noLimWarned&&ta.sound&&Date.now()-ta.startAt>12000&&!currentLimit()){ta.noLimWarned=true;notify(ta.limitOnline?'Atenção: ainda sem o limite desta via; o bipe de velocidade está inativo. Toque na placa para definir.':'Atenção: "Limite da via" está desligado; o bipe de velocidade não vai tocar. Toque na placa para definir.')}
   const el=Date.now()-ta.startAt;ta.avgSpeed=ta.gps&&ta.gps.meters>0&&el>0?(ta.gps.meters/1000)/(el/3600000):0;
   updateGauge();
 }
@@ -818,49 +803,6 @@ function ctbDefault(tags){
   return 30;                                           // local
 }
 function bearing(a,b){const r=Math.PI/180,y=Math.sin((b.lon-a.lon)*r)*Math.cos(b.lat*r),x=Math.cos(a.lat*r)*Math.sin(b.lat*r)-Math.sin(a.lat*r)*Math.cos(b.lat*r)*Math.cos((b.lon-a.lon)*r);return (Math.atan2(y,x)/r+360)%360}
-function nearestWay(ways,pt,head){
-  const kx=111320*Math.cos(pt.lat*Math.PI/180),ky=110540;let best=null;
-  for(const w of ways){
-    const g=w.geometry||[];
-    for(let i=1;i<g.length;i++){
-      const ax=(g[i-1].lon-pt.lon)*kx,ay=(g[i-1].lat-pt.lat)*ky,bx=(g[i].lon-pt.lon)*kx,by=(g[i].lat-pt.lat)*ky;
-      const dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;let t=l2?-(ax*dx+ay*dy)/l2:0;t=Math.max(0,Math.min(1,t));
-      let d=Math.hypot(ax+t*dx,ay+t*dy);
-      if(Number.isFinite(head)){const sb=bearing({lat:g[i-1].lat,lon:g[i-1].lon},{lat:g[i].lat,lon:g[i].lon});let df=Math.abs(sb-head)%180;df=Math.min(df,180-df);if(df>40)d+=25}
-      if(!best||d<best.d)best={d,w};
-    }
-  }
-  return best&&best.d<=40?best.w:null;
-}
-async function queryRoad(fix){
-  const L=ta.limit;if(L.busy)return;L.busy=true;L.lastQ={lat:fix.lat,lon:fix.lon,ts:Date.now()};
-  const lat=fix.lat.toFixed(5),lon=fix.lon.toFixed(5);
-  const q=`[out:json][timeout:8];way(around:35,${lat},${lon})[highway~"^(${HW_RE})$"];out tags geom;`;
-  try{
-    const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),10000);
-    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal,referrerPolicy:'strict-origin-when-cross-origin',credentials:'omit'});
-    clearTimeout(tm);
-    if(!r.ok)throw new Error('HTTP '+r.status);
-    const js=await r.json();
-    const raw=ta.gps&&ta.gps.raw||[];const n=raw.length;
-    const head=n>=2?bearing({lat:raw[n-2][0],lon:raw[n-2][1]},{lat:raw[n-1][0],lon:raw[n-1][1]}):NaN;
-    const w=nearestWay((js.elements||[]).filter(e=>e.type==='way'),fix,head);
-    L.status='ok';
-    if(w){
-      const t=w.tags||{};const v=parseMaxspeed(t.maxspeed)||Math.min(parseMaxspeed(t['maxspeed:forward'])||999,parseMaxspeed(t['maxspeed:backward'])||999);
-      const auto=v&&v<999?{value:v,src:'osm'}:{value:ctbDefault(t),src:'ctb'};
-      if(L.wayId!==w.id){L.wayId=w.id;if(L.manual&&ta.limitOnline)L.manual=null}   // nova rua: volta ao automático
-      auto.name=t.name||t.ref||'';L.auto=auto;
-    }
-  }catch(e){L.status='erro'}
-  finally{L.busy=false;updateGauge()}
-}
-function limitOnFix(fix){
-  if(!ta.limitOnline||ta.state!=='running')return;
-  if(navigator.onLine===false){ta.limit.status='erro';return}
-  const lq=ta.limit.lastQ;
-  if(!lq||haversine(lq,fix)>=150||Date.now()-lq.ts>=45000)queryRoad(fix);
-}
 function openLimitPicker(){
   const lim=currentLimit();
   const box=$('#taLimitSheet');
@@ -878,34 +820,447 @@ function onLimitPick(e){
   ta.limit.alerted=false;box.classList.remove('open');updateGauge();
 }
 
-// --- alerta sonoro ---
-let taAudio=null;
-function taAudioUnlock(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!taAudio)taAudio=new AC();if(taAudio.state==='suspended')taAudio.resume()}catch(e){}}
-function taBeep(){
-  if(!ta.sound)return;
-  try{if(navigator.vibrate)navigator.vibrate([120,80,120])}catch(e){}
-  if(!taAudio)return;
-  const t0=taAudio.currentTime+0.02;
-  [[1046.5,0],[1318.5,0.16],[1046.5,0.32],[1318.5,0.48]].forEach(([f,dt])=>{const o=taAudio.createOscillator(),g=taAudio.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(0.0001,t0+dt);g.gain.exponentialRampToValueAtTime(0.22,t0+dt+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t0+dt+0.13);o.connect(g).connect(taAudio.destination);o.start(t0+dt);o.stop(t0+dt+0.14)});
-  ta.beeps=(ta.beeps||0)+1;
-}
 function checkSpeedAlert(){
   const lim=currentLimit(),sp=ta.speed,L=ta.limit;
   if(!lim||!Number.isFinite(sp)){L.alerted=false;return}
   if(sp>lim.value+1){if(!L.alerted||Date.now()-(L.alertAt||0)>=10000){L.alerted=true;L.alertAt=Date.now();taBeep()}}
   else if(sp<=lim.value-2)L.alerted=false;
 }
-function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound){taAudioUnlock()}updateGauge()}
+function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound)taBeep(true);updateGauge()}
 
 // --- opções antes de iniciar (mapa e limite online) ---
 function taOptionsUi(){
   const b=$('#taLimitToggle');if(b){b.setAttribute('aria-checked',ta.limitOnline?'true':'false');b.classList.toggle('on',!!ta.limitOnline)}
-  updateGauge();
+  const gt=$('#taGhostToggle');if(gt){gt.setAttribute('aria-checked',ta.ghostsOn?'true':'false');gt.classList.toggle('on',!!ta.ghostsOn)}
+  renderGhostInfo();updateGauge();
 }
-function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;if(!ta.limitOnline){ta.limit.auto=null}taOptionsUi()}
+function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;setPref('garagemTaLimit',ta.limitOnline);if(!ta.limitOnline){ta.limit.auto=null}else idlePosition();taOptionsUi()}
 function resetTaRunState(){
   ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.beeps=0;
-  ta.limit={manual:ta.limit&&ta.limit.manual||null,auto:null,status:'',wayId:null,lastQ:null,busy:false,alerted:false,alertAt:0};
+  ta.overSec=0;ta.overMax=0;ta.ghostEval=0;ta.noLimWarned=false;
+  const L0=ta.limit||{};ta.limit={manual:L0.manual||null,auto:ta.limitOnline&&L0.auto||null,status:L0.status||'',wayId:L0.wayId||null,at:L0.at||null,miss:0,cand:null,alerted:false,alertAt:0};
+}
+
+// ===== 3.8.0: ruas por região, fantasmas, trilha no mapa e tocador =====
+const prefOn=(k,def)=>{try{const v=localStorage.getItem(k);return v===null?def:v==='1'}catch(e){return def}};
+const setPref=(k,v)=>{try{localStorage.setItem(k,v?'1':'0')}catch(e){}};
+
+// --- trilha compacta: texto com diferenças (lat, lon, segundo, limite da via). ~6 letras por ponto, para caber no localStorage ---
+function encTrack(pts){
+  let out='';const prev=[0,0,0,0];
+  for(const p of pts){
+    const cur=[Math.round(p[0]*1e5),Math.round(p[1]*1e5),Math.round(p[2]||0),Math.round(p[3]||0)];
+    for(let i=0;i<4;i++){let v=cur[i]-prev[i];v=v<0?~(v<<1):v<<1;while(v>=0x20){out+=String.fromCharCode((0x20|(v&0x1f))+63);v>>=5}out+=String.fromCharCode(v+63)}
+    prev.splice(0,4,...cur);
+  }
+  return out;
+}
+function decTrack(str){
+  const out=[];if(typeof str!=='string'||!str||str.length>60000||!/^[?-~]+$/.test(str))return out;
+  const cur=[0,0,0,0];let i=0;
+  while(i<str.length){
+    for(let k=0;k<4;k++){let sh=0,r=0,b;do{if(i>=str.length||sh>30)return out;b=str.charCodeAt(i++)-63;r|=(b&0x1f)<<sh;sh+=5}while(b>=0x20);cur[k]+=(r&1)?~(r>>1):(r>>1)}
+    const la=cur[0]/1e5,lo=cur[1]/1e5;
+    if(Math.abs(la)<=90&&Math.abs(lo)<=180&&cur[2]>=0)out.push([la,lo,cur[2],cur[3]>0&&cur[3]<=150?cur[3]:0]);
+  }
+  return out;
+}
+const trackCache=new WeakMap();
+function runTrack(r){if(!r||!r.trk)return [];let c=trackCache.get(r);if(!c||c.s!==r.trk){c={s:r.trk,p:decTrack(r.trk)};trackCache.set(r,c)}return c.p}
+// simplificação que respeita o TEMPO: mede o desvio em relação a onde o carro estaria naquele segundo (preserva paradas e acelerações)
+function tdtr(pts,eps){
+  if(pts.length<3)return pts.slice();
+  const kx=111320*Math.cos(pts[0][0]*Math.PI/180),ky=110540,P=pts.map(p=>[p[1]*kx,p[0]*ky,p[2]]);
+  const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;const st=[[0,pts.length-1]];
+  while(st.length){
+    const [a,b]=st.pop();let max=0,idx=-1;const dt=P[b][2]-P[a][2];
+    for(let i=a+1;i<b;i++){const f=dt>0?(P[i][2]-P[a][2])/dt:0;const d=Math.hypot(P[i][0]-(P[a][0]+f*(P[b][0]-P[a][0])),P[i][1]-(P[a][1]+f*(P[b][1]-P[a][1])));if(d>max){max=d;idx=i}}
+    if(max>eps&&idx>0){keep[idx]=1;st.push([a,idx],[idx,b])}
+  }
+  return pts.filter((_,i)=>keep[i]);
+}
+function simplifyTrack(raw,maxPts=900){let eps=8,out=tdtr(raw,eps);for(let i=0;i<10&&out.length>maxPts;i++){eps*=1.6;out=tdtr(raw,eps)}return out}
+
+// --- ruas da região (OpenStreetMap/Overpass) guardadas no aparelho por 30 dias ---
+// Antes: uma consulta por posição a cada ~150 m; se uma falhasse (sinal fraco, servidor cheio), a placa ficava vazia e não havia alerta.
+// Agora: baixa as ruas do quadrado de ~1 km onde você está, guarda e procura a rua localmente a cada leitura do GPS.
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+const ROAD_CACHE='garagem-vias-v1',ROAD_Z=15,ROAD_TTL=30*864e5;
+const ROAD={mem:new Map(),pending:new Set(),chain:Promise.resolve(),nextTry:0,fails:0,srv:0};
+const ROAD_TAGS=['highway','maxspeed','maxspeed:forward','maxspeed:backward','name','ref','oneway','dual_carriageway','surface'];
+const roadKey=(lat,lon)=>tileXY(lat,lon,ROAD_Z).join('/');
+function tileBox(key,padM=60){
+  const [x,y]=key.split('/').map(Number),n=2**ROAD_Z,la=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;
+  const north=la(y),south=la(y+1),west=x/n*360-180,east=(x+1)/n*360-180,py=padM/110540,px=padM/(111320*Math.cos(north*Math.PI/180));
+  return [south-py,west-px,north+py,east+px].map(v=>v.toFixed(5));
+}
+const roadUrl=key=>new URL('./__vias/'+key,location.href).href;
+async function readRoadCache(key){try{const c=await caches.open(ROAD_CACHE);const r=await c.match(roadUrl(key));return r?await r.json():null}catch(e){return null}}
+async function writeRoadCache(key,obj){try{const c=await caches.open(ROAD_CACHE);await c.put(roadUrl(key),new Response(JSON.stringify(obj),{headers:{'Content-Type':'application/json'}}));const ks=await c.keys();if(ks.length>400)await c.delete(ks[0])}catch(e){}}
+function putRoad(key,ways){
+  for(const w of ways){let a=90,b=180,c=-90,d=-180;for(let i=0;i<w.g.length;i+=2){a=Math.min(a,w.g[i]);c=Math.max(c,w.g[i]);b=Math.min(b,w.g[i+1]);d=Math.max(d,w.g[i+1])}w.b=[a,b,c,d]}
+  ROAD.mem.delete(key);ROAD.mem.set(key,ways);if(ROAD.mem.size>40)ROAD.mem.delete(ROAD.mem.keys().next().value);
+}
+async function loadRoad(key){
+  const cached=await readRoadCache(key);
+  if(cached&&Array.isArray(cached.w)){putRoad(key,cached.w);if(Date.now()-cached.t<ROAD_TTL)return}
+  if(navigator.onLine===false||Date.now()<ROAD.nextTry){if(!cached)ta.limit.status='erro';return}
+  const q=`[out:json][timeout:20];way(${tileBox(key).join(',')})[highway~"^(${HW_RE})$"];out tags geom qt;`;
+  for(let k=0;k<OVERPASS.length;k++){
+    const srv=(ROAD.srv+k)%OVERPASS.length,ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+    try{
+      const r=await fetch(OVERPASS[srv],{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal,referrerPolicy:'strict-origin-when-cross-origin',credentials:'omit'});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const js=await r.json();if(!Array.isArray(js.elements)||(js.remark&&!js.elements.length))throw new Error('resposta incompleta');
+      const ways=js.elements.filter(e=>e.type==='way'&&Array.isArray(e.geometry)&&e.geometry.length>1).map(e=>{const t={};ROAD_TAGS.forEach(n=>{if(e.tags&&e.tags[n])t[n]=String(e.tags[n]).slice(0,80)});return {i:e.id,t,g:e.geometry.filter(Boolean).flatMap(p=>[Math.round(p.lat*1e5)/1e5,Math.round(p.lon*1e5)/1e5])}});
+      putRoad(key,ways);ROAD.srv=srv;ROAD.fails=0;ROAD.nextTry=0;ta.limit.status='ok';writeRoadCache(key,{t:Date.now(),w:ways});return;
+    }catch(e){}finally{clearTimeout(tm)}
+  }
+  ROAD.fails++;ROAD.nextTry=Date.now()+Math.min(60000,5000*2**Math.min(ROAD.fails,4));if(!cached)ta.limit.status='erro';
+}
+function requestRoad(key){
+  if(ROAD.mem.has(key)||ROAD.pending.has(key)||(ROAD.fails&&Date.now()<ROAD.nextTry))return;
+  ROAD.pending.add(key);   // uma consulta por vez, para respeitar o servidor gratuito
+  ROAD.chain=ROAD.chain.then(()=>loadRoad(key)).catch(()=>{}).then(()=>{ROAD.pending.delete(key);if(ta.lastFix)limitOnFix(ta.lastFix);updateGauge()});
+}
+function nearestRoad(ways,pt,head){
+  const kx=111320*Math.cos(pt.lat*Math.PI/180),ky=110540,my=45/ky,mx=45/kx;let best=null;
+  for(const w of ways){
+    const b=w.b;if(pt.lat<b[0]-my||pt.lat>b[2]+my||pt.lon<b[1]-mx||pt.lon>b[3]+mx)continue;
+    const g=w.g;
+    for(let i=2;i<g.length;i+=2){
+      const ax=(g[i-1]-pt.lon)*kx,ay=(g[i-2]-pt.lat)*ky,bx=(g[i+1]-pt.lon)*kx,by=(g[i]-pt.lat)*ky,dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy;
+      let t=l2?-(ax*dx+ay*dy)/l2:0;t=Math.max(0,Math.min(1,t));let d=Math.hypot(ax+t*dx,ay+t*dy);if(d>40)continue;
+      if(Number.isFinite(head)){let df=Math.abs(Math.atan2(dx,dy)*180/Math.PI-head)%180;df=Math.min(df,180-df);if(df>40)d+=25}
+      if(!best||d<best.d)best={d,w};
+    }
+  }
+  return best?best.w:null;
+}
+function roadLimit(w){
+  const t=w.t||{},dir=[parseMaxspeed(t['maxspeed:forward']),parseMaxspeed(t['maxspeed:backward'])].filter(Boolean);
+  const v=parseMaxspeed(t.maxspeed)||(dir.length?Math.min(...dir):null);
+  return {...(v?{value:v,src:'osm'}:{value:ctbDefault(t),src:'ctb'}),name:t.name||t.ref||''};
+}
+function limitOnFix(fix){
+  ta.lastFix=fix;if(!ta.limitOnline)return;
+  const L=ta.limit,key=roadKey(fix.lat,fix.lon),raw=ta.gps&&ta.gps.raw||[],n=raw.length;
+  let head=Number.isFinite(fix.head)?fix.head:NaN;
+  if(!Number.isFinite(head)&&n>=2)head=bearing({lat:raw[n-2][0],lon:raw[n-2][1]},{lat:raw[n-1][0],lon:raw[n-1][1]});
+  requestRoad(key);
+  if(Number.isFinite(head)&&ROAD.mem.has(key)){const r=head*Math.PI/180;requestRoad(roadKey(fix.lat+500*Math.cos(r)/110540,fix.lon+500*Math.sin(r)/(111320*Math.cos(fix.lat*Math.PI/180))))} // adianta a próxima região
+  const ways=ROAD.mem.get(key);
+  if(!ways){if(L.at&&haversine(L.at,fix)>200){L.auto=null;L.wayId=null}return}
+  const w=nearestRoad(ways,fix,head);
+  if(!w){L.miss=(L.miss||0)+1;if(L.miss>=4){L.auto=null;L.wayId=null;L.status='semvia'}return}
+  L.miss=0;L.status='ok';L.at={lat:fix.lat,lon:fix.lon};
+  if(w.i!==L.wayId){
+    if(L.wayId&&L.cand!==w.i){L.cand=w.i;return}          // troca de rua só depois de 2 leituras seguidas (evita piscar nos cruzamentos)
+    if(L.wayId&&L.manual)L.manual=null;                    // entrou em outra rua: volta ao automático
+    L.wayId=w.i;L.auto=roadLimit(w);checkSpeedAlert();
+  }
+  L.cand=null;
+}
+function limitStatusText(){const L=ta.limit;if(!ta.limitOnline)return 'DEFINIR';return L.status==='erro'?'SEM REDE':L.status==='semvia'?'SEM DADOS':ROAD.pending.size||ta.state==='running'?'BUSCANDO':'DEFINIR'}
+
+// --- alerta sonoro: bipe forte, com reativação do áudio e som reserva ---
+let taAudio=null,taWav=null;
+const BEEP={f:[1480,1975],n:4,on:.26,gap:.12};
+function taAudioUnlock(){try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!taAudio||taAudio.state==='closed')taAudio=new AC();if(taAudio.state!=='running')taAudio.resume().catch(()=>{})}catch(e){}}
+function beepWeb(ctx){
+  const t0=ctx.currentTime+.03,cp=ctx.createDynamicsCompressor(),g=ctx.createGain();cp.threshold.value=-10;cp.ratio.value=8;g.gain.value=0;g.connect(cp).connect(ctx.destination);
+  BEEP.f.forEach(f=>{const o=ctx.createOscillator();o.type='square';o.frequency.value=f;o.connect(g);o.start(t0);o.stop(t0+BEEP.n*(BEEP.on+BEEP.gap)+.1)});
+  for(let i=0;i<BEEP.n;i++){const a=t0+i*(BEEP.on+BEEP.gap);g.gain.setValueAtTime(0,a);g.gain.linearRampToValueAtTime(.5,a+.008);g.gain.setValueAtTime(.5,a+BEEP.on-.015);g.gain.linearRampToValueAtTime(0,a+BEEP.on)}
+}
+function beepFile(){ // mesmo bipe como arquivo WAV gerado no aparelho; usado quando o áudio do navegador está travado
+  if(!taWav){
+    const sr=22050,len=Math.ceil(sr*BEEP.n*(BEEP.on+BEEP.gap)),buf=new ArrayBuffer(44+len*2),v=new DataView(buf),ws=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+    ws(0,'RIFF');v.setUint32(4,36+len*2,true);ws(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,len*2,true);
+    for(let i=0;i<len;i++){const t=i/sr,on=t%(BEEP.on+BEEP.gap)<BEEP.on;const s=on?BEEP.f.reduce((x,f)=>x+(Math.sin(2*Math.PI*f*t)>0?.45:-.45),0):0;v.setInt16(44+i*2,s*32000,true)}
+    taWav=new Audio(URL.createObjectURL(new Blob([buf],{type:'audio/wav'})));
+  }
+  taWav.currentTime=0;taWav.volume=1;return taWav.play();
+}
+async function taBeep(force){
+  if(!ta.sound&&!force)return;
+  try{if(navigator.vibrate)navigator.vibrate([250,100,250,100,250])}catch(e){}
+  ta.beeps=(ta.beeps||0)+1;musicDuck(true);clearTimeout(ta.duckT);ta.duckT=setTimeout(()=>musicDuck(false),BEEP.n*(BEEP.on+BEEP.gap)*1000+250);
+  taAudioUnlock();
+  if(taAudio&&taAudio.state!=='running')await Promise.race([taAudio.resume().catch(()=>{}),new Promise(r=>setTimeout(r,250))]);
+  if(taAudio&&taAudio.state==='running'){
+    const t=taAudio.currentTime;beepWeb(taAudio);ta.beepVia='web';
+    setTimeout(()=>{if(taAudio&&taAudio.currentTime===t){try{taAudio.close()}catch(e){}taAudio=null;ta.beepVia='arquivo';beepFile().catch(()=>{})}},180); // relógio parado = áudio travado
+  }else{ta.beepVia='arquivo';beepFile().catch(()=>{ta.beepVia='falhou'})}
+}
+
+// --- modo fantasma: até 3 viagens gravadas do mesmo trajeto correm no mapa ---
+const GHOST_COLORS=['#ff5fd2','#5dfc9a','#ffb02e'];
+const CAR_SVG='<svg viewBox="0 0 40 72" width="26" height="47" aria-hidden="true"><path class="gc-shadow" d="M9 8Q20-1 31 8l4 18v30q0 10-7 12H12q-7-2-7-12V26z"/><path class="gc-body" d="M10 9Q20 1 30 9l3 15q1 4 1 8v22q0 11-6 13H12q-6-2-6-13V32q0-4 1-8z"/><path class="gc-line" d="M16 6l-1 16M24 6l1 16"/><path class="gc-glass" d="M11 27q9-6 18 0l-2 9H13zM13 53h14l1.5 6q-8.500 3-17 0z"/><path class="gc-roof" d="M13 37h14v15H13z"/><path class="gc-light" d="M9 11l5-4 1 4-5 5zM31 11l-5-4-1 4 5 5z"/><path class="gc-wing" d="M4 62h32v5H4z"/><path class="gc-glass" d="M6 29l4 3v18l-4 2zM34 29l-4 3v18l4 2z"/></svg>';
+function distToTrack(tr,pt,from=0,to=tr.length-1){ // menor distância (m) e o tempo do fantasma naquele ponto
+  const kx=111320*Math.cos(pt.lat*Math.PI/180),ky=110540;let best={d:Infinity,t:0,i:0};
+  for(let i=Math.max(1,from);i<=Math.min(tr.length-1,to);i++){
+    const a=tr[i-1],b=tr[i],ax=(a[1]-pt.lon)*kx,ay=(a[0]-pt.lat)*ky,dx=(b[1]-a[1])*kx,dy=(b[0]-a[0])*ky,l2=dx*dx+dy*dy;
+    let f=l2?-(ax*dx+ay*dy)/l2:0;f=Math.max(0,Math.min(1,f));const d=Math.hypot(ax+f*dx,ay+f*dy);
+    if(d<best.d)best={d,t:a[2]+f*(b[2]-a[2]),i};
+  }
+  return best;
+}
+function trackAt(tr,t){ // posição, rumo, velocidade e limite gravado no segundo t
+  const n=tr.length;if(t<=tr[0][2])return {lat:tr[0][0],lon:tr[0][1],i:1};
+  if(t>=tr[n-1][2])return {lat:tr[n-1][0],lon:tr[n-1][1],i:n-1,end:true};
+  let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(tr[m][2]<=t)lo=m;else hi=m}
+  const a=tr[lo],b=tr[hi],f=(t-a[2])/((b[2]-a[2])||1);return {lat:a[0]+f*(b[0]-a[0]),lon:a[1]+f*(b[1]-a[1]),i:hi};
+}
+function ghostState(tr,t){
+  const p=trackAt(tr,t),a=trackAt(tr,Math.max(0,t-3)),b=trackAt(tr,t+3),end=tr[tr.length-1][2],dt=Math.min(end,t+3)-Math.max(0,t-3),d=haversine(a,b);
+  return {...p,kmh:p.end||dt<=0?0:d/dt*3.6,head:d>3?bearing(a,b):null,lim:tr[p.i][3]||0};
+}
+const ghostable=()=>timedRuns().filter(r=>runTrack(r).length>1&&r.durationMs>=10000);
+function pickGhosts(runs){
+  const byT=[...runs].sort((a,b)=>a.durationMs-b.durationMs),avg=runs.reduce((s,r)=>s+r.durationMs,0)/runs.length,out=[];
+  const add=(r,tag)=>{if(r&&out.length<3&&!out.some(x=>x.run.id===r.id))out.push({run:r,tag})};
+  add(byT[0],'MELHOR');add([...runs].sort((a,b)=>String(b.startAt).localeCompare(String(a.startAt)))[0],'ULTIMA');
+  add([...runs].sort((a,b)=>Math.abs(a.durationMs-avg)-Math.abs(b.durationMs-avg)).find(r=>!out.some(x=>x.run.id===r.id)),'MEDIA');
+  return out;
+}
+// Escolha automática: trajetos que começam onde você está (até 200 m); durante a viagem ficam só os que combinam com o caminho que você fez.
+function evalGhosts(pos){
+  if(!ta.ghostsOn){setGhosts(null,[]);return}
+  const mine=(ta.gps&&ta.gps.raw||[]),start=ta.state==='running'&&mine.length?{lat:mine[0][0],lon:mine[0][1]}:pos;if(!start)return;
+  const step=Math.max(1,Math.floor(mine.length/40)),sample=ta.state==='running'?mine.filter((_,i)=>i%step===0||i>=mine.length-3):[];
+  const groups=new Map();
+  for(const r of ghostable()){
+    const tr=runTrack(r);if(haversine(start,{lat:tr[0][0],lon:tr[0][1]})>200)continue;
+    const k=routeKey(r.from,r.to),g=groups.get(k)||{k,runs:[],ok:false};g.runs.push(r);
+    if(!g.ok){const near=sample.map(p=>distToTrack(tr,{lat:p[0],lon:p[1]}).d<=90),last=near.slice(-3);g.ok=!near.length||(near.filter(Boolean).length>=near.length*.8&&(last.length<3||last.some(Boolean)))}
+    groups.set(k,g);
+  }
+  const ok=[...groups.values()].filter(g=>g.ok);
+  let g=ok.find(x=>x.k===ta.ghostRoute&&ta.state==='running');
+  if(!g)g=ok.sort((a,b)=>b.runs.length-a.runs.length||String(b.runs[b.runs.length-1].startAt).localeCompare(String(a.runs[a.runs.length-1].startAt)))[0];
+  setGhosts(g?g.k:null,g?pickGhosts(g.runs):[]);
+}
+function setGhosts(route,list){
+  const same=route===ta.ghostRoute&&list.map(x=>x.run.id).join()===ta.ghosts.map(x=>x.run.id).join();
+  if(!same){clearGhostMarkers();ta.ghostRoute=route;ta.ghosts=list.map((x,i)=>({...x,color:GHOST_COLORS[i],track:runTrack(x.run),idx:1,delta:null}))}
+  renderGhostInfo();
+}
+function clearGhostMarkers(){(ta.ghosts||[]).forEach(g=>{if(g.mk){try{g.mk.remove()}catch(e){}g.mk=null}})}
+function ghostMarker(g){
+  const L=window.L;const el=document.createElement('div');el.className='gh';el.style.setProperty('--gc',g.color);
+  el.innerHTML=`<div class="gh-warn" hidden></div><div class="gh-car">${CAR_SVG}</div><div class="gh-tag">${g.tag}</div>`;
+  g.mk=L.marker([g.track[0][0],g.track[0][1]],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false}).addTo(ta.map);g.el=el;
+}
+function ghostTick(){
+  if(ta.state!=='running'||!ta.ghosts.length)return;
+  const now=Date.now(),t=(now-ta.startAt)/1000,look=now-(ta.ghostLook||0)>1000;if(look)ta.ghostLook=now;
+  const placed=[];
+  for(const g of ta.ghosts){
+    const s=ghostState(g.track,t);let lim=s.lim;
+    if(!lim&&look){const ways=ROAD.mem.get(roadKey(s.lat,s.lon)),w=ways&&nearestRoad(ways,s,s.head===null?NaN:s.head);g.roadLim=w?roadLimit(w).value:0} // viagem antiga, sem limite gravado: usa as ruas já baixadas
+    lim=lim||g.roadLim||0;g.over=!s.end&&lim>0&&s.kmh>lim+2;g.done=!!s.end;g.kmh=Math.round(s.kmh);g.lim=lim;
+    if(look&&ta.lastFix){const near=distToTrack(g.track,ta.lastFix,g.idx-4,g.idx+80);if(near.d<=120){g.idx=near.i;g.delta=t-near.t}else{const all=distToTrack(g.track,ta.lastFix);if(all.d<=60){g.idx=all.i;g.delta=t-all.t}else g.delta=null}}
+    if(!ta.map)continue;
+    if(!g.mk)ghostMarker(g);
+    g.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)g.el.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;
+    g.el.classList.toggle('done',g.done);
+    const px=ta.map.latLngToContainerPoint([s.lat,s.lon]),near=placed.filter(q=>Math.hypot(q.x-px.x,q.y-px.y)<48).length;placed.push(px);
+    g.el.style.setProperty('--gi',near);g.el.classList.toggle('stacked',near>0); // fantasmas colados: empilha os avisos
+    const w=g.el.querySelector('.gh-warn');w.hidden=!g.over;if(g.over)w.textContent=`⚠ ${g.kmh} · limite ${lim}`;
+  }
+  if(look)renderGhostInfo();
+}
+function renderGhostInfo(){
+  const box=$('#taGhosts'),info=$('#taGhostInfo');if(!box)return;
+  if(info){const r=ta.ghosts[0]&&ta.ghosts[0].run;info.textContent=!ta.ghostsOn?'Fantasmas desligados.':r?`${ta.ghosts.length} fantasma(s): ${r.from} → ${r.to}`:ghostable().length?'Fantasmas: nenhum trajeto gravado começa aqui.':'Fantasmas: grave uma viagem com o percurso para ter o primeiro.'}
+  if(ta.state!=='running'||!ta.ghosts.length){box.hidden=true;box.innerHTML='';return}
+  box.hidden=false;
+  box.innerHTML=ta.ghosts.map(g=>{const d=g.delta,cls=d===null?'':d<=0?'ahead':'behind';return `<div class="gh-chip ${g.over?'over':''}" style="--gc:${g.color}"><i></i><span>${g.tag}</span><b class="${cls}">${g.done&&d===null?'CHEGOU':d===null?'--':esc(fmtDiff(d*1000).replace('−','-'))}</b>${g.over?'<em>⚠</em>':''}</div>`}).join('');
+}
+function idlePosition(){ // posição antes da largada: centraliza o mapa, mostra o limite e escolhe os fantasmas
+  if(!('geolocation' in navigator))return;
+  try{navigator.geolocation.getCurrentPosition(p=>{if(ta.state!=='idle'||$('#timeAttack').hidden)return;const f={lat:p.coords.latitude,lon:p.coords.longitude};ta.lastFix=f;taMapFix(f);if(p.coords.accuracy<=100)limitOnFix(f);evalGhosts(f);updateGauge()},()=>{},{enableHighAccuracy:true,timeout:12000,maximumAge:30000})}catch(e){}
+}
+function updateRoadSign(){
+  const el=$('#taRoad');if(!el)return;const lim=currentLimit();
+  el.querySelector('b').textContent=lim?String(lim.value):'--';el.classList.toggle('none',!lim);
+  el.querySelector('small').textContent=lim?((ta.limit.auto&&lim.src!=='manual'&&ta.limit.auto.name)||({manual:'definido por você'}[lim.src]||'')):limitStatusText().toLowerCase();
+  el.querySelector('em').hidden=!(lim&&lim.src==='ctb');
+  el.classList.toggle('over',$('#taGauge').classList.contains('over'));
+}
+
+// --- trilha gravada sobre o mapa (usa internet; sem conexão fica o desenho) ---
+let trackMaps=[];
+function purgeTrackMaps(){trackMaps=trackMaps.filter(t=>{if(t.el.isConnected&&t.el.getClientRects().length)return true;try{t.map.remove()}catch(e){}return false})}
+function trackSpeeds(pts){
+  const sp=[];for(let i=1;i<pts.length;i++){const dt=pts[i][2]-pts[i-1][2],d=haversine({lat:pts[i-1][0],lon:pts[i-1][1]},{lat:pts[i][0],lon:pts[i][1]});sp.push(dt>0?Math.min(d/dt*3.6,250):NaN)}
+  const v=sp.filter(Number.isFinite).sort((a,b)=>a-b),lo=v.length?v[Math.floor(v.length*.05)]:0,hi=v.length?v[Math.max(0,Math.ceil(v.length*.95)-1)]:0;
+  return {sp,lo,hi,col:x=>(!Number.isFinite(x)||hi-lo<3)?'hsl(200,85%,45%)':`hsl(${Math.round(Math.max(0,Math.min(1,(x-lo)/(hi-lo)))*130)},85%,42%)`};
+}
+const trackView=(track,o)=>track.length>1?`<div class="track-view"><div class="track-map" hidden><div class="track-map-el" role="img" aria-label="Mapa da trilha"></div><div class="track-map-c">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div></div>${trackSvg(track,o)}<p class="muted track-note" role="status">Carregando o mapa…</p></div>`:'';
+async function mountTrackMap(root,track){
+  const box=root&&root.querySelector('.track-map'),note=root&&root.querySelector('.track-note');if(!box||track.length<2)return;
+  const off=msg=>{note.textContent=msg};
+  if(navigator.onLine===false){off('Sem internet: mostrando só a trilha.');return}
+  try{await loadLeaflet()}catch(e){off('Não foi possível carregar o mapa: mostrando só a trilha.');return}
+  if(!root.isConnected)return;purgeTrackMaps();
+  const L=window.L,el=box.querySelector('.track-map-el');box.hidden=false;
+  const m=L.map(el,{zoomControl:true,attributionControl:false,preferCanvas:true,scrollWheelZoom:false,zoomSnap:.5}),ll=track.map(p=>[p[0],p[1]]);
+  m.fitBounds(L.latLngBounds(ll),{padding:[28,28],maxZoom:17,animate:false});
+  let okN=0,bad=0;
+  L.tileLayer(TILE_URL,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'}).on('tileload',()=>{if(!okN++){root.classList.add('with-map');off('')}}).on('tileerror',()=>{if(++bad>=3&&!okN){box.hidden=true;off('Sem imagens do mapa agora: mostrando só a trilha.');setTimeout(purgeTrackMaps,0)}}).addTo(m);
+  L.polyline(ll,{color:'#fff',weight:10,opacity:.9}).addTo(m);
+  const s=trackSpeeds(track);s.sp.forEach((v,i)=>L.polyline([ll[i],ll[i+1]],{color:s.col(v),weight:6,opacity:1,interactive:false}).addTo(m));
+  [[ll[0],'#12b76a'],[ll[ll.length-1],'#e5484d']].forEach(([p,c])=>L.circleMarker(p,{radius:8,color:'#fff',weight:3,fillColor:c,fillOpacity:1,interactive:false}).addTo(m));
+  trackMaps.push({el,map:m});
+}
+function toggleRunTrack(btn){
+  const row=btn.closest('.setting-row'),nx=row.nextElementSibling;
+  if(nx&&nx.classList.contains('track-box')){nx.remove();purgeTrackMaps();btn.textContent='Ver trilha';return}
+  const r=timedRuns().find(x=>x.id===btn.dataset.runTrack);if(!r)return;
+  row.insertAdjacentHTML('afterend','<div class="track-box">'+trackView(runTrack(r),{from:r.from,to:r.to})+'</div>');btn.textContent='Fechar trilha';
+  mountTrackMap(row.nextElementSibling.querySelector('.track-view'),runTrack(r));
+}
+
+// --- tocador: rádio de games, YouTube, Suno e arquivos do aparelho ---
+const RADIOS=[['game','Trilhas de jogos'],['ocremix','OverClocked ReMix'],['covers','Covers e bandas'],['all','Tudo misturado']];
+const YT='https://www.youtube-nocookie.com';
+const MU={cur:null,playing:false,idx:0,audio:null,frame:null,files:null,title:'',url:null};
+const musicLinks=()=>sanitizeMusic(data.settings.music);
+function sanitizeMusic(a){
+  const UU=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  return (Array.isArray(a)?a:[]).slice(0,60).map(m=>{
+    if(!m||typeof m!=='object'||typeof m.id!=='string')return null;
+    const b={id:m.id.slice(0,40),title:String(m.title||'').slice(0,80)};
+    if(m.type==='youtube'){const list=/^[\w-]{10,64}$/.test(m.list||'')?m.list:'',video=/^[\w-]{11}$/.test(m.video||'')?m.video:'';return list||video?{...b,type:'youtube',list,video}:null}
+    if(m.type==='suno'){const songs=(Array.isArray(m.songs)?m.songs:[]).filter(x=>UU.test(x)).slice(0,100);return songs.length?{...b,type:'suno',songs}:null}
+    if(m.type==='suno-list')return UU.test(m.list||'')?{...b,type:'suno-list',list:m.list}:null;
+    return null;
+  }).filter(Boolean);
+}
+function parseMusic(txt){
+  const s=String(txt||'').trim(),uu='[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+  const songs=[...new Set([...s.matchAll(new RegExp('suno\\.(?:com|ai)\\/(?:song|embed)\\/('+uu+')','gi'))].map(m=>m[1].toLowerCase()))];
+  if(songs.length)return {type:'suno',songs};
+  const pl=s.match(new RegExp('suno\\.(?:com|ai)\\/playlist\\/('+uu+')','i'));if(pl)return {type:'suno-list',list:pl[1].toLowerCase()};
+  if(/suno\.(com|ai)\//i.test(s))throw Error('Abra esse link no Suno e copie o endereço completo (suno.com/song/… ou suno.com/playlist/…).');
+  if(/(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(s)){
+    const list=(s.match(/[?&]list=([\w-]{10,64})/)||[])[1]||'',video=(s.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})(?![\w-])/)||[])[1]||'';
+    if(!list&&!video)throw Error('Esse link do YouTube não tem vídeo nem playlist. Abra a playlist ou o álbum e use Compartilhar > Copiar link.');
+    return {type:'youtube',list,video};
+  }
+  throw Error('Cole um link do YouTube, YouTube Music ou Suno.');
+}
+function musicDb(fn,mode='readonly'){return new Promise((res,rej)=>{const o=indexedDB.open('GaragemMusica',1);o.onupgradeneeded=()=>o.result.createObjectStore('files',{keyPath:'id'});o.onerror=()=>rej(o.error);o.onsuccess=()=>{const db=o.result,tx=db.transaction('files',mode),rq=fn(tx.objectStore('files'));tx.oncomplete=()=>{db.close();res(rq&&rq.result)};tx.onerror=tx.onabort=()=>{db.close();rej(tx.error)}}})}
+async function loadMusicFiles(){try{const ks=await musicDb(s=>s.getAll());MU.files=(ks||[]).map(({id,name,size})=>({id,name,size})).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{numeric:true}))}catch(e){MU.files=[]}}
+async function addMusicFiles(list){
+  let n=0;for(const f of list){if(!/^audio\//.test(f.type)&&!/\.(mp3|m4a|aac|ogg|opus|flac|wav)$/i.test(f.name))continue;try{await musicDb(s=>s.put({id:uid(),name:f.name.replace(/\.[^.]+$/,'').slice(0,120),size:f.size,blob:f}),'readwrite');n++}catch(e){notify('Falha ao guardar as músicas: falta espaço no aparelho.');break}}
+  await loadMusicFiles();if(n)notify(`${n} música(s) guardada(s) neste aparelho.`);
+}
+function musicAudio(){
+  if(!MU.audio){const a=new Audio();a.preload='none';a.addEventListener('playing',()=>{MU.playing=true;musicUi()});a.addEventListener('pause',()=>{MU.playing=false;musicUi()});a.addEventListener('ended',()=>{if(MU.cur&&MU.cur.kind==='radio'){const c=MU.cur;MU.playing=false;musicUi();setTimeout(()=>{if(MU.cur===c&&!MU.playing&&a.ended)musicPlay(c)},4000)}else musicNext()}); // rádio que caiu: reconecta na mesma estação
+    a.addEventListener('error',()=>{if(!a.getAttribute('src'))return;MU.playing=false;musicUi();notify(MU.cur&&MU.cur.kind==='radio'?'Falha ao abrir a rádio. Verifique a internet ou escolha outra estação.':'Não foi possível tocar este arquivo.')});MU.audio=a}
+  return MU.audio;
+}
+const ytCmd=(func,args=[])=>{try{MU.frame&&MU.frame.contentWindow.postMessage(JSON.stringify({event:'command',func,args}),YT)}catch(e){}};
+function musicDrop(){ // encerra a fonte atual
+  if(MU.audio){MU.audio.pause();MU.audio.removeAttribute('src');MU.audio.load()}
+  if(MU.url){URL.revokeObjectURL(MU.url);MU.url=null}
+  if(MU.frame){MU.frame.remove();MU.frame=null}
+  const b=$('#taMedia');if(b)b.hidden=true;$('#timeAttack').dataset.media='off';MU.playing=false;
+}
+function musicFrame(src,title){
+  const b=$('#taMedia');b.hidden=false;$('#timeAttack').dataset.media='on';
+  const f=document.createElement('iframe');f.title=title;f.setAttribute('allow','autoplay; encrypted-media');f.referrerPolicy='strict-origin-when-cross-origin';f.src=src;b.appendChild(f);MU.frame=f;return f;
+}
+async function musicPlay(cur,idx=0){
+  musicDrop();MU.cur=cur;MU.idx=idx;MU.title='';
+  try{localStorage.setItem('garagemTaMusic',JSON.stringify({kind:cur.kind,id:cur.id}))}catch(e){}
+  if(cur.kind==='radio'){const a=musicAudio();a.src=`https://relay.rainwave.cc/${cur.id}.mp3`;a.volume=.8;MU.title='Rainwave · '+RADIOS.find(r=>r[0]===cur.id)[1];a.play().catch(()=>{})}
+  else if(cur.kind==='files'){
+    if(!MU.files)await loadMusicFiles();if(!MU.files.length){MU.cur=null;musicUi();return}
+    MU.idx=(idx+MU.files.length)%MU.files.length;const f=MU.files[MU.idx];const rec=await musicDb(s=>s.get(f.id)).catch(()=>null);if(!rec)return;
+    const a=musicAudio();MU.url=URL.createObjectURL(rec.blob);a.src=MU.url;a.volume=.8;MU.title=f.name;a.play().catch(()=>{});
+  }else{
+    const m=musicLinks().find(x=>x.id===cur.id);if(!m){MU.cur=null;musicUi();return}
+    MU.title=m.title;
+    if(m.type==='youtube'){
+      const q=new URLSearchParams({enablejsapi:'1',playsinline:'1',rel:'0',autoplay:'1',origin:location.origin});if(m.list)q.set('list',m.list);
+      const f=musicFrame(`${YT}/embed/${m.video||'videoseries'}?${q}`,'YouTube: '+m.title);f.addEventListener('load',()=>{try{f.contentWindow.postMessage(JSON.stringify({event:'listening',id:'ta'}),YT)}catch(e){}});MU.playing=true;
+    }else if(m.type==='suno'){MU.idx=(idx+m.songs.length)%m.songs.length;musicFrame(`https://suno.com/embed/${m.songs[MU.idx]}`,'Suno: '+m.title);MU.title=m.title+(m.songs.length>1?` (${MU.idx+1}/${m.songs.length})`:'');MU.playing=true}
+    else{window.open(`https://suno.com/playlist/${m.list}`,'_blank','noopener');MU.cur=null}
+  }
+  if('mediaSession' in navigator&&MU.cur&&(cur.kind==='radio'||cur.kind==='files')){try{navigator.mediaSession.metadata=new MediaMetadata({title:MU.title,artist:'Garagem da Família'});[['play',musicToggle],['pause',musicToggle],['nexttrack',musicNext]].forEach(([k,f])=>navigator.mediaSession.setActionHandler(k,f))}catch(e){}}
+  musicUi();
+}
+const musicType=()=>MU.cur&&(MU.cur.kind==='link'?(musicLinks().find(x=>x.id===MU.cur.id)||{}).type:MU.cur.kind);
+function musicToggle(){
+  if(!MU.cur){openMusic();return}
+  const t=musicType();
+  if(t==='radio'){if(MU.playing)MU.audio.pause();else musicPlay(MU.cur)}          // rádio ao vivo: reabre no ponto atual
+  else if(t==='files'){if(MU.audio&&MU.audio.getAttribute('src')){MU.playing?MU.audio.pause():MU.audio.play().catch(()=>{})}else musicPlay(MU.cur,MU.idx)}
+  else if(t==='youtube'){if(!MU.frame){musicPlay(MU.cur);return}ytCmd(MU.playing?'pauseVideo':'playVideo');MU.playing=!MU.playing;musicUi()}
+  else if(MU.frame){musicDrop();musicUi()}else musicPlay(MU.cur,MU.idx);
+}
+function musicNext(){
+  if(!MU.cur)return;const t=musicType();
+  if(t==='radio')musicPlay({kind:'radio',id:RADIOS[(RADIOS.findIndex(r=>r[0]===MU.cur.id)+1)%RADIOS.length][0]});
+  else if(t==='youtube')ytCmd('nextVideo');else musicPlay(MU.cur,MU.idx+1);
+}
+function musicPause(){if(!MU.playing)return;const t=musicType();if(t==='radio'||t==='files')MU.audio.pause();else if(t==='youtube'){ytCmd('pauseVideo');MU.playing=false}else musicDrop();musicUi()}
+function musicDuck(on){if(MU.audio)MU.audio.volume=on?.08:.8;if(MU.frame&&musicType()==='youtube')ytCmd('setVolume',[on?8:80])}
+function onYtMessage(e){
+  if(e.origin!==YT||!MU.frame||e.source!==MU.frame.contentWindow)return;let m;try{m=JSON.parse(e.data)}catch(x){return}
+  const i=m&&m.info;
+  if(m.event==='infoDelivery'&&i){if(i.videoData&&i.videoData.title)MU.title=String(i.videoData.title).slice(0,120);if(typeof i.playerState==='number'&&[0,1,2].includes(i.playerState))MU.playing=i.playerState===1;musicUi()}
+  if(m.event==='onError'){notify('O dono deste vídeo não permite tocar fora do YouTube. Pulando.');ytCmd('nextVideo')}
+}
+function musicUi(){
+  const bar=$('#taMusic');if(!bar)return;const on=!!MU.cur;
+  $('#timeAttack').dataset.music=on?'on':'off';bar.hidden=!on;
+  $('#taMusicTitle').textContent=on?(MU.title||'Música'):'';
+  const p=$('#taMusicPlay');p.innerHTML=MU.playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';p.setAttribute('aria-label',MU.playing?'Pausar música':'Tocar música');
+}
+async function openMusic(){
+  if(!MU.files)await loadMusicFiles();
+  const box=$('#taMusicSheet'),links=musicLinks(),sel=(k,id)=>MU.cur&&MU.cur.kind===k&&MU.cur.id===id?' sel':'';
+  const label={youtube:'YouTube',suno:'Suno','suno-list':'Playlist do Suno (abre no Suno)'};
+  box.innerHTML=`<div class="sheet mu-sheet"><h2>Música da viagem</h2><p class="lp-note">Escolha antes de sair. Ao dirigir, use só a barra de cima.</p>
+  <h3>Rádio de games</h3><div class="mu-row">${RADIOS.map(([id,n])=>`<button type="button" class="btn small${sel('radio',id)}" data-mu-radio="${id}">${n}</button>`).join('')}</div><p class="lp-note">Rainwave, rádio gratuita e ao vivo. <a href="https://rainwave.cc" target="_blank" rel="noopener">rainwave.cc</a></p>
+  <h3>Meus links (YouTube e Suno)</h3>${links.map(m=>`<div class="mu-item"><button type="button" class="btn small${sel('link',m.id)}" data-mu-link="${esc(m.id)}"><b>${esc(m.title)}</b><small>${label[m.type]}${m.type==='suno'?` · ${m.songs.length} música(s)`:m.type==='youtube'&&m.list?' · playlist':''}</small></button><button type="button" class="btn small danger" data-mu-del="${esc(m.id)}" aria-label="Apagar ${esc(m.title)}">✕</button></div>`).join('')||'<p class="lp-note">Nenhum link salvo ainda.</p>'}
+  <form id="muForm"><label for="muUrl">Colar link (fica salvo)</label><textarea id="muUrl" rows="2" placeholder="Playlist, álbum ou vídeo do YouTube / YouTube Music, ou músicas do Suno (uma por linha)" required></textarea><input id="muName" maxlength="80" placeholder="Nome para identificar (ex.: Trilhas de corrida)" aria-label="Nome"><p class="mu-err" id="muErr" role="alert" hidden></p><button type="submit" class="btn primary small">Salvar link</button></form>
+  <h3>Músicas do celular</h3><p class="lp-note">${MU.files.length?`${MU.files.length} música(s), ${formatBytes(MU.files.reduce((s,f)=>s+(f.size||0),0))}. Tocam sem internet e não entram no backup.`:'Escolha arquivos MP3, M4A, OGG ou FLAC. Ficam guardados só neste aparelho.'}</p><div class="mu-row">${MU.files.length?`<button type="button" class="btn small${sel('files','all')}" data-mu-files>Tocar</button>`:''}<label class="btn small">Adicionar músicas<input type="file" id="muFiles" accept="audio/*,.mp3,.m4a,.ogg,.opus,.flac" multiple hidden></label>${MU.files.length?'<button type="button" class="btn small danger" data-mu-clear>Apagar todas</button>':''}</div>
+  <div class="lp-actions">${MU.cur?'<button type="button" class="btn" data-mu-off>Desligar música</button>':''}<button type="button" class="btn primary" data-mu-close>Pronto</button></div></div>`;
+  box.classList.add('open');
+  $('#muForm').onsubmit=e=>{e.preventDefault();try{const m=parseMusic($('#muUrl').value),names={youtube:'YouTube',suno:'Suno','suno-list':'Playlist do Suno'};data.settings.music=[...links,{id:uid(),title:$('#muName').value.trim()||`${names[m.type]} ${links.filter(x=>x.type===m.type).length+1}`,...m}];if(saveQuiet()!==false)openMusic()}catch(err){const x=$('#muErr');x.hidden=false;x.textContent=err.message}};
+  $('#muFiles').onchange=async e=>{await addMusicFiles([...e.target.files]);openMusic()};
+}
+async function onMusicClick(e){
+  const box=$('#taMusicSheet'),t=q=>e.target.closest(q),close=()=>box.classList.remove('open');
+  if(e.target===box||t('[data-mu-close]')){close();return}
+  let b;
+  if(b=t('[data-mu-radio]')){musicPlay({kind:'radio',id:b.dataset.muRadio});close()}
+  else if(b=t('[data-mu-link]')){musicPlay({kind:'link',id:b.dataset.muLink});close()}
+  else if(t('[data-mu-files]')){musicPlay({kind:'files',id:'all'});close()}
+  else if(b=t('[data-mu-del]')){if(MU.cur&&MU.cur.id===b.dataset.muDel){musicDrop();MU.cur=null;musicUi()}data.settings.music=musicLinks().filter(m=>m.id!==b.dataset.muDel);saveQuiet();openMusic()}
+  else if(t('[data-mu-clear]')){if(!await askConfirm('Apagar todas as músicas guardadas neste app? Os arquivos originais do celular não são afetados.'))return;if(MU.cur&&MU.cur.kind==='files'){musicDrop();MU.cur=null;musicUi()}await musicDb(s=>s.clear(),'readwrite').catch(()=>{});await loadMusicFiles();openMusic()}
+  else if(t('[data-mu-off]')){musicDrop();MU.cur=null;try{localStorage.removeItem('garagemTaMusic')}catch(x){}musicUi();close()}
+}
+function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem tocar sozinha
+  if(MU.cur)return;let c=null;try{c=JSON.parse(localStorage.getItem('garagemTaMusic')||'null')}catch(e){}
+  if(!c)return;
+  if(c.kind==='radio'&&RADIOS.some(r=>r[0]===c.id)){MU.cur={kind:'radio',id:c.id};MU.title='Rainwave · '+RADIOS.find(r=>r[0]===c.id)[1]}
+  else if(c.kind==='files'){MU.cur={kind:'files',id:'all'};MU.title='Músicas do celular'}
+  else if(c.kind==='link'){const m=musicLinks().find(x=>x.id===c.id);if(m){MU.cur={kind:'link',id:m.id};MU.title=m.title}}
+}
+function installV38(){
+  $('#taGhostToggle').addEventListener('click',()=>{if(ta.state!=='idle')return;ta.ghostsOn=!ta.ghostsOn;setPref('garagemTaGhosts',ta.ghostsOn);taOptionsUi();if(ta.ghostsOn){if(ta.lastFix)evalGhosts(ta.lastFix);else idlePosition()}else setGhosts(null,[])});
+  $('#taBeepTest').addEventListener('click',()=>{taBeep(true);notify('Se não ouviu o bipe, aumente o volume de mídia do celular.')});
+  $('#taMusicBtn').addEventListener('click',openMusic);$('#taMusicTitle').addEventListener('click',openMusic);
+  $('#taMusicPlay').addEventListener('click',musicToggle);$('#taMusicNext').addEventListener('click',musicNext);
+  $('#taMusicSheet').addEventListener('click',onMusicClick);$('#taRoad').addEventListener('click',openLimitPicker);
+  window.addEventListener('message',onYtMessage);
+  document.addEventListener('keydown',e=>{const b=$('#taMusicSheet');if(e.key==='Escape'&&b.classList.contains('open')&&!$('#confirmBack').classList.contains('open')){b.classList.remove('open');e.stopPropagation()}},true);
 }
 
 // --- tela sempre ligada ---
@@ -954,7 +1309,7 @@ function updateTaView(){
   const tileProblem=!!(ta.map&&TA_MAP.tileErr>=3);
   // no modo mapa a linha de GPS só aparece quando há algo a avisar (mantém o mapa livre)
   gpsEl.classList.toggle('ta-quiet',!!ta.useMap&&(ta.state==='idle'?(!!ta.map&&!tileProblem):(!!g&&g.status==='on'&&!g.gaps&&!tileProblem)));
-  if(!g||ta.state==='idle'){gpsEl.textContent=ta.useMap?(ta.map?'Mapa ao vivo ligado (usa internet).':'Carregando o mapa…')+(ta.map&&TA_MAP.tileErr>=3?' Sem imagens: sem internet.':''):'A distância é medida pelo GPS do aparelho, sem enviar nada.';return}
+  if(!g||ta.state==='idle'){gpsEl.textContent=ta.useMap?(ta.map?'Mapa ao vivo ligado (usa internet).':'Carregando o mapa…')+(ta.map&&TA_MAP.tileErr>=3?' Sem imagens: sem internet.':''):'Distância medida pelo GPS do próprio aparelho.';return}
   const km=g.meters/1000,h=el/3600000;
   const lab={wait:'GPS: aguardando sinal…',weak:`GPS: sinal fraco (±${Math.round(g.acc||0)} m)`,on:`GPS ±${Math.round(g.acc||0)} m`,denied:'GPS desligado: permissão negada',error:`GPS: ${g.error||'indisponível'}`,off:'GPS desligado'}[g.status]||'';
   gpsEl.textContent=(g.fixes?`${fmtKm(km)} km · média ${h>0?Math.round(km/h):0} km/h · `:'')+lab+(g.gaps?` · ${g.gaps} intervalo(s) sem sinal`:'')+(ta.map&&TA_MAP.tileErr>=3?' · mapa sem imagens (sem internet)':'');
@@ -970,23 +1325,26 @@ function openTimeAttack(){
   if(!activeVehicles().length){notify('Cadastre um veículo antes de usar o cronômetro de trajeto.');return}
   if(ta.state==='finished'&&ta.pending){showTa();return}
   try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
-  ta.useMap=false;ta.mapFixed=false;taMapApplyUi();   // o mapa SEMPRE começa desligado
-  ta.limitOnline=false;ta.limit={manual:null,auto:null,status:''};resetTaRunState();   // limite online também começa desligado
+  // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
+  ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);
+  ta.mapFixed=false;ta.lastFix=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
   buildGauge();taOptionsUi();
   try{ta.gaugeMini=localStorage.getItem('garagemTaGaugeMini')==='1'}catch(e){ta.gaugeMini=false}
   $('#timeAttack').dataset.gauge=ta.gaugeMini?'mini':'full';
-  setTaState('idle');showTa();
+  setTaState('idle');showTa();restoreMusicChoice();musicUi();renderGhostInfo();
+  if(ta.useMap)taMapOn();
+  if(ta.useMap||ta.limitOnline||(ta.ghostsOn&&ghostable().length))idlePosition();
   const v=activeVehicle();$('#taVehicle').textContent=v?v.name:'';
 }
 function showTa(){const r=$('#timeAttack');r.hidden=false;document.documentElement.classList.add('ta-open');applyTaOrientation();setTimeout(()=>{const b=r.querySelector('.ta-actions button:not([hidden])');b&&b.focus()},40)}
-function hideTa(){ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
+function hideTa(){musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
 function startTa(){
   const v=activeVehicle();ta.vehicleId=v?.id||null;ta.startKm=v?(currentOdometer(v.id)||null):null;
   ta.startAt=Date.now();ta.endAt=0;ta.pending=null;
   taAudioUnlock();resetTaRunState();
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
-  clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick()},250);
+  clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
   if(ta.orient==='landscape'&&!ta.locked)setTaOrientation('landscape');
 }
 function stopTa(){
@@ -995,7 +1353,9 @@ function stopTa(){
   const g=ta.gps||{};
   ta.pending={startAt:ta.startAt,endAt:ta.endAt,durationMs:ta.endAt-ta.startAt,vehicleId:ta.vehicleId,startKm:ta.startKm,
     gpsKm:g.fixes>1&&g.meters>0?Math.round(g.meters/100)/10:null,gpsGaps:g.gaps||0,gpsCoverage:ta.endAt>ta.startAt?Math.max(0,Math.min(1,1-(g.gapMs||0)/(ta.endAt-ta.startAt))):null};
-  ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];
+  if(g.raw&&g.raw.length>1&&ta.lastFix)g.raw.push([ta.lastFix.lat,ta.lastFix.lon,ta.pending.durationMs/1000,g.raw[g.raw.length-1][3]]); // fecha a trilha no instante da parada
+  ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);
+  musicPause();
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
   ta.speed=NaN;updateGauge();
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
@@ -1056,7 +1416,7 @@ function openTaSaveForm(){
   <div class="field full"><label for="ta-vehicle">Veículo</label><select id="ta-vehicle">${vs.map(x=>`<option value="${esc(x.id)}" ${x.id===p.vehicleId?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>
   <div class="field full"><label for="ta-km-start">Km na saída (registrado no app) *</label><input id="ta-km-start" type="number" min="0" step="1" inputmode="numeric" required value="${p.startKm||''}"><small>${p.startKm?'Último odômetro registrado. Corrija se não for o que o carro marcava na saída.':'O app ainda não tem odômetro deste carro: informe o km da saída.'}</small></div>
   <div class="field full" id="taOdoBox"></div>
-  ${p.track&&p.track.length>1?`<div class="field full"><label class="checkline"><input type="checkbox" id="ta-keep-track" checked> Guardar o percurso (${p.track.length} pontos) para ver a trilha depois</label><small>As coordenadas ficam só neste aparelho e entram no backup. Desmarque se não quiser registrar os lugares por onde passou.</small></div>`:''}
+  ${p.track&&p.track.length>1?`<div class="field full"><label class="checkline"><input type="checkbox" id="ta-keep-track" checked> Guardar o percurso (${p.track.length} pontos) para ver a trilha no mapa e correr contra o fantasma</label><small>As coordenadas ficam só neste aparelho e entram no backup. Desmarque se não quiser registrar os lugares por onde passou.</small></div>`:''}
   <div class="field full"><label for="ta-notes">Observações</label><input id="ta-notes" maxlength="200" placeholder="Ex.: chuva, trânsito na marginal"></div></div>
   <div class="form-actions"><button type="button" class="btn danger" id="taDiscard">Descartar</button><button type="submit" class="btn primary">Salvar trajeto</button></div></form>`);
   const upd=()=>{$('#taRecord').textContent=taRecordLine($('#ta-from').value,$('#ta-to').value)};
@@ -1089,7 +1449,7 @@ async function saveTaRun(){
   const odoKm=endKm-startKm;
   if(ta.odoMode==='edit'&&p.gpsKm&&Math.abs(odoKm-p.gpsKm)>Math.max(5,p.gpsKm*.3)&&!await askConfirm(`Pelo odômetro informado, o trajeto teve ${odoKm} km, mas o GPS mediu ${fmtKm(p.gpsKm)} km. Confira se digitou certo. Salvar assim mesmo?`))return;
   const appKm=currentOdometer(vehicleId)||0;
-  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm,endKm,odoCheck:est===null?'digitado':ta.odoMode==='ok'?'confirmado':'corrigido',maxKmh:p.maxKmh,avgKmh:p.durationMs>0?Math.round((odoKm||p.gpsKm||0)/(p.durationMs/3600000)):null,notes:$('#ta-notes').value.trim(),track:($('#ta-keep-track')&&$('#ta-keep-track').checked&&p.track)?p.track:[],tripId:'',createdAt:new Date().toISOString()};
+  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm,endKm,odoCheck:est===null?'digitado':ta.odoMode==='ok'?'confirmado':'corrigido',maxKmh:p.maxKmh,avgKmh:p.durationMs>0?Math.round((odoKm||p.gpsKm||0)/(p.durationMs/3600000)):null,notes:$('#ta-notes').value.trim(),trk:($('#ta-keep-track')&&$('#ta-keep-track').checked&&p.track&&p.track.length>1)?encTrack(p.track):'',overSec:p.overSec||0,overMax:p.overMax||0,tripId:'',createdAt:new Date().toISOString()};
   const before=routeSummary(routeRuns(from,to));
   data.timedRuns=timedRuns();
   // toda cronometragem vira uma Viagem; a chegada passa a ser o odômetro do carro
@@ -1102,13 +1462,15 @@ async function saveTaRun(){
   ta.pending=null;setTaState('idle');hideTa();refreshAll();
   showTaResult(run,before);
 }
+const overNote=r=>`<p class="over-note">⚠ Acima do limite da via por ${fmtDur(r.overSec*1000)}${r.overMax?` (até ${Math.round(r.overMax)} km/h acima)`:''}.</p>`;
 function showTaResult(run,before){
   const dist=run.endKm!=null&&run.endKm>run.startKm?run.endKm-run.startKm:run.gpsKm;
   const src=run.endKm!=null&&run.endKm>run.startKm?'pelo odômetro':'pelo GPS';
   let cmp;
   if(!before)cmp='<p class="ta-cmp">Primeiro tempo registrado neste trajeto.</p>';
   else{const d=run.durationMs-before.best.durationMs;cmp=d<0?`<p class="ta-cmp best">Novo recorde do trajeto · ${esc(fmtDiff(d))}</p><p class="muted">Melhor anterior: ${fmtDur(before.best.durationMs)} (${fmtDate(runDate(before.best))}).</p>`:`<p class="ta-cmp">${esc(fmtDiff(d))} em relação ao melhor tempo</p><p class="muted">Melhor: ${fmtDur(before.best.durationMs)} em ${fmtDate(runDate(before.best))} · média anterior: ${fmtDur(before.avg)} em ${before.count} tempo(s).</p>`}
-  openModal('Trajeto registrado',`<div class="ta-result"><span class="eyebrow">Trajeto feito</span><h3>De ${esc(run.from)} para ${esc(run.to)}</h3><div class="ta-result-time">${fmtDur(run.durationMs)}</div><p class="muted">${fmtDate(runDate(run))} · saída ${fmtClock(Date.parse(run.startAt))} · chegada ${fmtClock(Date.parse(run.endAt))} · ${esc(vehicleName(run.vehicleId))}</p>${dist?`<p>${fmtKm(dist)} km ${src} · média ${Math.round(dist/(run.durationMs/3600000))} km/h${run.maxKmh?` · máxima ${run.maxKmh} km/h`:''}</p>`:''}<p class="muted">Viagem registrada · odômetro ${Number(run.endKm).toLocaleString('pt-BR')} km (${esc(run.odoCheck)}).${esc(ta.lastOdoMsg||'')}</p>${cmp}${run.track&&run.track.length>1?trackSvg(run.track,{from:run.from,to:run.to}):''}</div><div class="form-actions"><button type="button" class="btn" data-page="trips" id="taSeeHistory">Ver histórico</button><button type="button" class="btn primary" id="taResultClose">Fechar</button></div>`);
+  openModal('Trajeto registrado',`<div class="ta-result"><span class="eyebrow">Trajeto feito</span><h3>De ${esc(run.from)} para ${esc(run.to)}</h3><div class="ta-result-time">${fmtDur(run.durationMs)}</div><p class="muted">${fmtDate(runDate(run))} · saída ${fmtClock(Date.parse(run.startAt))} · chegada ${fmtClock(Date.parse(run.endAt))} · ${esc(vehicleName(run.vehicleId))}</p>${dist?`<p>${fmtKm(dist)} km ${src} · média ${Math.round(dist/(run.durationMs/3600000))} km/h${run.maxKmh?` · máxima ${run.maxKmh} km/h`:''}</p>`:''}<p class="muted">Viagem registrada · odômetro ${Number(run.endKm).toLocaleString('pt-BR')} km (${esc(run.odoCheck)}).${esc(ta.lastOdoMsg||'')}</p>${run.overSec>=3?overNote(run):''}${cmp}${trackView(runTrack(run),{from:run.from,to:run.to})}</div><div class="form-actions"><button type="button" class="btn" data-page="trips" id="taSeeHistory">Ver histórico</button><button type="button" class="btn primary" id="taResultClose">Fechar</button></div>`);
+  mountTrackMap($('.ta-result .track-view'),runTrack(run));
   $('#taResultClose').onclick=closeModal;$('#taSeeHistory').addEventListener('click',()=>closeModal());
 }
 
@@ -1120,7 +1482,7 @@ function renderTimedRuns(){
   const groups=new Map();runs.forEach(r=>{const k=routeKey(r.from,r.to);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)});
   const list=[...groups.values()].map(rs=>({rs:[...rs].sort((a,b)=>String(b.startAt).localeCompare(String(a.startAt))),s:routeSummary(rs)})).sort((a,b)=>String(b.rs[0].startAt).localeCompare(String(a.rs[0].startAt)));
   el.innerHTML=list.map(({rs,s})=>{const last=rs[0];
-    const items=rs.map(r=>{const dist=r.endKm!==null&&r.endKm!==undefined?r.endKm-r.startKm:r.gpsKm;return `<div class="setting-row"><div><strong>${fmtDur(r.durationMs)}${r.id===s.best.id?' <span class="pill green">Melhor</span>':''}</strong><small>${fmtDate(runDate(r))} · ${fmtClock(Date.parse(r.startAt))}–${fmtClock(Date.parse(r.endAt))} · ${esc(vehicleName(r.vehicleId))}${dist?` · ${fmtKm(dist)} km${r.endKm!==null&&r.endKm!==undefined?'':' (GPS)'} · ${Math.round(dist/(r.durationMs/3600000))} km/h`:''}${r.notes?' · '+esc(r.notes):''}</small></div><div class="record-actions">${r.track&&r.track.length>1?`<button class="btn small" type="button" data-run-track="${esc(r.id)}">Ver trilha</button>`:''}<button class="btn small danger" type="button" data-run-del="${esc(r.id)}">Apagar</button></div></div>`}).join('');
+    const items=rs.map(r=>{const dist=r.endKm!==null&&r.endKm!==undefined?r.endKm-r.startKm:r.gpsKm;return `<div class="setting-row"><div><strong>${fmtDur(r.durationMs)}${r.id===s.best.id?' <span class="pill green">Melhor</span>':''}${r.overSec>=3?' <span class="pill red">Excesso</span>':''}</strong><small>${fmtDate(runDate(r))} · ${fmtClock(Date.parse(r.startAt))}–${fmtClock(Date.parse(r.endAt))} · ${esc(vehicleName(r.vehicleId))}${dist?` · ${fmtKm(dist)} km${r.endKm!==null&&r.endKm!==undefined?'':' (GPS)'} · ${Math.round(dist/(r.durationMs/3600000))} km/h`:''}${r.notes?' · '+esc(r.notes):''}</small></div><div class="record-actions">${r.trk?`<button class="btn small" type="button" data-run-track="${esc(r.id)}">Ver trilha</button>`:''}<button class="btn small danger" type="button" data-run-del="${esc(r.id)}">Apagar</button></div></div>`}).join('');
     const first=rs[rs.length-1];return `<details class="route-group"><summary><span class="route-name">${esc(first.from)} → ${esc(first.to)}</span><span class="route-meta">Melhor ${fmtDur(s.best.durationMs)} · média ${fmtDur(s.avg)} · ${s.count} tempo(s) · último ${fmtDur(last.durationMs)}</span></summary>${items}</details>`}).join('');
 }
 async function deleteTimedRun(id){
@@ -1146,7 +1508,8 @@ function installTimeAttack(){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ta.state==='running'){wakeOn();updateTaView()}});
   window.addEventListener('beforeunload',e=>{if(ta.state==='running'||ta.pending){e.preventDefault();e.returnValue=''}});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
-  document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk){const row=tk.closest('.setting-row'),nx=row.nextElementSibling;if(nx&&nx.classList.contains('track-box')){nx.remove();return}const r=timedRuns().find(x=>x.id===tk.dataset.runTrack);if(r)row.insertAdjacentHTML('afterend','<div class="track-box">'+trackSvg(r.track,{from:r.from,to:r.to})+'</div>')}});
+  document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk)toggleRunTrack(tk)});
+  installV38();
   $('#taMapToggle').addEventListener('click',toggleTaMap);
   $('#taLimitToggle').addEventListener('click',toggleTaLimit);
   $('#taLimitSheet').addEventListener('click',onLimitPick);
@@ -1877,10 +2240,10 @@ function isValidAttachment(a){
 
 
 
-function wire(){const dashboardOdometerForm=$('#dashboardOdometerForm');if(dashboardOdometerForm)dashboardOdometerForm.addEventListener('submit',e=>{e.preventDefault();registerDashboardOdometer()});document.addEventListener('click',e=>{const page=e.target.closest('[data-page]');if(page){setPage(page.dataset.page);return}const act=e.target.closest('[data-action]');if(act){const a=act.dataset.action;if(a==='quick-maintenance')openRecordForm('maintenance');if(a==='time-attack')openTimeAttack();if(a==='quick-odometer'){setPage('dashboard');setTimeout(()=>{const i=$('#dashboardOdometerKm');if(i){i.scrollIntoView({block:'center'});i.focus()}},80)}if(a==='quick-fuel')openRecordForm('fuel');if(a==='quick-expense')openRecordForm('expense');return}const edit=e.target.closest('[data-edit]');if(edit){const [t,id]=edit.dataset.edit.split(':');openRecordForm(t==='expenses'?'expense':t,id);return}const del=e.target.closest('[data-delete]');if(del){handleDelete(del.dataset.delete);return}const att=e.target.closest('[data-attachments]');if(att){const [t,id]=att.dataset.attachments.split(':');openAttachments(t,id);return}const csv=e.target.closest('[data-csv]');if(csv){exportCSV(csv.dataset.csv);return}const odo=e.target.closest('[data-register-odometer]');if(odo){openOdometerForm(odo.dataset.registerOdometer);return}const odoEdit=e.target.closest('[data-odo-edit]');if(odoEdit){editOdometerLocation(odoEdit.dataset.odoEdit);return}const odoDelete=e.target.closest('[data-odo-delete]');if(odoDelete){deleteOdometer(odoDelete.dataset.odoDelete);return}const ev=e.target.closest('[data-edit-vehicle]');if(ev){openVehicleForm(ev.dataset.editVehicle);return}const pv=e.target.closest('[data-primary-vehicle]');if(pv){data.vehicles.forEach(v=>v.isPrimary=v.id===pv.dataset.primaryVehicle);if(!persist('Veículo principal alterado',activeVehicle().name)){refreshAll();return}renderVehicles();renderDashboard();notify('Veículo principal atualizado e gravado localmente.')}});$('#closeModal').onclick=closeModal;$('#modalBack').addEventListener('click',e=>{if(e.target===$('#modalBack'))closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#confirmBack').classList.contains('open'))closeModal()});$('#addVehicleBtn').onclick=()=>openVehicleForm();$('#addMaintenanceBtn').onclick=()=>openRecordForm('maintenance');$('#addFuelBtn').onclick=()=>openRecordForm('fuel');$('#addExpenseBtn').onclick=()=>openRecordForm('expense');$('#maintenanceSearch').oninput=renderMaintenance;$('#maintenanceFilter').onchange=renderMaintenance;$('#odometerSearch').oninput=renderOdometers;$('#odometerVehicleFilter').onchange=renderOdometers;$('#expenseSearch').oninput=renderExpenses;$('#expenseCategoryFilter').onchange=renderExpenses;$('#historySearch').oninput=renderHistory;$('#historyType').onchange=renderHistory;$('#reportApply').onclick=renderReports;$('#reportStart').onchange=renderReports;$('#reportEnd').onchange=renderReports;$('#reportThisMonth').onclick=()=>setReportPreset('month');$('#reportThisYear').onclick=()=>setReportPreset('year');$('#reportExport').onclick=exportReportCSV;$('#backupBtn').onclick=exportBackup;$('#historyExport').onclick=()=>exportCSV('audit');$('#chooseRestore').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=initRestore;$('#confirmRestore').onclick=async ()=>{if(!restoreCandidate)return;const problems=validateRestoreData(restoreCandidate);if(problems.length){restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').textContent='A validação final falhou. Nenhum dado foi alterado. Selecione o arquivo novamente.';return}if(!await askConfirm('ÚLTIMA CONFIRMAÇÃO: os dados locais atuais serão substituídos pelos dados deste backup. Recomenda-se baixar um backup atual antes. Deseja continuar?'))return;const oldData=data;let oldRaw=null;try{oldRaw=localStorage.getItem(KEY)}catch(e){}let writeAttempted=false;try{const next={...defaults(),...restoreCandidate,odometers:Array.isArray(restoreCandidate.odometers)?restoreCandidate.odometers:[],settings:{...defaults().settings,...restoreCandidate.settings}};const serialized=JSON.stringify(next);JSON.parse(serialized);writeAttempted=true;saveToStores(next);data=next;lastPersistedSnapshot=serialized;storageLoadIssue=null;const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';refreshAll();applyTheme();restoreCandidate=null;$('#restorePreview').classList.add('hidden');$('#confirmRestore').classList.add('hidden');notify('Backup restaurado e validado.')}catch(e){data=oldData;if(writeAttempted){try{if(oldRaw===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldRaw)}catch(rollbackError){notify('ERRO CRÍTICO: não foi possível confirmar a restauração nem recuperar automaticamente o armazenamento anterior. Não feche esta página; exporte os dados disponíveis imediatamente.');return}}try{refreshAll();applyTheme()}catch(renderError){}notify('Falha ao restaurar. A operação foi revertida quando possível; confira o espaço disponível e tente novamente.')}};$('#themeSetting').onchange=e=>{data.settings.theme=e.target.value;applyTheme();persist('Configuração alterada','Tema: '+e.target.value)};$('#distanceUnit').onchange=e=>{data.settings.distanceUnit='km';renderDashboard();renderMaintenance();renderFuel();renderExpenses();persist('Configuração alterada','Unidade: '+e.target.value)};$('#currencySetting').onchange=e=>{data.settings.currency=e.target.value;persist('Configuração alterada','Moeda: '+e.target.value)};$('#userName').onchange=e=>{data.settings.userName=e.target.value.trim();persist('Configuração alterada','Identificação local atualizada')};$('#auditRetention').onchange=e=>{data.settings.auditRetention=Number(e.target.value);persist('Configuração alterada','Retenção de auditoria atualizada')};$('#editCategories').onclick=openCategories;$('#refreshStorage').onclick=()=>{updateStorage();runStorageHealth();notify('Informações de armazenamento atualizadas.')};const storageHealthBtn=$('#refreshStorageHealth');if(storageHealthBtn)storageHealthBtn.onclick=runStorageHealth;const integrityBtn=$('#runIntegrityCheck');if(integrityBtn)integrityBtn.onclick=runIntegrityCheck;const preflightBtn=$('#runBackupPreflight');if(preflightBtn)preflightBtn.onclick=runBackupPreflight;$('#eraseAll').onclick=async ()=>{if(!await askConfirm('ATENÇÃO: isso apagará os dados locais do aplicativo. Deseja continuar?'))return;if(!await askConfirm('Confirmação final: todos os veículos e registros locais serão apagados. Você tem um backup?'))return;localStorage.removeItem(KEY);storageLoadIssue=null;data=defaults();lastPersistedSnapshot=JSON.stringify(data);saveQuiet();const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';applyTheme();refreshAll();setPage('dashboard');notify('Dados locais apagados.')}}
+function wire(){const dashboardOdometerForm=$('#dashboardOdometerForm');if(dashboardOdometerForm)dashboardOdometerForm.addEventListener('submit',e=>{e.preventDefault();registerDashboardOdometer()});document.addEventListener('click',e=>{const page=e.target.closest('[data-page]');if(page){setPage(page.dataset.page);return}const act=e.target.closest('[data-action]');if(act){const a=act.dataset.action;if(a==='quick-maintenance')openRecordForm('maintenance');if(a==='time-attack')openTimeAttack();if(a==='quick-odometer'){setPage('dashboard');setTimeout(()=>{const i=$('#dashboardOdometerKm');if(i){i.scrollIntoView({block:'center'});i.focus()}},80)}if(a==='quick-fuel')openRecordForm('fuel');if(a==='quick-expense')openRecordForm('expense');return}const edit=e.target.closest('[data-edit]');if(edit){const [t,id]=edit.dataset.edit.split(':');openRecordForm(t==='expenses'?'expense':t,id);return}const del=e.target.closest('[data-delete]');if(del){handleDelete(del.dataset.delete);return}const att=e.target.closest('[data-attachments]');if(att){const [t,id]=att.dataset.attachments.split(':');openAttachments(t,id);return}const csv=e.target.closest('[data-csv]');if(csv){exportCSV(csv.dataset.csv);return}const odo=e.target.closest('[data-register-odometer]');if(odo){openOdometerForm(odo.dataset.registerOdometer);return}const odoEdit=e.target.closest('[data-odo-edit]');if(odoEdit){editOdometerLocation(odoEdit.dataset.odoEdit);return}const odoDelete=e.target.closest('[data-odo-delete]');if(odoDelete){deleteOdometer(odoDelete.dataset.odoDelete);return}const ev=e.target.closest('[data-edit-vehicle]');if(ev){openVehicleForm(ev.dataset.editVehicle);return}const pv=e.target.closest('[data-primary-vehicle]');if(pv){data.vehicles.forEach(v=>v.isPrimary=v.id===pv.dataset.primaryVehicle);if(!persist('Veículo principal alterado',activeVehicle().name)){refreshAll();return}renderVehicles();renderDashboard();notify('Veículo principal atualizado e gravado localmente.')}});$('#closeModal').onclick=closeModal;$('#modalBack').addEventListener('click',e=>{if(e.target===$('#modalBack'))closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#confirmBack').classList.contains('open'))closeModal()});$('#addVehicleBtn').onclick=()=>openVehicleForm();$('#addMaintenanceBtn').onclick=()=>openRecordForm('maintenance');$('#addFuelBtn').onclick=()=>openRecordForm('fuel');$('#addExpenseBtn').onclick=()=>openRecordForm('expense');$('#maintenanceSearch').oninput=renderMaintenance;$('#maintenanceFilter').onchange=renderMaintenance;$('#odometerSearch').oninput=renderOdometers;$('#odometerVehicleFilter').onchange=renderOdometers;$('#expenseSearch').oninput=renderExpenses;$('#expenseCategoryFilter').onchange=renderExpenses;$('#historySearch').oninput=renderHistory;$('#historyType').onchange=renderHistory;$('#reportApply').onclick=renderReports;$('#reportStart').onchange=renderReports;$('#reportEnd').onchange=renderReports;$('#reportThisMonth').onclick=()=>setReportPreset('month');$('#reportThisYear').onclick=()=>setReportPreset('year');$('#reportExport').onclick=exportReportCSV;$('#backupBtn').onclick=exportBackup;$('#historyExport').onclick=()=>exportCSV('audit');$('#chooseRestore').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=initRestore;$('#confirmRestore').onclick=async ()=>{if(!restoreCandidate)return;const problems=validateRestoreData(restoreCandidate);if(problems.length){restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').textContent='A validação final falhou. Nenhum dado foi alterado. Selecione o arquivo novamente.';return}if(!await askConfirm('ÚLTIMA CONFIRMAÇÃO: os dados locais atuais serão substituídos pelos dados deste backup. Recomenda-se baixar um backup atual antes. Deseja continuar?'))return;const oldData=data;let oldRaw=null;try{oldRaw=localStorage.getItem(KEY)}catch(e){}let writeAttempted=false;try{const next={...defaults(),...restoreCandidate,odometers:Array.isArray(restoreCandidate.odometers)?restoreCandidate.odometers:[],settings:{...defaults().settings,...restoreCandidate.settings}};const serialized=JSON.stringify(next);JSON.parse(serialized);writeAttempted=true;saveToStores(next);data=next;lastPersistedSnapshot=serialized;storageLoadIssue=null;const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';refreshAll();applyTheme();restoreCandidate=null;$('#restorePreview').classList.add('hidden');$('#confirmRestore').classList.add('hidden');notify('Backup restaurado e validado.')}catch(e){data=oldData;if(writeAttempted){try{if(oldRaw===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldRaw)}catch(rollbackError){notify('ERRO CRÍTICO: não foi possível confirmar a restauração nem recuperar automaticamente o armazenamento anterior. Não feche esta página; exporte os dados disponíveis imediatamente.');return}}try{refreshAll();applyTheme()}catch(renderError){}notify('Falha ao restaurar. A operação foi revertida quando possível; confira o espaço disponível e tente novamente.')}};$('#themeSetting').onchange=e=>{data.settings.theme=e.target.value;applyTheme();persist('Configuração alterada','Tema: '+e.target.value)};$('#distanceUnit').onchange=e=>{data.settings.distanceUnit='km';renderDashboard();renderMaintenance();renderFuel();renderExpenses();persist('Configuração alterada','Unidade: '+e.target.value)};$('#currencySetting').onchange=e=>{data.settings.currency=e.target.value;persist('Configuração alterada','Moeda: '+e.target.value)};$('#userName').onchange=e=>{data.settings.userName=e.target.value.trim();persist('Configuração alterada','Identificação local atualizada')};$('#auditRetention').onchange=e=>{data.settings.auditRetention=Number(e.target.value);persist('Configuração alterada','Retenção de auditoria atualizada')};$('#editCategories').onclick=openCategories;$('#refreshStorage').onclick=()=>{updateStorage();runStorageHealth();notify('Informações de armazenamento atualizadas.')};const storageHealthBtn=$('#refreshStorageHealth');if(storageHealthBtn)storageHealthBtn.onclick=runStorageHealth;const integrityBtn=$('#runIntegrityCheck');if(integrityBtn)integrityBtn.onclick=runIntegrityCheck;const preflightBtn=$('#runBackupPreflight');if(preflightBtn)preflightBtn.onclick=runBackupPreflight;$('#eraseAll').onclick=async ()=>{if(!await askConfirm('ATENÇÃO: isso apagará os dados locais do aplicativo. Deseja continuar?'))return;if(!await askConfirm('Confirmação final: todos os veículos e registros locais serão apagados. Você tem um backup?'))return;localStorage.removeItem(KEY);['garagemMapSeen','garagemTaMusic'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});musicDb(s=>s.clear(),'readwrite').catch(()=>{});MU.files=null;MU.cur=null;if('caches' in window)caches.delete(ROAD_CACHE).catch(()=>{});ROAD.mem.clear();storageLoadIssue=null;data=defaults();lastPersistedSnapshot=JSON.stringify(data);saveQuiet();const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';applyTheme();refreshAll();setPage('dashboard');notify('Dados locais apagados.')}}
 
 /* Extensão integrada da Garagem da Família Delgado Rocha. Mantém o armazenamento e o formato-base compatíveis. */
-function normalizeData(d){const base=defaults();d={...base,...d,settings:{...base.settings,...(d.settings||{})}};delete d.settings.oneDrive;d.timedRuns=sanitizeTimedRuns(d.timedRuns);d.settings.distanceUnit='km';['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','timedRuns','audit'].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});d.vehicles.forEach(v=>{if(v.archived===undefined)v.archived=false;if(v.photoDataUrl===undefined)v.photoDataUrl='';if(!v.make)v.make='';if(!v.model)v.model=v.name||''});let active=d.vehicles.find(v=>v.isPrimary&&!v.archived);if(!active){active=d.vehicles.find(v=>!v.archived)||null;d.vehicles.forEach(v=>v.isPrimary=!!active&&v.id===active.id)}else{let keep=false;d.vehicles.forEach(v=>{if(v.isPrimary&&!v.archived){if(!keep)keep=true;else v.isPrimary=false}})}const fallback=active?.id||d.vehicles[0]?.id||'';['maintenance','fuel','expenses'].forEach(k=>d[k].forEach(r=>{if(!r.vehicleId)r.vehicleId=fallback}));d.documents.forEach(x=>{if(!x.alertDays)x.alertDays=[...(d.settings.documentAlertDays||[30,7,0])];if(!x.category)x.category='Outro';if(!x.status)x.status='active'});d.plannedServices.forEach(x=>{if(!x.vehicleId)x.vehicleId=fallback;if(!x.status)x.status='pending';if(!x.priority)x.priority='normal'});d.fuel.forEach(r=>{for(const k of ['unitPrice','liters'])if(typeof r[k]==='string'&&r[k]!==''&&Number.isFinite(Number(r[k])))r[k]=Number(r[k])});d.vehicles.forEach(v=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))v.photoDataUrl=''});d.odometers.forEach(r=>{if(r.localName===undefined||r.localName===null)r.localName='';if(!Array.isArray(r.conflictFlags))r.conflictFlags=[];if(!r.syncStatus)r.syncStatus='local'});return d}
+function normalizeData(d){const base=defaults();d={...base,...d,settings:{...base.settings,...(d.settings||{})}};delete d.settings.oneDrive;d.settings.music=sanitizeMusic(d.settings.music);d.timedRuns=sanitizeTimedRuns(d.timedRuns);d.settings.distanceUnit='km';['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','timedRuns','audit'].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});d.vehicles.forEach(v=>{if(v.archived===undefined)v.archived=false;if(v.photoDataUrl===undefined)v.photoDataUrl='';if(!v.make)v.make='';if(!v.model)v.model=v.name||''});let active=d.vehicles.find(v=>v.isPrimary&&!v.archived);if(!active){active=d.vehicles.find(v=>!v.archived)||null;d.vehicles.forEach(v=>v.isPrimary=!!active&&v.id===active.id)}else{let keep=false;d.vehicles.forEach(v=>{if(v.isPrimary&&!v.archived){if(!keep)keep=true;else v.isPrimary=false}})}const fallback=active?.id||d.vehicles[0]?.id||'';['maintenance','fuel','expenses'].forEach(k=>d[k].forEach(r=>{if(!r.vehicleId)r.vehicleId=fallback}));d.documents.forEach(x=>{if(!x.alertDays)x.alertDays=[...(d.settings.documentAlertDays||[30,7,0])];if(!x.category)x.category='Outro';if(!x.status)x.status='active'});d.plannedServices.forEach(x=>{if(!x.vehicleId)x.vehicleId=fallback;if(!x.status)x.status='pending';if(!x.priority)x.priority='normal'});d.fuel.forEach(r=>{for(const k of ['unitPrice','liters'])if(typeof r[k]==='string'&&r[k]!==''&&Number.isFinite(Number(r[k])))r[k]=Number(r[k])});d.vehicles.forEach(v=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))v.photoDataUrl=''});d.odometers.forEach(r=>{if(r.localName===undefined||r.localName===null)r.localName='';if(!Array.isArray(r.conflictFlags))r.conflictFlags=[];if(!r.syncStatus)r.syncStatus='local'});return d}
 function loadData(){try{const raw=localStorage.getItem(KEY);if(!raw)return defaults();let d;try{d=JSON.parse(raw)}catch(e){storageLoadIssue='O conteúdo armazenado não é um JSON válido.';return defaults()}if(!d||d.schemaVersion!==1||!Array.isArray(d.vehicles)){storageLoadIssue='A estrutura armazenada não é compatível com esta versão.';return defaults()}return migrateTripsToReadings(normalizeData(d))}catch(e){storageLoadIssue='O navegador não permitiu ler o armazenamento local.';return defaults()}}
 function activeVehicle(){return data.vehicles.find(v=>v.isPrimary&&!v.archived)||data.vehicles.find(v=>!v.archived)||null}
 function vehicleById(id){return data.vehicles.find(v=>v.id===id)||null}
@@ -2017,7 +2380,7 @@ function allReportRows(){const rows=[];data.maintenance.filter(r=>r.status!=='pl
 function renderPlannedServiceReport(){const el=$('#reportPlannedServices');if(!el)return;const rows=[...data.plannedServices.filter(p=>p.status==='pending').map(p=>({vehicle:vehicleName(p.vehicleId),title:p.title,status:'Pendente',priority:({low:'Baixa',normal:'Normal',high:'Alta',urgent:'Urgente'})[p.priority]||'Normal',due:p.nextDate?fmtDate(p.nextDate):Number(p.nextOdometer)>0?`${Number(p.nextOdometer).toLocaleString('pt-BR')} km`:'Sem prazo',cost:p.estimatedCost})),...data.maintenance.filter(m=>m.status==='planned').map(m=>({vehicle:vehicleName(m.vehicleId),title:m.title,status:'Planejado',priority:'—',due:m.nextDate?fmtDate(m.nextDate):Number(m.nextOdometer)>0?`${Number(m.nextOdometer).toLocaleString('pt-BR')} km`:'Sem prazo',cost:m.cost}))];el.innerHTML=rows.length?`<div class="tablewrap"><table><thead><tr><th>Veículo</th><th>Serviço</th><th>Situação</th><th>Prioridade</th><th>Prazo</th><th>Estimativa (R$)</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.vehicle)}</td><td>${esc(r.title)}</td><td>${esc(r.status)}</td><td>${esc(r.priority)}</td><td>${esc(r.due)}</td><td>${r.cost!==''&&r.cost!=null?money(r.cost):'—'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty"><strong>Nenhum planejamento pendente</strong>Os valores estimados não são contabilizados como despesas realizadas.</div>'}
 function renderReports(){if(!$('#reportStart')||!$('#reportEnd'))return;const rows=reportRows(),sum=k=>rows.filter(r=>r.type===k).reduce((a,r)=>a+r.cost,0),maintenance=sum('Manutenção'),fuel=sum('Combustível'),expenses=sum('Despesa');$('#reportTotal').textContent=money(maintenance+fuel+expenses);$('#reportMaintenance').textContent=money(maintenance);$('#reportFuel').textContent=money(fuel);$('#reportExpenses').textContent=money(expenses);$('#reportCount').textContent=`${rows.length} registro(s)`;const all=allReportRows().filter(r=>r.date),monthly={};all.forEach(r=>{const m=r.date.slice(0,7);if(m)monthly[m]=(monthly[m]||0)+r.cost});const {start,end}=reportRange(),months=Object.keys(monthly).filter(m=>m+'-31'>=start&&m+'-01'<=end).sort((a,b)=>b.localeCompare(a));$('#reportMonthly').innerHTML=months.length?`<div class="tablewrap"><table><thead><tr><th>Mês</th><th>Custo total</th><th>Variação vs mês anterior</th></tr></thead><tbody>${monthlyVariationRows(months,monthly)}</tbody></table></div>`:'<div class="empty">Sem lançamentos no período.</div>';const cats={};rows.filter(r=>r.type==='Despesa').forEach(r=>cats[r.category]=(cats[r.category]||0)+r.cost);$('#reportCategories').innerHTML=Object.keys(cats).length?Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="setting-row"><strong>${esc(c)}</strong><strong>${money(v)}</strong></div>`).join(''):'<div class="empty">Sem despesas por categoria.</div>';$('#reportRecords').innerHTML=rows.length?`<div class="tablewrap"><table><thead><tr><th>Data</th><th>Veículo</th><th>Tipo</th><th>Descrição</th><th>Executor</th><th>Categoria</th><th>Valor</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${fmtDate(r.date)}</td><td>${esc(r.vehicle)}</td><td>${esc(r.type)}</td><td>${esc(r.title)}</td><td>${esc(r.executor||'—')}</td><td>${esc(r.category)}</td><td>${money(r.cost)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Sem lançamentos no período.</div>';renderPlannedServiceReport()}
 async function exportReportCSV(){const rows=reportRows();if(!rows.length){notify('Não há lançamentos no período para exportar.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Exporte apenas para um local confiável. Continuar?'))return;const lines=[['Data','Veículo','Tipo','Descrição','Executor','Categoria','Valor'].map(csvCell).join(';'),...rows.map(r=>[r.date,r.vehicle||vehicleName(r.vehicleId),r.type,r.title,r.executor||'—',r.category,r.cost].map(csvCell).join(';'))];download(`garagem-familia-rocha-relatorio-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8');notify('Relatório exportado.')}
-async function exportCSV(module){const lists={timedRuns:data.timedRuns||[],vehicles:data.vehicles,maintenance:data.maintenance,fuel:data.fuel,expenses:data.expenses,documents:data.documents,plannedServices:data.plannedServices,audit:data.audit};const list=lists[module]||data.audit;if(!list.length){notify('Não há registros para exportar neste módulo.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Fotos e conteúdo binário são omitidos; use o backup JSON para preservar arquivos. Continuar?'))return;const clean=list.map(r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['dataUrl','photoDataUrl','attachments','track'].includes(k))));const keys=[...new Set(clean.flatMap(Object.keys))];const lines=[keys.map(csvCell).join(';'),...clean.map(r=>keys.map(k=>csvCell(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])).join(';'))];download(`garagem-familia-rocha-${module}-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8')}
+async function exportCSV(module){const lists={timedRuns:data.timedRuns||[],vehicles:data.vehicles,maintenance:data.maintenance,fuel:data.fuel,expenses:data.expenses,documents:data.documents,plannedServices:data.plannedServices,audit:data.audit};const list=lists[module]||data.audit;if(!list.length){notify('Não há registros para exportar neste módulo.');return}if(!await askConfirm('O CSV pode conter dados pessoais. Fotos e conteúdo binário são omitidos; use o backup JSON para preservar arquivos. Continuar?'))return;const clean=list.map(r=>Object.fromEntries(Object.entries(r).filter(([k])=>!['dataUrl','photoDataUrl','attachments','trk'].includes(k))));const keys=[...new Set(clean.flatMap(Object.keys))];const lines=[keys.map(csvCell).join(';'),...clean.map(r=>keys.map(k=>csvCell(typeof r[k]==='object'?JSON.stringify(r[k]):r[k])).join(';'))];download(`garagem-familia-rocha-${module}-${today()}.csv`,'\ufeff'+lines.join('\r\n'),'text/csv;charset=utf-8')}
 function runStorageHealth(){const summary=$('#storageHealthSummary'),list=$('#largestAttachments');if(!summary||!list)return;let raw='';try{raw=localStorage.getItem(KEY)||''}catch(e){}const bytes=new Blob([raw]).size+blobBytes(),files=[];for(const r of [...data.maintenance,...data.fuel,...data.expenses])for(const a of (Array.isArray(r.attachments)?r.attachments:[]))files.push({name:a.name||'Anexo',size:Number(a.size)||Math.round(String(a.dataUrl||'').length*.75),type:'Anexo de registro',record:r.title||r.date||'Registro'});for(const d of data.documents)files.push({name:d.name||d.title||'Documento',size:Number(d.size)||Math.round(String(d.dataUrl||'').length*.75),type:`Documento · ${d.category||'Outro'}`,record:`${d.title||'Documento'} · ${vehicleName(d.vehicleId)}`});for(const v of data.vehicles)if(v.photoDataUrl)files.push({name:`Foto: ${v.name}`,size:Math.round(v.photoDataUrl.length*.75),type:'Foto do veículo',record:v.name});files.sort((a,b)=>b.size-a.size);const kb=(bytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1}),fileBytes=files.reduce((n,x)=>n+x.size,0),state=bytes>4*1024*1024?'Atenção: volume local elevado':bytes>2*1024*1024?'Acompanhe o crescimento dos dados':'Armazenamento sob observação';summary.className=bytes>4*1024*1024?'notice':bytes>2*1024*1024?'notice info':'empty';summary.innerHTML=`<strong>${state}</strong><div class="setting-row"><div><small>Dados serializados do app (estimativa)</small></div><strong>${kb} KB</strong></div><div class="setting-row"><div><small>Arquivos: anexos, documentos e fotos</small></div><strong>${files.length}</strong></div><div class="setting-row"><div><small>Tamanho original estimado dos arquivos</small></div><strong>${(fileBytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB</strong></div><p class="muted">O tamanho estimado não representa a quota total do navegador nem garante espaço para novas gravações.</p>`;list.innerHTML=files.length?`<h4>Arquivos maiores</h4>${files.slice(0,8).map(a=>`<div class="setting-row"><div style="min-width:0"><strong>${esc(a.name)}</strong><small>${esc(a.type)} · ${esc(a.record)}</small></div><strong>${(a.size/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB</strong></div>`).join('')}<p class="muted">Para liberar espaço, exporte um backup antes de remover arquivos.</p>`:'<div class="empty">Nenhum arquivo anexado. Os dados ainda ocupam espaço local.</div>'}
 function runBackupPreflight(){const el=$('#backupPreflightResult');if(!el)return;let serialized='',issues=[];try{serialized=JSON.stringify(data);JSON.parse(serialized)}catch(e){issues.push('Falha ao serializar os dados: '+e.message)}for(const k of ['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','audit'])if(!Array.isArray(data[k]))issues.push(`Coleção ${k} inválida.`);const files=data.documents.length+data.vehicles.filter(v=>v.photoDataUrl).length+[...data.maintenance,...data.fuel,...data.expenses].reduce((n,r)=>n+(r.attachments?.length||0),0),kb=(new Blob([serialized]).size/1024).toLocaleString('pt-BR',{maximumFractionDigits:1});el.className=issues.length?'empty':'setting-row';el.innerHTML=issues.length?`<strong>Pré-verificação encontrou ${issues.length} problema(s)</strong><ul>${issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:`<strong>Dados serializáveis</strong><p>JSON estimado: ${kb} KB.</p><p>Veículos: ${data.vehicles.length} · Manutenções: ${data.maintenance.length} · Abastecimentos: ${data.fuel.length} · Despesas: ${data.expenses.length} · Odômetros: ${data.odometers.length} · Documentos: ${data.documents.length} · Planejamentos: ${data.plannedServices.length} · Arquivos anexados/fotos: ${files} · Auditoria: ${data.audit.length}</p><p class="muted">O teste de serialização não substitui um teste de restauração. Preserve o arquivo original.</p>`}
 function initRestore(){const file=$('#restoreFile').files[0];if(!file)return;restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').classList.remove('hidden');$('#restorePreview').textContent='Lendo e validando o arquivo…';if(file.size>25*1024*1024){$('#restorePreview').textContent='Arquivo recusado: excede 25 MB.';return}const reader=new FileReader();reader.onload=async()=>{try{let obj=JSON.parse(reader.result);if(obj&&obj.format==='CivicGarageBackupEncrypted'){const pwd=await askPassword('Este backup está protegido por senha. Digite a senha para abri-lo.');if(pwd===null){$('#restorePreview').textContent='Leitura cancelada. Nenhum dado foi alterado.';return}obj=await decryptBackup(obj,pwd)}if(obj&&obj.format==='CivicGarageBackup'&&obj.schemaVersion!==1)throw Error('Versão do envelope incompatível.');const d=obj&&obj.format==='CivicGarageBackup'?obj.data:obj;const problems=validateRestoreData(d);if(problems.length)throw Error(problems.slice(0,8).join(' '));restoreCandidate=d;const att=[...d.maintenance,...d.fuel,...d.expenses].reduce((n,r)=>n+(r.attachments?.length||0),0),photos=d.vehicles.filter(v=>v.photoDataUrl).length,bytes=new Blob([reader.result]).size;$('#restorePreview').className='notice info';$('#restorePreview').textContent=`Arquivo validado (${(bytes/1024).toLocaleString('pt-BR',{maximumFractionDigits:1})} KB). Veículos: ${d.vehicles.length}; manutenções: ${d.maintenance.length}; abastecimentos: ${d.fuel.length}; despesas: ${d.expenses.length}; documentos: ${d.documents.length}; planejamentos: ${d.plannedServices.length}; odômetros: ${d.odometers.length}; fotos: ${photos}; anexos de registros: ${att}; auditoria: ${d.audit.length}. A restauração substituirá os dados locais atuais.`;$('#confirmRestore').classList.remove('hidden')}catch(e){restoreCandidate=null;$('#restorePreview').className='notice';$('#restorePreview').textContent='Arquivo recusado; nenhum dado foi alterado. Motivo: '+(e.message||'JSON inválido.');$('#confirmRestore').classList.add('hidden')}};reader.onerror=()=>{$('#restorePreview').textContent='Não foi possível ler o arquivo.'};reader.readAsText(file)}
