@@ -792,3 +792,4 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta .pista{background:rgba(255,255,255,.06);border-color:rgba(150,210,255,.3);color:#eaf6ff}.ta .pista-info small{color:#9fc3e4}.ta .clean-txt{color:#7fe3b0}
 .ta-opt-grid>#taPistaBtn{grid-column:1/-1;border-color:#ffd24a;color:#ffd24a}
 @media(max-height:700px){.ta-opt-grid>#taPistaBtn{min-height:34px}.ta:not([data-map="on"]) .ta-options:has(#taPistaBtn:not([hidden])) #taMapNote{display:none}}
+.hs-flag.up{color:#7fe3b0}

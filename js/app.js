@@ -485,15 +485,24 @@ const runDate=r=>isoDate(new Date(r.startAt));
 const TOP_N=10,PLAYER_KEY='garagemTaPlayer';
 function cleanPlayer(x){return [...String(x||'').replace(/[\u0000-\u001f\u007f<>]/g,'').replace(/\s+/g,' ').trim().toUpperCase()].slice(0,10).join('').trim()}
 const byTime=(a,b)=>a.durationMs-b.durationMs||String(a.startAt).localeCompare(String(b.startAt)); // empate: vale quem fez primeiro
-const topRuns=k=>timedRuns().filter(r=>routeKey(r.from,r.to)===k).sort(byTime).slice(0,TOP_N);
+// ordem do ranking: tempo acima do limite conta +2 s (só na ordem). Assim, com até 2 s de diferença, quem respeitou o limite fica na frente, e a ordem nunca fica circular.
+// Os segundos são arredondados como aparecem na tela.
+const LIMIT_EDGE=2,secsOf=r=>Math.round(r.durationMs/1000),rankKey=r=>secsOf(r)+(isOver(r)?LIMIT_EDGE:0);
+const byRank=(a,b)=>rankKey(a)-rankKey(b)||isOver(a)-isOver(b)||byTime(a,b);
+function rankable(k){ // um registro por nome: vale o tempo mais recente; tempos sem nome não são agrupados
+  const rs=timedRuns().filter(r=>routeKey(r.from,r.to)===k),last=new Map();
+  rs.forEach(r=>{if(!r.player)return;const n=placeNorm(r.player),c=last.get(n);if(!c||String(r.startAt)>=String(c.startAt))last.set(n,r)});
+  return rs.filter(r=>!r.player||last.get(placeNorm(r.player))===r);
+}
+const topRuns=k=>rankable(k).sort(byRank).slice(0,TOP_N);
 const ghostRuns=k=>topRuns(k).filter(isGhostable);
 function knownPlayers(){const n=new Map();[...timedRuns()].sort((a,b)=>String(b.startAt).localeCompare(String(a.startAt))).forEach(r=>{if(r.player&&!n.has(r.player))n.set(r.player,1)});return [...n.keys()].slice(0,8)}
 function boardHtml(k,o={}){
   const top=topRuns(k),gh=ghostRuns(k).map(r=>r.id),tie=['ouro','prata','bronze'],pi=pistaOf(k);
-  const rows=top.map((r,i)=>`<li class="hs-row ${tie[i]||''}${isOver(r)?' over':isClean(r)?' clean':''}${r.id===o.hl?' hl':''}"><span class="hs-pos">${i+1}º</span><span class="hs-who"><b class="${r.player?'':'anon'}">${esc(r.player||'SEM NOME')}</b><small>${fmtDate(runDate(r))} · ${esc(vehicleName(r.vehicleId))}</small></span><span class="hs-marks">${gh.includes(r.id)?`<svg class="ic" role="img" aria-label="Fantasma"><use href="#i-ghost"/></svg>`:''}</span><span class="hs-time">${fmtDur(r.durationMs)}</span>${o.edit?`<button type="button" class="hs-edit" data-run-name="${esc(r.id)}" aria-label="${r.player?'Mudar':'Colocar'} nome do ${i+1}º lugar">✎</button>`:''}${overBadge(r)}${offPath(pi,r)?'<em class="hs-flag nd">Percurso diferente do desenho da pista</em>':''}</li>`);
+  const rows=top.map((r,i)=>`<li class="hs-row ${tie[i]||''}${isOver(r)?' over':isClean(r)?' clean':''}${r.id===o.hl?' hl':''}"><span class="hs-pos">${i+1}º</span><span class="hs-who"><b class="${r.player?'':'anon'}">${esc(r.player||'SEM NOME')}</b><small>${fmtDate(runDate(r))} · ${esc(vehicleName(r.vehicleId))}</small></span><span class="hs-marks">${gh.includes(r.id)?`<svg class="ic" role="img" aria-label="Fantasma"><use href="#i-ghost"/></svg>`:''}</span><span class="hs-time">${fmtDur(r.durationMs)}</span>${o.edit?`<button type="button" class="hs-edit" data-run-name="${esc(r.id)}" aria-label="${r.player?'Mudar':'Colocar'} nome do ${i+1}º lugar">✎</button>`:''}${overBadge(r)}${!isOver(r)&&top.slice(i+1).some(x=>isOver(x)&&secsOf(x)<=secsOf(r))?'<em class="hs-flag up">▲ À frente de tempo acima do limite (diferença de até 2 s)</em>':''}${offPath(pi,r)?'<em class="hs-flag nd">Percurso diferente do desenho da pista</em>':''}</li>`);
   if(o.fill)for(let i=top.length;i<TOP_N;i++)rows.push(`<li class="hs-row vaga"><span class="hs-pos">${i+1}º</span><span class="hs-who"><b>---</b></span><span class="hs-marks"></span><span class="hs-time">-:--:--</span></li>`);
   const c=top.filter(isClean).length,v=top.filter(isOver).length;
-  return `<div class="hs"><div class="hs-title">Top 10 ${pi?'· '+esc(pi.name):'do trajeto'}</div>${top.length?`<div class="hs-sum"><span class="ok">★ ${c} dentro do limite</span><span class="bad">✖ ${v} acima</span>${top.length-c-v?`<span>${top.length-c-v} sem verificação</span>`:''}</div>`:''}<ol class="hs-list">${rows.join('')}</ol><p class="hs-note">${gh.length?'Todo tempo do Top 10 com percurso gravado vira fantasma.':'Nenhum destes tempos tem percurso gravado, por isso ainda não há fantasma.'} Respeitar o limite da via é responsabilidade do condutor.</p></div>`;
+  return `<div class="hs"><div class="hs-title">Top 10 ${pi?'· '+esc(pi.name):'do trajeto'}</div>${top.length?`<div class="hs-sum"><span class="ok">★ ${c} dentro do limite</span><span class="bad">✖ ${v} acima</span>${top.length-c-v?`<span>${top.length-c-v} sem verificação</span>`:''}</div>`:''}<ol class="hs-list">${rows.join('')}</ol><p class="hs-note">${gh.length?'Todo tempo do Top 10 com percurso gravado vira fantasma.':'Nenhum destes tempos tem percurso gravado, por isso ainda não há fantasma.'} Cada nome aparece uma vez, com o tempo mais recente. Com até 2 s de diferença, quem ficou dentro do limite passa à frente. Respeitar o limite da via é responsabilidade do condutor.</p></div>`;
 }
 function nameForm(r){
   let last='';try{last=cleanPlayer(localStorage.getItem(PLAYER_KEY))}catch(e){}
@@ -506,15 +515,17 @@ function wireNameForm(id,done){
   f.addEventListener('submit',e=>{e.preventDefault();
     const n=cleanPlayer($('#hsName').value);if(!n){notify('Digite um nome de até 10 letras.');$('#hsName').focus();return}
     const r=timedRuns().find(x=>x.id===id);if(!r){notify('Este tempo não existe mais.');return}
+    const k=routeKey(r.from,r.to),others=timedRuns().filter(x=>x!==r&&x.player&&routeKey(x.from,x.to)===k&&placeNorm(x.player)===placeNorm(n));
     r.player=n;if(saveQuiet()===false)return;
+    const newer=others.some(x=>String(x.startAt)>String(r.startAt)),msg=!others.length?'Nome gravado.':newer?`${n} já tem um tempo mais recente; o ranking mostra o mais recente.`:`Tempo de ${n} atualizado no ranking.`;
     try{localStorage.setItem(PLAYER_KEY,n)}catch(x){}
-    renderTimedRuns();done(n);
+    renderTimedRuns();done(n,msg);
   });
 }
 function openNameEdit(id){
   const r=timedRuns().find(x=>x.id===id);if(!r)return;
   openModal('Nome no Top 10',`<p class="muted">${esc(r.from)} → ${esc(r.to)} · ${fmtDur(r.durationMs)} · ${fmtDate(runDate(r))}</p>${nameForm(r)}`);
-  wireNameForm(id,()=>{closeModal();notify('Nome gravado.')});
+  wireNameForm(id,(n,msg)=>{closeModal();notify(msg)});
   setTimeout(()=>{const i=$('#hsName');i&&i.select()},60);
 }
 function openBoard(k){const b=$('#taBoardSheet');b.innerHTML=`<div class="sheet mu-sheet"><h2>Recordes</h2>${(()=>{const r=topRuns(k)[0];return r?`<p class="lp-note">${esc(r.from)} → ${esc(r.to)}</p>`:''})()}${boardHtml(k,{fill:true})}<div class="lp-actions"><button type="button" class="btn primary" data-board-close>Fechar</button></div></div>`;b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true})}
@@ -562,7 +573,7 @@ function pistaStats(pi){
 }
 function pistaCard(pi,picker){
   const st=pistaStats(pi),b=st.best;
-  const info=b?`Recorde ${fmtDur(b.durationMs)}${b.player?' · '+esc(b.player):''}${isOver(b)?' <b class="over-txt">✖ acima do limite</b>':isClean(b)?' <b class="clean-txt">★ dentro do limite</b>':''}`:'Sem tempos';
+  const info=b?`1º lugar ${fmtDur(b.durationMs)}${b.player?' · '+esc(b.player):''}${isOver(b)?' <b class="over-txt">✖ acima do limite</b>':isClean(b)?' <b class="clean-txt">★ dentro do limite</b>':''}`:'Sem tempos';
   const acts=picker?`<button type="button" class="btn small primary" data-pista-arm="${esc(pi.id)}">${ta.pistaId===pi.id?'Selecionada':'Correr'}</button>`
     :`<button type="button" class="btn small primary" data-pista-run="${esc(pi.id)}">Correr</button><button type="button" class="btn small" data-pista-top="${esc(pi.id)}">Top 10</button><button type="button" class="btn small" data-pista-name="${esc(pi.id)}">Renomear</button><button type="button" class="btn small danger" data-pista-del="${esc(pi.id)}">Excluir</button>`;
   return `<div class="pista" data-pista="${esc(pi.id)}">${shapeSvg(runTrack(pi))}<div class="pista-info"><strong>${esc(pi.name)}</strong><small>${esc(pi.from)} → ${esc(pi.to)}${pi.km?` · ${fmtKm(pi.km)} km`:''}</small><small>${info}</small><small>${st.n} tempo(s) · ${st.clean} dentro do limite · ${st.over} acima</small></div><div class="pista-actions">${acts}</div></div>`;
@@ -1753,14 +1764,14 @@ function showTaResult(run,before){
   ta.lastResult=[run,before];
   const dist=run.endKm!=null&&run.endKm>run.startKm?run.endKm-run.startKm:run.gpsKm;
   const src=run.endKm!=null&&run.endKm>run.startKm?'pelo odômetro':'pelo GPS';
+  const rk=routeKey(run.from,run.to),pos=topRuns(rk).findIndex(r=>r.id===run.id)+1;
   let cmp;
   if(!before)cmp='<p class="ta-cmp">Primeiro tempo registrado neste trajeto.</p>';
-  else{const d=run.durationMs-before.best.durationMs;cmp=d<0?`<p class="ta-cmp best">Novo recorde do trajeto · ${esc(fmtDiff(d))}</p><p class="muted">Melhor anterior: ${fmtDur(before.best.durationMs)} (${fmtDate(runDate(before.best))}).</p>`:`<p class="ta-cmp">${esc(fmtDiff(d))} em relação ao melhor tempo</p><p class="muted">Melhor: ${fmtDur(before.best.durationMs)} em ${fmtDate(runDate(before.best))} · média anterior: ${fmtDur(before.avg)} em ${before.count} tempo(s).</p>`}
-  const rk=routeKey(run.from,run.to),pos=topRuns(rk).findIndex(r=>r.id===run.id)+1;
-  const hs=`<div id="hsBox">${pos?`<div class="hs-win ${isOver(run)?'over':isClean(run)?'clean':''}">${pos===1?'1º lugar!':`Você entrou no Top 10: ${pos}º lugar`}</div>${isOver(run)?'<p class="over-note">✖ Entrou no ranking ultrapassando o limite da via.</p>':isClean(run)?'<p class="clean-note">★ Entrou no ranking sem ultrapassar o limite de velocidade.</p>':'<p class="muted">Sem selo: o limite da via não foi conhecido em boa parte do trajeto.</p>'}${nameForm(run)}`:'<p class="muted">Este tempo ficou fora do Top 10.</p>'}${boardHtml(rk,{hl:run.id,fill:true})}</div>`;
+  else{const d=run.durationMs-before.best.durationMs;cmp=d<0&&pos===1?`<p class="ta-cmp best">Novo recorde do trajeto · ${esc(fmtDiff(d))}</p><p class="muted">Melhor anterior: ${fmtDur(before.best.durationMs)} (${fmtDate(runDate(before.best))}).</p>`:`<p class="ta-cmp">${esc(fmtDiff(d))} em relação ao melhor tempo</p><p class="muted">Melhor: ${fmtDur(before.best.durationMs)} em ${fmtDate(runDate(before.best))} · média anterior: ${fmtDur(before.avg)} em ${before.count} tempo(s).</p>`}
+  const hs=`<div id="hsBox">${pos?`<div class="hs-win ${isOver(run)?'over':isClean(run)?'clean':''}">${pos===1?'1º lugar!':`Você entrou no Top 10: ${pos}º lugar`}</div>${isOver(run)?'<p class="over-note">✖ Entrou no ranking ultrapassando o limite da via.</p>':isClean(run)?'<p class="clean-note">★ Entrou no ranking sem ultrapassar o limite de velocidade.</p>':'<p class="muted">Sem selo: o limite da via não foi conhecido em boa parte do trajeto.</p>'}${nameForm(run)}`:`<p class="muted">Este tempo ficou fora do Top 10. Se o seu nome já está no ranking, grave para atualizar.</p>${nameForm(run)}`}${boardHtml(rk,{hl:run.id,fill:true})}</div>`;
   openModal('Trajeto registrado',`<div class="ta-result"><span class="eyebrow">Trajeto feito</span><h3>De ${esc(run.from)} para ${esc(run.to)}</h3><div class="ta-result-time">${fmtDur(run.durationMs)}</div><p class="muted">${fmtDate(runDate(run))} · saída ${fmtClock(Date.parse(run.startAt))} · chegada ${fmtClock(Date.parse(run.endAt))} · ${esc(vehicleName(run.vehicleId))}</p>${dist?`<p>${fmtKm(dist)} km ${src} · média ${Math.round(dist/(run.durationMs/3600000))} km/h${run.maxKmh?` · máxima ${run.maxKmh} km/h`:''}</p>`:''}<p class="muted">Viagem registrada · odômetro ${Number(run.endKm).toLocaleString('pt-BR')} km (${esc(run.odoCheck)}).${esc(ta.lastOdoMsg||'')}</p>${isOver(run)?overNote(run):''}${(pi=>pi?`<p class="pista-line">Pista: <strong>${esc(pi.name)}</strong></p>`:run.trk?`<p class="pista-line"><button type="button" class="btn small" data-pista-new="${esc(run.id)}">Salvar como pista</button></p>`:'')(pistaOf(rk))}${fuelBox(run)}${cmp}${hs}${trackView(runTrack(run),trackOpts(run))}</div><div class="form-actions"><button type="button" class="btn" data-page="trips" id="taSeeHistory">Ver histórico</button><button type="button" class="btn primary" id="taResultClose">Fechar</button></div>`);
   mountTrackMap($('.ta-result .track-view'),runTrack(run),trackOpts(run));
-  wireNameForm(run.id,n=>{const p=topRuns(rk).findIndex(r=>r.id===run.id)+1;$('#hsBox').innerHTML=`<div class="hs-win ${isOver(run)?'over':isClean(run)?'clean':''}">${esc(n)} · ${p}º lugar</div>${boardHtml(rk,{hl:run.id,fill:true})}`;notify('Nome gravado no Top 10.')});
+  wireNameForm(run.id,(n,msg)=>{const p=topRuns(rk).findIndex(r=>r.id===run.id)+1;$('#hsBox').innerHTML=`<div class="hs-win ${isOver(run)?'over':isClean(run)?'clean':''}">${esc(n)} · ${p?`${p}º lugar`:'fora do Top 10'}</div>${boardHtml(rk,{hl:run.id,fill:true})}`;notify(msg)});
   $('#taResultClose').onclick=closeModal;$('#taSeeHistory').addEventListener('click',()=>closeModal());
 }
 
