@@ -811,55 +811,83 @@ function gArc(r,d0,d1,cx=GCX,cy=GCY){ // de d0 a d1 (graus, sentido horário na 
 const AVG_R=180,AVG_A0=208,AVG_SPAN=86;          // arco lateral (velocidade média)
 const GPS_CX=74,GPS_CY=322,GPS_R=40;             // medidor pequeno (sinal do GPS)
 const gpsAng=q=>200-220*q;                       // q: 0 (fraco) a 1 (forte)
+const SPD_C=120; // 3.11.0: mostrador em 240×240, anel neon
 function buildGauge(){
   const el=$('#taGauge');if(!el||el.dataset.built)return;
+  const C=SPD_C,P=(r,v)=>gPt(r,gAng(v),C,C).map(n=>n.toFixed(1));
   let ticks='',labels='';
   for(let v=0;v<=VMAX;v+=5){
-    const lab=v%20===0,major=v%20===0,mid=v%10===0;
-    const [x0,y0]=gPt(lab?108:major?114:mid?121:126,gAng(v)),[x1,y1]=gPt(133,gAng(v));
-    ticks+=`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="${major?'tk-major':mid?'tk-mid':'tk-minor'}"/>`;
-    if(lab){const [lx,ly]=gPt(94,gAng(v));labels+=`<text x="${lx.toFixed(1)}" y="${(ly+6).toFixed(1)}" class="g-num" text-anchor="middle">${v}</text>`}
+    const major=v%20===0,mid=v%10===0,[x0,y0]=P(major?82:mid?87:90,v),[x1,y1]=P(96,v);
+    ticks+=`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" class="${major?'tk-major':mid?'tk-mid':'tk-minor'}"/>`;
+    if(major){const [lx,ly]=P(71,v);labels+=`<text x="${lx}" y="${(Number(ly)+4.5).toFixed(1)}" class="g-num" text-anchor="middle">${v}</text>`}
   }
-  const avgTrack=gArc(AVG_R,AVG_A0,AVG_A0-AVG_SPAN);
-  let gpsTicks='';for(let i=0;i<=8;i++){const a=gpsAng(i/8);const [x0,y0]=gPt(GPS_R-9,a,GPS_CX,GPS_CY),[x1,y1]=gPt(GPS_R-2,a,GPS_CX,GPS_CY);gpsTicks+=`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="tk-minor"/>`}
-  const [cx0,cy0]=gPt(AVG_R,AVG_A0+9);
-  el.innerHTML=`<svg viewBox="0 0 440 380" class="gauge-svg" role="img" aria-labelledby="gTitle"><title id="gTitle">Velocímetro</title>
-  <defs><radialGradient id="gBg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#0b1220" stop-opacity=".92"/><stop offset=".8" stop-color="#05080e" stop-opacity=".85"/><stop offset="1" stop-color="#05080e" stop-opacity="0"/></radialGradient>
-  <filter id="gGlow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-  <circle cx="${GCX}" cy="${GCY}" r="${GR+14}" fill="url(#gBg)"/>
-  <path d="${gArc(GR,225,-45)}" class="ring-track"/>
-  <path id="gRingBlue" class="ring-blue" filter="url(#gGlow)" d=""/>
-  <path id="gRingRed" class="ring-red" filter="url(#gGlow)" d=""/>
-  <path id="gSpeedArc" class="ring-speed" d=""/>
-  <path d="${gArc(133,225,-45)}" class="ring-inner"/>
+  el.innerHTML=`<svg viewBox="0 0 240 240" class="gauge-svg" role="img" aria-labelledby="gTitle"><title id="gTitle">Velocímetro</title>
+  <circle cx="${C}" cy="${C}" r="118" class="g-bezel"/><circle cx="${C}" cy="${C}" r="112" class="g-glass"/><circle cx="${C}" cy="${C}" r="101" class="g-face"/>
+  <path d="${gArc(108,225,-45,C,C)}" class="ring-track"/><path id="gRingBlue" class="ring-blue" d=""/><path id="gRingRed" class="ring-red" d=""/><path id="gSpeedArc" class="ring-speed" d=""/>
+  <path d="M 36 196 Q 120 250 204 196" class="g-chin"/>
   ${ticks}${labels}
   <polygon id="gMaxMark" class="max-mark" points="0,0 0,0 0,0"/>
-  <text x="${GCX}" y="${GCY-44}" class="g-small" text-anchor="middle" id="gMax">MAX --</text>
-  <text x="${GCX}" y="${GCY+14}" class="g-speed" text-anchor="middle" id="gSpeed">--</text>
-  <text x="${GCX}" y="${GCY+38}" class="g-unit" text-anchor="middle">KM/H</text>
-  <g id="gNeedle" class="needle" style="transform-origin:${GCX}px ${GCY}px;transform:rotate(${-225}deg)"><polygon points="${GCX+24},${GCY-3} ${GCX+132},${GCY-0.8} ${GCX+132},${GCY+0.8} ${GCX+24},${GCY+3}" class="needle-body" filter="url(#gGlow)"/></g>
+  <text x="${C}" y="${C-36}" class="g-small" text-anchor="middle" id="gMax">MAX --</text>
+  <text x="${C}" y="${C+7}" class="g-speed" text-anchor="middle" id="gSpeed">--</text>
+  <text x="${C}" y="${C+28}" class="g-unit" text-anchor="middle">KM/H</text>
+  <g id="gNeedle" class="needle" style="transform-origin:${C}px ${C}px;transform:rotate(${-225}deg)"><polygon points="${C+18},${C-2.6} ${C+92},${C-0.7} ${C+92},${C+0.7} ${C+18},${C+2.6}" class="needle-body"/></g>
   <g id="gLimit" class="limit-sign" role="button" tabindex="0" aria-label="Limite da via: toque para definir">
-    <circle cx="${GCX}" cy="${GCY+78}" r="25" class="sign-face"/><circle cx="${GCX}" cy="${GCY+78}" r="21.5" class="sign-ring"/>
-    <text x="${GCX}" y="${GCY+86}" class="sign-num" text-anchor="middle" id="gLimitTxt">--</text>
-    <text x="${GCX}" y="${GCY+117}" class="g-tiny" text-anchor="middle" id="gLimitSrc">DEFINIR</text></g>
-  <path d="${avgTrack}" class="avg-track"/><path id="gAvgArc" class="avg-fill" d=""/>
-  <g class="avg-ic" transform="translate(${(cx0-14).toFixed(1)} ${(cy0+2).toFixed(1)})"><circle cx="11" cy="13" r="9" class="ic-line"/><path d="M11 8v5l3 2M8 2h6" class="ic-line"/></g>
-  <text x="${(cx0+12).toFixed(1)}" y="${(cy0+20).toFixed(1)}" class="g-small" id="gAvgTxt">MED --</text>
-  <path d="${gArc(GPS_R,200,-20,GPS_CX,GPS_CY)}" class="gps-track"/>
-  <path d="${gArc(GPS_R,200,158,GPS_CX,GPS_CY)}" class="gps-red"/>
-  ${gpsTicks}
-  <text x="${GPS_CX-GPS_R-2}" y="${GPS_CY+20}" class="g-tiny" text-anchor="middle">-</text><text x="${GPS_CX+GPS_R+2}" y="${GPS_CY+20}" class="g-tiny" text-anchor="middle">+</text>
-  <text x="${GPS_CX}" y="${GPS_CY+19}" class="g-small" text-anchor="middle">GPS</text>
-  <text x="${GPS_CX}" y="${GPS_CY+34}" class="g-tiny" text-anchor="middle" id="gGpsTxt">--</text>
-  <g id="gGpsNeedle" style="transform-origin:${GPS_CX}px ${GPS_CY}px;transform:rotate(-200deg)" class="needle"><line x1="${GPS_CX+8}" y1="${GPS_CY}" x2="${GPS_CX+GPS_R-4}" y2="${GPS_CY}" class="gps-needle"/></g>
-  <g id="gSound" class="sound-btn" role="button" tabindex="0" aria-label="Som do alerta de velocidade" transform="translate(${GCX-17} ${GCY+150})"><rect width="34" height="34" rx="9" class="sound-bg"/><path d="M8 13h5l6-5v18l-6-5H8z" class="ic-fill"/><path id="gSoundOn" d="M23 12a7 7 0 0 1 0 10" class="ic-line"/><path id="gSoundOff" d="M22 13l6 8M28 13l-6 8" class="ic-line off"/></g>
-  </svg><button type="button" class="ta-gauge-min" id="taGaugeMin" aria-label="Minimizar velocímetro">${ICON('close')}</button>`;
+    <circle cx="${C}" cy="${C+52}" r="17" class="sign-face"/><circle cx="${C}" cy="${C+52}" r="14.5" class="sign-ring"/>
+    <text x="${C}" y="${C+57}" class="sign-num" text-anchor="middle" id="gLimitTxt">--</text>
+    <text x="${C}" y="${C+82}" class="g-tiny" text-anchor="middle" id="gLimitSrc">DEFINIR</text></g>
+  </svg>`;
   el.dataset.built='1';
-  $('#taGaugeMin').addEventListener('click',()=>setGaugeMini(true));
-  const lim=$('#gLimit'),snd=$('#gSound');
+  const lim=$('#gLimit');
   lim.addEventListener('click',openLimitPicker);lim.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openLimitPicker()}});
-  snd.addEventListener('click',toggleTaSound);snd.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();toggleTaSound()}});
-  updateGauge(true);
+  buildSkin();updateGauge(true);
+}
+// --- 3.11.0: placas, bússola e barra de dados do cronômetro ---
+function plate(w,h,pts,cls,extra=''){ // fundo em SVG de uma placa inclinada
+  const d='M'+pts.map(p=>p.join(' ')).join('L')+'Z',cx=w/2,cy=h/2,inner='M'+pts.map(([x,y])=>`${(x+(cx-x)*4/w*2).toFixed(1)} ${(y+(cy-y)*4/h*2).toFixed(1)}`).join('L')+'Z';
+  return `<svg class="sk ${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><path class="sk-a" d="${d}"/><path class="sk-b" d="${inner}"/>${extra}</svg>`;
+}
+const checkers=(x,y,sz,cols,rows,skew,color)=>{let o='';for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)if((r+c)%2===0)o+=`<path d="M${x+c*sz+(rows-r)*skew} ${y+r*sz}h${sz}l${-skew} ${sz}h${-sz}z" fill="${color}" opacity="${(0.35+0.65*(color==='#fff'?c/cols:1-c/cols*0.5)).toFixed(2)}"/>`;return o};
+function buildSkin(){
+  const put=(sel,html)=>{const e=$(sel);if(e&&!e.querySelector(':scope>.sk'))e.insertAdjacentHTML('afterbegin',html)};
+  const title=[[22,1],[271,1],[244,37],[1,37]],player=[[1,1],[192,1],[211,18],[195,35],[20,35]],time=[[22,1],[229,1],[204,49],[12,49],[1,36]],go=[[37,1],[181,1],[187,12],[165,49],[1,49]];
+  put('#taPlate',plate(272,38,title,''));put('.ta-head',plate(272,38,title,''));put('#taMusic',plate(212,36,player,''));
+  put('.ta-hud',plate(230,50,time,'gold',checkers(158,7,9,6,4,3,'#fff')));
+  put('#taStop',plate(188,50,go,'red',checkers(14,8,9,5,4,4,'#ff3b30')));put('#taStart',plate(188,50,go,'green'));put('#taDone',plate(188,50,go,''));
+  put('#taInfo',plate(462,46,[[35,1],[415,1],[461,45],[1,45]],'','<path class="sk-b" d="M166 1L150 45M304 1L288 45"/>'));
+  const c=$('#taCompass');
+  if(c&&!c.firstChild){
+    let t='';for(let i=0;i<=8;i++){const a=200-220*i/8,[x0,y0]=gPt(30,a,40,40),[x1,y1]=gPt(34,a,40,40);t+=`<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" class="tk-minor"/>`}
+    c.innerHTML=`<svg viewBox="0 0 80 80" role="img" aria-label="Bússola e sinal do GPS"><circle cx="40" cy="40" r="39" class="g-bezel"/><circle cx="40" cy="40" r="36" class="g-face"/><path d="${gArc(32,200,130,40,40)}" class="gps-red"/><path d="${gArc(32,130,-20,40,40)}" class="gps-track"/>${t}
+    <text x="40" y="15" class="g-tiny cp-n" text-anchor="middle">N</text><g id="gHeading" class="needle" style="transform-origin:40px 34px"><path d="M40 19l7 22-7-5z" fill="#ff2d2d"/><path d="M40 19l-7 22 7-5z" fill="#fff"/></g>
+    <text x="40" y="55" class="g-small" text-anchor="middle">GPS</text><g class="cp-bars">${[0,1,2,3].map(i=>`<rect x="${29+i*6}" y="${68-3*i}" width="4" height="${5+3*i}"/>`).join('')}</g><text x="40" y="71" class="g-tiny" text-anchor="middle" id="gGpsTxt"></text></svg>`;
+  }
+}
+function taTitleUi(){
+  const el=$('#taPlateTxt');if(!el)return;const pi=ta.pistaId&&pistaById(ta.pistaId),r=ta.ghosts&&ta.ghosts[0]&&ta.ghosts[0].run;
+  const t=MU.cur?(MU.title||'Música'):pi?pi.name:r?`${r.from} → ${r.to}`:'Cronômetro de trajeto';
+  if(el.textContent!==t)el.textContent=t;
+}
+const shortTime=ms=>fmtDur(ms).replace(/^0:0?/,'');
+function remainingOn(tr,at){ // metros que faltam no traçado a partir de onde você está; null fora dele
+  if(!tr||tr.length<2||!at)return null;const n=distToTrack(tr,at);if(n.d>120)return null;
+  let m=haversine(at,ptOf(tr[n.i]));for(let i=n.i+1;i<tr.length;i++)m+=haversine(ptOf(tr[i-1]),ptOf(tr[i]));return m;
+}
+function taInfoUi(){
+  if(ta.state!=='running'||!$('#tiKm'))return;
+  const g=ta.gps,pi=ta.pistaId&&pistaById(ta.pistaId),first=ta.ghosts&&ta.ghosts[0];
+  $('#tiKm').textContent=fmtKm(g&&g.meters?g.meters/1000:0);
+  const left=remainingOn(pi?runTrack(pi):first&&first.track,ta.lastFix);$('#tiLeft').textContent=left===null?'---':fmtDist(left);
+  const key=pi?routeKey(pi.from,pi.to):first?ta.ghostRoute:null,best=key&&topRuns(key)[0];$('#tiRef').textContent=best?shortTime(best.durationMs):'--:--';
+}
+let taFsPending=null;
+function taFullscreen(){ // tela cheia: esconde a barra do Android (relógio, bateria, sinal)
+  const d=document.documentElement;
+  if(!matchMedia('(pointer: coarse)').matches||document.fullscreenElement||!d.requestFullscreen)return Promise.resolve();
+  return taFsPending||(taFsPending=Promise.resolve(d.requestFullscreen({navigationUI:'hide'})).catch(()=>{}).finally(()=>{taFsPending=null}));
+}
+async function abortTa(){
+  if(!await askConfirm(`Cancelar o trajeto em andamento (${fmtDur(Date.now()-ta.startAt)})? O tempo não será salvo.`)||ta.state!=='running')return;
+  clearInterval(ta.timer);ta.timer=null;gpsStop();wakeOff();musicPause();ta.pending=null;setTaState('idle');hideTa();notify('Trajeto cancelado.');
 }
 // 3.7.0: com o mapa ligado o velocímetro completo fica sobre o mapa; pode ser minimizado (preferência lembrada)
 function setGaugeMini(on){ta.gaugeMini=!!on;try{localStorage.setItem('garagemTaGaugeMini',on?'1':'0')}catch(e){}const r=$('#timeAttack');if(r)r.dataset.gauge=on?'mini':'full';updateGauge()}
@@ -868,26 +896,22 @@ function updateGauge(force){
   const sp=ta.speed,lim=currentLimit(),over=lim&&Number.isFinite(sp)&&sp>lim.value+1;
   const v=Number.isFinite(sp)?sp:0;
   $('#gNeedle').style.transform=`rotate(${-gAng(v)}deg)`;
-  const spTxt=Number.isFinite(sp)?String(Math.round(sp)):'--';$('#gSpeed').textContent=spTxt;$('#gSpeed').style.fontSize=spTxt.length>=3?'40px':'52px';
-  $('#gSpeedArc').setAttribute('d',v>0.5?gArc(140,225,gAng(v)):'');
+  const spTxt=Number.isFinite(sp)?String(Math.round(sp)):'--';$('#gSpeed').textContent=spTxt;$('#gSpeed').style.fontSize=spTxt.length>=3?'32px':'40px';
+  $('#gSpeedArc').setAttribute('d',v>0.5?gArc(99,225,gAng(v),SPD_C,SPD_C):'');
   const L=lim?Math.min(VMAX,lim.value):VMAX;
-  $('#gRingBlue').setAttribute('d',gArc(GR,225,gAng(L)));
-  $('#gRingRed').setAttribute('d',lim&&lim.value<VMAX?gArc(GR,gAng(L),-45):'');
+  $('#gRingBlue').setAttribute('d',gArc(108,225,gAng(L),SPD_C,SPD_C));
+  $('#gRingRed').setAttribute('d',lim&&lim.value<VMAX?gArc(108,gAng(L),-45,SPD_C,SPD_C):'');
   const mx=ta.maxSpeed||0;
-  if(mx>0){const a=gAng(mx),[x0,y0]=gPt(GR+8,a),[xl,yl]=gPt(GR+20,a+2.2),[xr,yr]=gPt(GR+20,a-2.2);$('#gMaxMark').setAttribute('points',`${x0.toFixed(1)},${y0.toFixed(1)} ${xl.toFixed(1)},${yl.toFixed(1)} ${xr.toFixed(1)},${yr.toFixed(1)}`)}else $('#gMaxMark').setAttribute('points','0,0 0,0 0,0');
+  if(mx>0){const a=gAng(mx),[x0,y0]=gPt(103,a,SPD_C,SPD_C),[xl,yl]=gPt(115,a+3,SPD_C,SPD_C),[xr,yr]=gPt(115,a-3,SPD_C,SPD_C);$('#gMaxMark').setAttribute('points',`${x0.toFixed(1)},${y0.toFixed(1)} ${xl.toFixed(1)},${yl.toFixed(1)} ${xr.toFixed(1)},${yr.toFixed(1)}`)}else $('#gMaxMark').setAttribute('points','0,0 0,0 0,0');
   $('#gMax').textContent=mx>0?`MAX ${Math.round(mx)}`:'MAX --';
-  const avg=ta.avgSpeed;
-  $('#gAvgArc').setAttribute('d',avg>0.5?gArc(AVG_R,AVG_A0,AVG_A0-AVG_SPAN*Math.min(1,avg/VMAX)):'');
-  $('#gAvgArc').classList.toggle('over',!!(lim&&avg>lim.value));
-  $('#gAvgTxt').textContent=avg>0?`MED ${Math.round(avg)}`:'MED --';
-  const g=ta.gps,acc=g&&g.acc;const q=Number.isFinite(acc)?Math.max(0,Math.min(1,(50-acc)/45)):0;
-  $('#gGpsNeedle').style.transform=`rotate(${-gpsAng(q)}deg)`;
-  $('#gGpsTxt').textContent=Number.isFinite(acc)?`±${Math.round(acc)} M`:(g&&g.status==='denied'?'NEGADO':'--');
+  const g=ta.gps,acc=g&&g.acc,bars=Number.isFinite(acc)?(acc<=8?4:acc<=15?3:acc<=30?2:1):0;
+  $$('#taCompass .cp-bars rect').forEach((r,i)=>r.classList.toggle('on',i<bars));
+  if($('#gGpsTxt'))$('#gGpsTxt').textContent=g&&g.status==='denied'?'NEGADO':'';
+  if($('#gHeading'))$('#gHeading').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
   $('#gLimitTxt').textContent=lim?String(lim.value):'--';
   $('#gLimitSrc').textContent=lim?({osm:'OSM',ctb:'ESTIMADO',manual:'MANUAL'}[lim.src]||''):limitStatusText();
   $('#gLimit').classList.toggle('is-empty',!lim);
   $('#gLimit').setAttribute('aria-label',lim?`Limite da via ${lim.value} km/h (${({osm:'OpenStreetMap',ctb:'estimado pelo CTB',manual:'definido por você'})[lim.src]}). Toque para mudar.`:'Limite da via não definido. Toque para definir.');
-  $('#gSoundOn').style.display=ta.sound?'':'none';$('#gSoundOff').style.display=ta.sound?'none':'';
   $('#taGauge').classList.toggle('over',!!over);
   updateRoadSign();
   const mini=$('#taMini');
@@ -903,6 +927,7 @@ function speedOnFix(fix,c){
   if(kmh===null||!Number.isFinite(kmh)||kmh>260)return;
   if(kmh<3)kmh=0;
   ta.speed=Number.isFinite(ta.speed)?ta.speed*0.4+kmh*0.6:kmh;
+  if(kmh>=5){if(Number.isFinite(c.heading))ta.head=c.heading;else if(prev&&haversine(prev,fix)>4){const k=Math.PI/180,dl=(fix.lon-prev.lon)*k,y1=Math.sin(dl)*Math.cos(fix.lat*k),x1=Math.cos(prev.lat*k)*Math.sin(fix.lat*k)-Math.sin(prev.lat*k)*Math.cos(fix.lat*k)*Math.cos(dl);ta.head=(Math.atan2(y1,x1)/k+360)%360}}
   const lm=currentLimit();if(lm&&ta.speedAt&&ta.speed>lm.value+1){ta.overSec+=Math.min(5,(Date.now()-ta.speedAt)/1000);ta.overMax=Math.max(ta.overMax,ta.speed-lm.value);if(ta.speed>(ta.overPeak||0)){ta.overPeak=ta.speed;ta.overLim=lm.value}}
   ta.speedAt=Date.now();
   if(c.accuracy<=25&&ta.speed>(ta.maxSpeed||0))ta.maxSpeed=ta.speed;
@@ -959,7 +984,7 @@ function limitSource(){
 function openLimitPicker(){
   const lim=currentLimit();
   const box=$('#taLimitSheet');
-  box.innerHTML=`<div class="sheet"><h2>Limite da via</h2><p class="lp-note" id="lpSource">${esc(limitSource())}</p><p class="lp-note">A placa da via sempre prevalece. O alerta toca quando a velocidade passa do limite escolhido.</p><div class="lp-grid">${LIMIT_VALUES.map(v=>`<button type="button" data-limit="${v}" class="${lim&&lim.src==='manual'&&lim.value===v?'sel':''}"><span>${v}</span></button>`).join('')}</div><div class="lp-actions"><button type="button" class="btn" data-limit="download">Gravar limites da região (≈6 MB)</button>${ta.limitOnline?'<button type="button" class="btn" data-limit="auto">Automático (OpenStreetMap)</button>':''}<button type="button" class="btn" data-limit="none">Sem limite</button></div></div>`;
+  box.innerHTML=`<div class="sheet"><h2>Limite da via</h2><p class="lp-note" id="lpSource">${esc(limitSource())}</p><p class="lp-note">A placa da via sempre prevalece. O alerta toca quando a velocidade passa do limite escolhido.</p><div class="lp-grid">${LIMIT_VALUES.map(v=>`<button type="button" data-limit="${v}" class="${lim&&lim.src==='manual'&&lim.value===v?'sel':''}"><span>${v}</span></button>`).join('')}</div><div class="lp-actions"><button type="button" class="btn" data-limit="sound" id="lpSound">Som do alerta: ${ta.sound?'ligado':'desligado'}</button>${ta.useMap?`<button type="button" class="btn" data-limit="gauge" id="lpGauge">${ta.gaugeMini?'Velocímetro completo':'Minimizar velocímetro'}</button>`:''}<button type="button" class="btn" data-limit="download">Gravar limites da região (≈6 MB)</button>${ta.limitOnline?'<button type="button" class="btn" data-limit="auto">Automático (OpenStreetMap)</button>':''}<button type="button" class="btn" data-limit="none">Sem limite</button></div></div>`;
   box.classList.add('open');
   setTimeout(()=>{const b=box.querySelector('button');b&&b.focus()},30);
 }
@@ -968,6 +993,8 @@ function onLimitPick(e){
   if(e.target===box){box.classList.remove('open');return}
   const b=e.target.closest('[data-limit]');if(!b)return;
   const v=b.dataset.limit;
+  if(v==='sound'){toggleTaSound();openLimitPicker();return}
+  if(v==='gauge'){box.classList.remove('open');setGaugeMini(!ta.gaugeMini);return}
   if(v==='download'){box.classList.remove('open');downloadPacks();notify('Gravando os limites da região no aparelho.');return}
   if(v==='auto'||v==='none')ta.limit.manual=null; else ta.limit.manual=Number(v);
   if(v==='none'){ta.limit.auto=null;ta.limitOnline=false;taOptionsUi()}
@@ -1339,7 +1366,8 @@ function renderGhostInfo(){
   const n=ta.ghosts.length,known=ta.ghosts.filter(g=>g.delta!==null&&g.delta!==undefined),mine=known.length?1+known.filter(g=>g.delta>0).length:null;
   let show=ta.ghosts.slice(0,3);
   if(n>3&&known.length){const ahead=known.filter(g=>g.delta>0).sort((a,b)=>a.delta-b.delta)[0],behind=known.filter(g=>g.delta<=0).sort((a,b)=>b.delta-a.delta)[0];show=ta.ghosts.filter((g,i)=>!i||g===ahead||g===behind)}
-  box.innerHTML=`<div class="gh-chip pos"><b>Você: ${mine?mine+'º':'--'} de ${n+1}</b></div>`+show.map(g=>{const d=g.delta,cls=d===null?'':d<=0?'ahead':'behind';return `<div class="gh-chip ${g.over?'over':''}" style="--gc:${g.color}"><i></i><span>${g.mark?`<u class="${g.mark==='★'?'ok':'bad'}">${g.mark}</u> `:''}${esc(g.tag)}</span><b class="${cls}">${g.done&&d===null?'CHEGOU':d===null?'--':esc(fmtDiff(d*1000).replace('−','-'))}</b>${g.over?'<em>⚠</em>':''}</div>`}).join('');
+  const chip=g=>{const d=g.delta,cls=d===null?'':d<=0?'ahead':'behind';return `<div class="gh-chip ${g.over?'over':''}" style="--gc:${g.color}"><i></i><span>${g.mark?`<u class="${g.mark==='★'?'ok':'bad'}">${g.mark}</u> `:''}${esc(g.tag)}</span><b class="${cls}">${g.done&&d===null?'CHEGOU':d===null?'--':esc(fmtDiff(d*1000).replace('−','-'))}</b>${g.over?'<em>⚠</em>':''}</div>`};
+  box.innerHTML=chip(show[0])+(n>1?`<div class="gh-more"><div class="gh-chip pos"><b>Você: ${mine?mine+'º':'--'} de ${n+1}</b></div>${show.slice(1).map(chip).join('')}</div>`:'');
 }
 function idlePosition(){ // posição antes da largada: centraliza o mapa, mostra o limite e escolhe os fantasmas
   if(!('geolocation' in navigator))return;
@@ -1465,7 +1493,7 @@ async function musicPlay(cur,idx=0){
 }
 const musicType=()=>MU.cur&&(MU.cur.kind==='link'?(musicLinks().find(x=>x.id===MU.cur.id)||{}).type:MU.cur.kind);
 function musicToggle(){
-  if(!MU.cur){openMusic();return}
+  if(!MU.cur){if(ta.state==='running')notify('Escolha a música antes de sair.');else openMusic();return}
   const t=musicType();
   if(t==='radio'){if(MU.playing)MU.audio.pause();else musicPlay(MU.cur)}          // rádio ao vivo: reabre no ponto atual
   else if(t==='files'){if(MU.audio&&MU.audio.getAttribute('src')){MU.playing?MU.audio.pause():MU.audio.play().catch(()=>{})}else musicPlay(MU.cur,MU.idx)}
@@ -1487,7 +1515,8 @@ function onYtMessage(e){
 }
 function musicUi(){
   const bar=$('#taMusic');if(!bar)return;const on=!!MU.cur;
-  $('#timeAttack').dataset.music=on?'on':'off';bar.hidden=!on;
+  $('#timeAttack').dataset.music=on?'on':'off';bar.hidden=!(on||ta.state==='running'); // dirigindo, o tocador fica sempre no lugar
+  taTitleUi();
   $('#taMusicTitle').textContent=on?(MU.title||'Música'):'';
   const p=$('#taMusicPlay');p.innerHTML=MU.playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';p.setAttribute('aria-label',MU.playing?'Pausar música':'Tocar música');
 }
@@ -1558,7 +1587,7 @@ async function setTaOrientation(mode){
   const so=screen.orientation;
   if(so&&typeof so.lock==='function'&&matchMedia('(pointer: coarse)').matches){
     try{await so.lock(mode);ta.locked=true}catch(e){
-      try{const el=$('#timeAttack');if(!document.fullscreenElement&&el.requestFullscreen)await el.requestFullscreen({navigationUI:'hide'});await so.lock(mode);ta.locked=true}catch(e2){ta.locked=false}
+      try{await taFullscreen();await so.lock(mode);ta.locked=true}catch(e2){ta.locked=false}
     }
   }
   applyTaOrientation();
@@ -1573,6 +1602,7 @@ function updateTaView(){
   const now=ta.state==='running'?Date.now():ta.endAt;
   const el=ta.state==='idle'?0:now-ta.startAt;
   t.textContent=fmtDur(el);
+  taTitleUi();taInfoUi();
   const sub=$('#taSub'),gpsEl=$('#taGps');
   if(ta.state==='idle')sub.textContent='Pronto. Toque em Iniciar ao sair.';
   else if(ta.state==='running')sub.textContent=`Saída ${fmtClock(ta.startAt)} · agora ${fmtClock(Date.now())}`;
@@ -1589,12 +1619,13 @@ function updateTaView(){
 function setTaState(s){
   ta.state=s;const root=$('#timeAttack');root.dataset.state=s;
   $('#taStart').hidden=s!=='idle';$('#taStop').hidden=s!=='running';$('#taDone').hidden=s!=='finished';
-  $('#taClose').hidden=s==='running';
   $('#taOptions').hidden=s!=='idle';
+  musicUi();
   updateTaView();updateGauge();
 }
 function openTimeAttack(){
   if(!activeVehicles().length){notify('Cadastre um veículo antes de usar o cronômetro de trajeto.');return}
+  taFullscreen();
   if(ta.state==='finished'&&ta.pending){showTa();return}
   try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
   // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
@@ -1614,7 +1645,7 @@ function showTa(){const r=$('#timeAttack');r.hidden=false;document.documentEleme
 function hideTa(){musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
 function startTa(){
   const v=activeVehicle();ta.vehicleId=v?.id||null;ta.startKm=v?(currentOdometer(v.id)||null):null;
-  ta.startAt=Date.now();ta.endAt=0;ta.pending=null;
+  ta.startAt=Date.now();ta.endAt=0;ta.pending=null;ta.head=0;taFullscreen();
   taAudioUnlock();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
@@ -1805,7 +1836,8 @@ function installTimeAttack(){
   stop.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();holdStart()}});
   stop.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')holdEnd(false)});
   $('#taDone').addEventListener('click',()=>openTaSaveForm());
-  $('#taClose').addEventListener('click',()=>{if(ta.state==='finished'&&ta.pending){discardTa();return}setTaState('idle');hideTa()});
+  $('#taPlate').addEventListener('click',()=>{if(MU.cur)openMusic()}); // com música tocando, a placa abre as fontes
+  $('#taClose').addEventListener('click',()=>{if(ta.state==='running'){abortTa();return}if(ta.state==='finished'&&ta.pending){discardTa();return}setTaState('idle');hideTa()});
   $('#taRotate').addEventListener('click',()=>setTaOrientation(ta.orient==='landscape'?'portrait':'landscape'));
   matchMedia('(orientation: landscape)').addEventListener('change',applyTaOrientation);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ta.state==='running'){wakeOn();updateTaView()}});
