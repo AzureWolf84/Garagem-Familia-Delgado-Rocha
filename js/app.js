@@ -1309,7 +1309,29 @@ function setGhosts(route,list){
   if(!same){clearGhostMarkers();ta.ghostRoute=route;ta.ghosts=list.map((x,i)=>({...x,color:GHOST_COLORS[i],track:runTrack(x.run),idx:1,delta:null}))}
   renderGhostInfo();
 }
-function clearGhostMarkers(){(ta.ghosts||[]).forEach(g=>{if(g.mk){try{g.mk.remove()}catch(e){}g.mk=null}})}
+function clearGhostMarkers(){ta.trailOrder='';(ta.ghosts||[]).forEach(g=>{for(const k of ['mk','trail','trailOver'])if(g[k]){try{g[k].remove()}catch(e){}g[k]=null}g.trailEnd=false})}
+// 3.12.0: rastro de cada fantasma na cor do carro, por baixo do seu trajeto; listras vermelhas onde o registro dele passou do limite
+function ghostTrail(g,s){
+  const L=window.L,tr=g.track;
+  if(!g.trail){
+    // a transparência é da camada inteira: assim as cores sobrepostas não se misturam
+    if(!ta.map.getPane('rastro')){const e=ta.map.createPane('rastro');e.style.zIndex=360;e.style.opacity='.85';e.style.pointerEvents='none'}
+    const o={interactive:false,lineJoin:'round',weight:17,opacity:1};
+    g.trail=L.polyline([],{...o,pane:'rastro',color:g.color,lineCap:'round'}).addTo(ta.map);
+    g.trailOver=L.polyline([],{...o,pane:'rastro',color:OVER_RED,lineCap:'butt',dashArray:'5 11'}).addTo(ta.map);
+    if(!g.cum){g.cum=[0];for(let i=1;i<tr.length;i++)g.cum.push(g.cum[i-1]+haversine(ptOf(tr[i-1]),ptOf(tr[i])))}
+  }
+  if(s.end&&g.trailEnd)return;g.trailEnd=!!s.end;
+  const k=s.end?tr.length:s.i,at=[s.lat,s.lon],pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push(at); // pontos já passados + onde ele está agora
+  const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}
+  g.trail.setLatLngs(pts);g.trailOver.setLatLngs(over);
+  g.gone=g.cum[k-1]+haversine(ptOf(tr[k-1]),{lat:at[0],lon:at[1]});
+}
+function orderTrails(){ // quem andou menos fica por cima: logo atrás de cada carro aparece a cor dele
+  const order=ta.ghosts.filter(g=>g.trail).sort((a,b)=>b.gone-a.gone),key=order.map(g=>g.run.id).join();
+  if(key===ta.trailOrder)return;ta.trailOrder=key;
+  for(const g of order){g.trail.bringToFront();g.trailOver.bringToFront()} // as listras ficam só sobre a cor de quem excedeu
+}
 function ghostMarker(g,rank){
   const L=window.L;const el=document.createElement('div');el.className='gh';el.style.setProperty('--gc',g.color);
   el.innerHTML=`<div class="gh-car">${CAR_SVG}</div><div class="gh-tag"></div>`;
@@ -1346,8 +1368,9 @@ function ghostTick(){
     if(!g.mk)ghostMarker(g,rank);
     g.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)g.el.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;
     g.el.classList.toggle('done',g.done);
+    ghostTrail(g,s);
   });
-  if(ta.map)placeGhostLabels();
+  if(ta.map){orderTrails();placeGhostLabels()}
   if(look)renderGhostInfo();
 }
 function renderGhostInfo(){
