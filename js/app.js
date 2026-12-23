@@ -1612,7 +1612,7 @@ function musicDrop(){ // encerra a fonte atual
   const b=$('#taMedia');if(b)b.hidden=true;$('#timeAttack').dataset.media='off';MU.playing=false;
 }
 function musicFrame(src,title){
-  const b=$('#taMedia');b.hidden=false;$('#timeAttack').dataset.media='on';
+  const b=$('#taMedia');b.hidden=false;$('#timeAttack').dataset.media='on';b.classList.toggle('yt',src.startsWith(YT));
   const f=document.createElement('iframe');f.title=title;f.setAttribute('allow','autoplay; encrypted-media');f.referrerPolicy='strict-origin-when-cross-origin';f.src=src;b.appendChild(f);MU.frame=f;return f;
 }
 async function musicPlay(cur,idx=0){themeStop();

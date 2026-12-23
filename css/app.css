@@ -1147,3 +1147,10 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"][data-map="on"][data-gauge="mini"] .ta-stage:not(.ta-land) .ta-gauge{left:calc(var(--u)*66);bottom:calc(var(--u)*76);width:calc(var(--u)*140);height:calc(var(--u)*140)}
 #timeAttack[data-state="running"] .ta-mini{display:none}
 #timeAttack[data-state="running"] .ta-gauge.warn #gSpeed{fill:#ffc02e}
+
+/* 4.5.0: vídeo do YouTube com 80% de transparência (continua visível) */
+#timeAttack .ta-media.yt{opacity:.2}
+/* botões de radar e "Todos" não podem cobrir o player */
+#timeAttack[data-state="running"][data-media="on"] .ta-stage.ta-land .ta-overview:not([hidden]){right:calc(var(--u)*100 + 208px)}
+#timeAttack[data-state="running"][data-media="on"] .ta-stage.ta-land .ta-radmark:not([hidden]){right:calc(var(--u)*158 + 208px)}
+#timeAttack[data-state="running"][data-media="on"] .ta-stage.ta-land .ta-radask:not([hidden]){right:calc(var(--u)*100 + 208px)}
