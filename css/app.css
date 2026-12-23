@@ -977,3 +977,47 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack:not([data-state="running"]) .ta-music{flex:0 0 96px;height:38px;gap:2px;padding:0 10px 0 0;justify-content:flex-end;-webkit-backdrop-filter:none;backdrop-filter:none}
 #timeAttack:not([data-state="running"]) .mu-btn{flex:0 0 40px;height:36px}
 #timeAttack[data-state] .ta-stage.ta-land .ta-hud .ta-hud-label{display:block} /* a placa do tempo sempre leva o rótulo */
+
+/* ===== 22. 4.0.0: barra de tolerância, carro do motorista e campeonatos ===== */
+#timeAttack .gauge-svg .ring-tol{fill:none;stroke:#27d86f;stroke-width:8;filter:drop-shadow(0 0 3px #27d86f)}
+#timeAttack .gauge-svg .lim-mark{stroke:#fff;stroke-width:3;stroke-linecap:round}
+#timeAttack .ta-gauge.spent .ring-red{stroke-width:9;filter:drop-shadow(0 0 5px #ff3b30)}
+#timeAttack .ta-mini::after{content:"";position:absolute;left:8px;right:8px;bottom:-9px;height:5px;border-radius:3px;background:linear-gradient(90deg,#27d86f calc(var(--tol,1)*100%),#ff3b30 0)}
+.gh.me{opacity:1}
+.gh.me[hidden]{display:none}
+.gh.me .gc-body{stroke:#fff;stroke-width:1.8}
+.gh.me .gh-car{filter:drop-shadow(0 0 5px rgba(255,255,255,.75)) drop-shadow(0 2px 3px rgba(0,0,0,.8))}
+.gh.me .gh-tag{--ly:-38px;background:#fff;border-color:#0a1a33;color:#0a1a33;font-size:11px;line-height:14px}
+.car-mini{display:inline-grid;place-items:center;vertical-align:middle}
+.ta-opt-grid>#taCarBtn{grid-column:span 10}
+.ta-opt-grid>#taPistaBtn{grid-column:span 10}
+.ta-opt-grid>#taCarBtn:has(+#taPistaBtn[hidden]){grid-column:1/-1}
+.ta[data-map="on"] .ta-opt-grid>#taCarBtn,.ta[data-map="on"] .ta-opt-grid>#taPistaBtn{grid-column:auto}
+#timeAttack .ta-switch:disabled{opacity:.6}
+.car-models{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.car-models button{display:grid;justify-items:center;gap:4px;padding:8px 4px;border:2px solid var(--line-strong);border-radius:12px;background:#1a2636;color:#eaf6ff;font-size:12px;font-weight:700}
+.car-models button[aria-pressed="true"]{border-color:#38d6ff;box-shadow:0 0 0 2px #38d6ff}
+.car-colors{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin-top:12px}
+.car-colors button{aspect-ratio:1;min-height:0;padding:0;border:2px solid #8a97a8;border-radius:50%;background:var(--gc)}
+.car-colors button[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 5px #0a8bff}
+.cups{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin-bottom:10px}
+.cup{--cp:#c98246;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px;border:1px solid var(--line-strong);border-left:5px solid var(--cp);border-radius:12px;background:var(--surface-2)}
+.cup small{display:block;color:var(--muted);line-height:1.4}
+.cup.prata,.cp-now.prata,.cp-res.prata{--cp:#9fb0c2}.cup.ouro,.cp-now.ouro,.cp-res.ouro{--cp:#e2a800}.cup.platina,.cp-now.platina,.cp-res.platina{--cp:#35b7c9}
+.cup.locked .cp-cup{opacity:.35}
+.cp-cup{width:32px;height:32px;fill:var(--cp)}
+.cp-now,.cp-res{--cp:#c98246;padding:12px;margin-bottom:12px;border:2px solid var(--cp);border-radius:12px;text-align:left}
+.cp-now h4,.cp-res h4{margin:0 0 6px}.cp-now h5,#champPanel h5{margin:12px 0 6px;font-size:13px}
+.cp-who{margin:0;font-weight:800}
+.cp-big{margin:4px 0 8px;font-size:18px;font-weight:900}
+.cp-new{margin:8px 0 0;font-weight:800;color:var(--accent-text)}
+.cp-list{list-style:none;margin:0 0 8px;padding:0}
+.cp-list li{display:grid;grid-template-columns:32px minmax(0,1fr) auto 62px;gap:8px;align-items:center;padding:5px 8px;border-radius:6px;font-size:14px}
+.cp-list li:nth-child(odd){background:var(--surface-2)}
+.cp-list b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cp-list i{font-style:normal;font-weight:600;font-size:11px;color:var(--muted)}
+.cp-list span{font-variant-numeric:tabular-nums;font-size:13px}.cp-list strong{text-align:right;font-variant-numeric:tabular-nums}
+.cp-list em{font-style:normal;font-size:11px;color:var(--red)}
+.cp-list li.me{box-shadow:inset 0 0 0 2px var(--cp)}
+.cp-list li.pen{box-shadow:inset 4px 0 0 var(--red)}.cp-list li.me.pen{box-shadow:inset 4px 0 0 var(--red),inset 0 0 0 2px var(--cp)}
+.cp-tracks{display:flex;flex-wrap:wrap;gap:8px}
+#champPanel details{margin:4px 0}#champPanel summary{cursor:pointer;padding:8px 0;font-size:14px;font-weight:700}

@@ -1,7 +1,7 @@
-GARAGEM DA FAMILIA DELGADO ROCHA - versao 3.12.0 (GitHub Pages)
-Envie para a raiz do repositorio: index.html, sw.js, manifest.webmanifest, icon*.png, icon.svg e as pastas css/, js/ e fonts/ (inclui js/vendor e css/vendor com a biblioteca Leaflet).
+GARAGEM DA FAMILIA DELGADO ROCHA - versao 4.0.0 (GitHub Pages)
+Envie para a raiz do repositorio: index.html, sw.js, manifest.webmanifest, icon*.png, icon.svg e as pastas css/, js/, fonts/ e audio/ (inclui js/vendor e css/vendor com a biblioteca Leaflet).
 A pasta design/ guarda os icones e o CSS antigos (nao e usada pelo app).
-O rodape deve mostrar Edicao 3.12.0. Se o celular continuar mostrando a versao anterior, feche o app por completo e abra de novo.
+O rodape deve mostrar Edicao 4.0.0. Se o celular continuar mostrando a versao anterior, feche o app por completo e abra de novo.
 
 Limites de velocidade (pasta vias/)
 Dados de vias da Grande São Paulo e Baixada Santista extraídos do Overture Maps (release 2026-12-16),
