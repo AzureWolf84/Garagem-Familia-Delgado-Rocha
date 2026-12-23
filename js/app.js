@@ -1027,13 +1027,14 @@ function checkSpeedAlert(){
   if(sp>lim.value+1){if(!L.alerted){L.alerted=true;L.alertAt=Date.now();speedVoice()}} // uma fala a cada vez que passa do limite
   else if(sp<=lim.value-2)L.alerted=false;
 }
-function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound)speedVoice(true);else voiceStop();updateGauge()}
+function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound){speedVoice(true);if(ta.state==='idle')themePlay('menu')}else{voiceStop();themeStop()}updateGauge()}
 
 // --- opções antes de iniciar (mapa e limite online) ---
 function taOptionsUi(){
   const b=$('#taLimitToggle');if(b){b.setAttribute('aria-checked',ta.limitOnline?'true':'false');b.classList.toggle('on',!!ta.limitOnline)}
   const gt=$('#taGhostToggle');if(gt){gt.setAttribute('aria-checked',ta.ghostsOn?'true':'false');gt.classList.toggle('on',!!ta.ghostsOn)}
   const cb=$('#taCarBtn');if(cb){cb.hidden=!!ta.champ;const c=myCar();cb.querySelector('.car-mini').innerHTML=carSvg(c,14,25);cb.querySelector('.car-mini').style.setProperty('--gc',carColor(c));cb.querySelector('.car-name').textContent='Carro: '+CARS[c.m][0]}
+  const cp=$('#taCupBtn');if(cp){cp.hidden=!!ta.champ;const st=champ().cur?'Em andamento':cupOpen('bronze')?'Liberado':'Bloqueado';cp.querySelector('small').textContent=st;cp.classList.toggle('locked',st==='Bloqueado')}
   for(const q of ['#taLimitToggle','#taGhostToggle'])$(q).disabled=!!ta.champ; // no campeonato os dois ficam ligados
   renderGhostInfo();updateGauge();
 }
@@ -1428,6 +1429,8 @@ function updateRoadSign(){
   el.querySelector('small').textContent=lim?((ta.limit.auto&&lim.src!=='manual'&&ta.limit.auto.name)||({manual:'definido por você'}[lim.src]||'')):(ta.limitOnline&&ta.limit.status==='erro'&&ROAD.err)||limitStatusText().toLowerCase();
   el.querySelector('em').hidden=!(lim&&lim.src==='ctb');
   el.classList.toggle('over',$('#taGauge').classList.contains('over'));
+  // sem o mapa não há placa no canto: o nome da via vai para o cabeçalho antes da largada
+  if(ta.state==='idle'){const v=activeVehicle(),via=!ta.useMap&&lim&&lim.src!=='manual'&&ta.limit.auto&&ta.limit.auto.name;$('#taVehicle').textContent=[v&&v.name,via].filter(Boolean).join(' · ')}
 }
 
 // --- trilha gravada sobre o mapa (usa internet; sem conexão fica o desenho) ---
@@ -1520,7 +1523,7 @@ function musicFrame(src,title){
   const b=$('#taMedia');b.hidden=false;$('#timeAttack').dataset.media='on';
   const f=document.createElement('iframe');f.title=title;f.setAttribute('allow','autoplay; encrypted-media');f.referrerPolicy='strict-origin-when-cross-origin';f.src=src;b.appendChild(f);MU.frame=f;return f;
 }
-async function musicPlay(cur,idx=0){
+async function musicPlay(cur,idx=0){themeStop();
   musicDrop();MU.cur=cur;MU.idx=idx;MU.title='';
   try{localStorage.setItem('garagemTaMusic',JSON.stringify({kind:cur.kind,id:cur.id}))}catch(e){}
   if(cur.kind==='radio'){const a=musicAudio();a.src=`https://relay.rainwave.cc/${cur.id}.mp3`;a.volume=.8;MU.title='Rainwave · '+RADIOS.find(r=>r[0]===cur.id)[1];a.play().catch(()=>{})}
@@ -1555,7 +1558,7 @@ function musicNext(){
   else if(t==='youtube')ytCmd('nextVideo');else musicPlay(MU.cur,MU.idx+1);
 }
 function musicPause(){if(!MU.playing)return;const t=musicType();if(t==='radio'||t==='files')MU.audio.pause();else if(t==='youtube'){ytCmd('pauseVideo');MU.playing=false}else musicDrop();musicUi()}
-function musicDuck(on){if(MU.audio)MU.audio.volume=on?.08:.8;if(MU.frame&&musicType()==='youtube')ytCmd('setVolume',[on?8:80])}
+function musicDuck(on){TH.duck=on;if(TH.audio)TH.audio.volume=on?TH_DUCK:TH_VOL;if(MU.audio)MU.audio.volume=on?.08:.8;if(MU.frame&&musicType()==='youtube')ytCmd('setVolume',[on?8:80])}
 function onYtMessage(e){
   if(e.origin!==YT||!MU.frame||e.source!==MU.frame.contentWindow)return;let m;try{m=JSON.parse(e.data)}catch(x){return}
   const i=m&&m.info;
@@ -1563,6 +1566,7 @@ function onYtMessage(e){
   if(m.event==='onError'){notify('O dono deste vídeo não permite tocar fora do YouTube. Pulando.');ytCmd('nextVideo')}
 }
 function musicUi(){
+  if(MU.playing&&TH.name)themeStop();
   const bar=$('#taMusic');if(!bar)return;const on=!!MU.cur;
   $('#timeAttack').dataset.music=on?'on':'off';bar.hidden=!(on||ta.state==='running'); // dirigindo, o tocador fica sempre no lugar
   taTitleUi();
@@ -1685,6 +1689,24 @@ async function playVoice(n,seq){
 async function voiceFile(n,seq){
   const a=new Audio(`audio/${n}.mp3`);VO.stop=()=>{a.onended=null;a.pause()};a.onended=()=>voiceEnd(seq);VO.until=Date.now()+11000;setTimeout(()=>voiceEnd(seq),11000);await a.play();
 }
+// --- músicas do app: uma na espera da largada (repete) e outra na chegada (uma vez) ---
+const THEMES={menu:'audio/tema-menu.mp3',fim:'audio/tema-fim.mp3'},TH_VOL=.7,TH_DUCK=.08;
+const TH={audio:null,name:null,duck:false};
+function themeStop(){if(TH.audio){TH.audio.pause();TH.audio.removeAttribute('src');TH.audio.load()}TH.name=null}
+function themePlay(name){
+  if(!ta.sound||(name==='menu'&&MU.playing)){themeStop();return} // som desligado ou música escolhida pelo motorista: o app não toca a dele
+  if(!TH.audio){TH.audio=new Audio();TH.audio.preload='auto'}
+  if(TH.name===name)return;
+  TH.name=name;const a=TH.audio;a.loop=name==='menu';a.src=THEMES[name];a.volume=TH.duck?TH_DUCK:TH_VOL;a.play().catch(()=>{});
+}
+function themeResume(){if(TH.name&&TH.audio&&TH.audio.paused&&!TH.audio.ended&&!document.hidden)TH.audio.play().catch(()=>{})}
+function installThemes(){
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){if(TH.audio)TH.audio.pause()}else themeResume()});
+  $('#timeAttack').addEventListener('click',themeResume); // se o celular barrar o início automático, o primeiro toque toca
+  // fechar a tela do resultado encerra a música da chegada
+  new MutationObserver(()=>{if(TH.name==='fim'&&ta.state!=='finished'&&!$('#modalBack').classList.contains('open'))themeStop()}).observe($('#modalBack'),{attributes:true,attributeFilter:['class']});
+}
+
 function speedVoice(force){
   if(!ta.sound&&!force)return;
   if(!force){ta.beeps=(ta.beeps||0)+1;try{if(navigator.vibrate)navigator.vibrate([250,100,250,100,250])}catch(e){}}
@@ -1761,7 +1783,7 @@ function renderChamp(){
   const opened=new Set($$('#champPanel details[open]').map(d=>d.dataset.d));
   const why=i=>i?`Termine o ${CUPS[i-1].name} para desbloquear`:`Desbloqueia com ${CUP_GHOSTS} fantasmas em uma pista (hoje: ${most})`;
   const cups=CUPS.map((c,i)=>{const open=cupOpen(c.id),on=cur&&cur.cup===c.id,done=h.done.includes(c.id);
-    return `<div class="cup ${c.id}${open?'':' locked'}${on?' on':''}">${TROPHY}<div><strong>${c.name}</strong><small>${c.n} etapas${on?` · em andamento (${cur.stages.length} de ${c.n})`:done?' · concluído':''}</small>${open?'':`<small>🔒 ${why(i)}</small>`}</div>${open&&!cur?`<button type="button" class="btn small primary" data-cup-start="${c.id}">${done?'Correr de novo':'Começar'}</button>`:''}</div>`}).join('');
+    return `<div class="cup ${c.id}${open?'':' locked'}${on?' on':''}">${TROPHY}<div><strong>${c.name}</strong><small>${c.n} etapas${on?` · em andamento (${cur.stages.length} de ${c.n})`:done?' · concluído':''}</small>${open?'':`<small>🔒 Bloqueado · ${why(i)}</small>`}</div>${open&&!cur?`<button type="button" class="btn small primary" data-cup-start="${c.id}">${done?'Correr de novo':'Começar'}</button>`:''}</div>`}).join('');
   let now='';
   if(cur){const c=cupBy(cur.cup),n=cur.stages.length+1;
     now=`<div class="cp-now ${cur.cup}"><h4>Campeonato ${c.name} · etapa ${n} de ${c.n}</h4><p class="cp-who"><span class="car-mini" style="--gc:${carColor(cur.car)}">${carSvg(cur.car,18,32)}</span> ${esc(cur.player)}</p>
@@ -1795,6 +1817,7 @@ async function quitCup(){
 }
 function installChamp(){
   $('#taCarBtn').addEventListener('click',openCarSheet);
+  $('#taCupBtn').addEventListener('click',()=>{if(ta.state!=='idle')return;hideTa();goToPage('trips');renderChamp();$('#champPanel').scrollIntoView({block:'start'})});
   $('#taBoardSheet').addEventListener('click',e=>{const c=onCarPick(e);if(!c)return;try{localStorage.setItem(CAR_KEY,JSON.stringify(c))}catch(x){}taOptionsUi();drawMyCar()});
   $('#champPanel').addEventListener('click',e=>{const q=a=>e.target.closest('['+a+']');let x;if(x=q('data-cup-start'))openCupForm(x.dataset.cupStart);else if(x=q('data-cup-race'))champRace(x.dataset.cupRace);else if(q('data-cup-quit'))quitCup()});
 }
@@ -1872,16 +1895,17 @@ function openTimeAttack(){
   $('#timeAttack').dataset.gauge=ta.gaugeMini?'mini':'full';
   setTaState('idle');showTa();restoreMusicChoice();musicUi();renderGhostInfo();
   if(ta.useMap)taMapOn();
+  themePlay('menu');
   autoPacks();
   if(ta.useMap||ta.limitOnline||(ta.ghostsOn&&ghostable().length))idlePosition();
   const v=activeVehicle();$('#taVehicle').textContent=v?v.name:'';
 }
 function showTa(){const r=$('#timeAttack');r.hidden=false;document.documentElement.classList.add('ta-open');applyTaOrientation();setTimeout(()=>{const b=r.querySelector('.ta-actions button:not([hidden])');b&&b.focus()},40)}
-function hideTa(){voiceStop();musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
+function hideTa(){if(TH.name==='menu'||ta.state==='finished')themeStop();voiceStop();musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
 function startTa(){
   const v=activeVehicle();ta.vehicleId=v?.id||null;ta.startKm=v?(currentOdometer(v.id)||null):null;
   ta.startAt=Date.now();ta.endAt=0;ta.pending=null;ta.head=0;taFullscreen();
-  taAudioUnlock();loadVoices();resetTaRunState();
+  themeStop();taAudioUnlock();loadVoices();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
@@ -1895,7 +1919,7 @@ function stopTa(){
     gpsKm:g.fixes>1&&g.meters>0?Math.round(g.meters/100)/10:null,gpsGaps:g.gaps||0,gpsCoverage:ta.endAt>ta.startAt?Math.max(0,Math.min(1,1-(g.gapMs||0)/(ta.endAt-ta.startAt))):null};
   if(g.raw&&g.raw.length>1&&ta.lastFix)g.raw.push([ta.lastFix.lat,ta.lastFix.lon,ta.pending.durationMs/1000,g.raw[g.raw.length-1][3],0]); // fecha a trilha no instante da parada
   ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.prof=g.raw&&g.raw.length>1?tripProfile(g.raw):null;ta.pending.tol=ta.tol>=1?1:Math.floor(ta.tol*1000)/1000;ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);ta.pending.limPct=ta.pending.durationMs>0?Math.min(100,Math.round((ta.limMs||0)/ta.pending.durationMs*100)):0;
-  musicPause();
+  musicPause();themePlay('fim');
   if(ta.noLimWarned){const n=$('#persistentNotice');if(n&&/voz de velocidade/.test(n.textContent))n.classList.remove('show')}
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
   ta.speed=NaN;updateGauge();
@@ -1906,7 +1930,7 @@ function stopTa(){
 }
 async function discardTa(){
   if(ta.pending&&!await askConfirm(`Descartar este trajeto (${fmtDur(ta.pending.durationMs)})? O tempo não será salvo.${ta.champRes&&ta.champRes.ok?' O resultado da etapa do campeonato já está registrado e continua valendo.':''}`))return;
-  ta.pending=null;closeModal();setTaState('idle');hideTa();notify('Trajeto descartado.');
+  ta.pending=null;themeStop();closeModal();setTaState('idle');hideTa();notify('Trajeto descartado.');
 }
 
 // --- botão de parar: segurar 1 segundo ---
@@ -2086,7 +2110,7 @@ function installTimeAttack(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
   document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk)toggleRunTrack(tk);const nb=e.target.closest('[data-run-name]');if(nb)openNameEdit(nb.dataset.runName);const cb=e.target.closest('[data-cons]');if(cb)openConsumptionForm(cb.dataset.cons);const q=a=>e.target.closest('['+a+']');let x;if(x=q('data-pista-new'))openPistaForm({runId:x.dataset.pistaNew});if(x=q('data-pista-name'))openPistaForm({id:x.dataset.pistaName});if(x=q('data-pista-del'))deletePista(x.dataset.pistaDel);if(x=q('data-pista-top'))openPistaBoard(x.dataset.pistaTop);if(x=q('data-pista-run')){const id=x.dataset.pistaRun;openTimeAttack();if(ta.state==='idle')armPista(id)}if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);if(e.target.closest('#taPistaBtn'))openPistaPicker()});
   installV38();
-  installChamp();
+  installChamp();installThemes();
   $('#taMapToggle').addEventListener('click',toggleTaMap);
   $('#taLimitToggle').addEventListener('click',toggleTaLimit);
   $('#taLimitSheet').addEventListener('click',onLimitPick);

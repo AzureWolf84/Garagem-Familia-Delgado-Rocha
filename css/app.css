@@ -1021,3 +1021,41 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .cp-list li.pen{box-shadow:inset 4px 0 0 var(--red)}.cp-list li.me.pen{box-shadow:inset 4px 0 0 var(--red),inset 0 0 0 2px var(--cp)}
 .cp-tracks{display:flex;flex-wrap:wrap;gap:8px}
 #champPanel details{margin:4px 0}#champPanel summary{cursor:pointer;padding:8px 0;font-size:14px;font-weight:700}
+
+/* ===== 23. 4.1.0: botão do campeonato e tela de espera sem cortes ===== */
+#timeAttack #taCupBtn span{display:flex;flex-direction:column;line-height:1.1;text-align:left;min-width:0}
+#timeAttack #taCupBtn small{font-size:10px;font-weight:700;color:#7dffb0}
+#timeAttack #taCupBtn.locked small{color:#ffb35c}
+.ta-opt-grid>#taCarBtn,.ta-opt-grid>#taCupBtn{grid-column:span 10}
+.ta-opt-grid>#taPistaBtn{grid-column:1/-1}
+.ta-opt-grid>#taCarBtn:has(+#taCupBtn[hidden]){grid-column:1/-1}
+.ta[data-map="on"] .ta-opt-grid>#taCarBtn,.ta[data-map="on"] .ta-opt-grid>#taCupBtn,.ta[data-map="on"] .ta-opt-grid>#taPistaBtn{grid-column:auto}
+/* horizontal com mapa, antes de iniciar: chaves em duas colunas, fantasmas visíveis e velocímetro ao lado */
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-options{width:min(340px,46cqw)}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;max-width:none}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land #taGhostInfo{display:block;font-size:11.5px;max-width:100%}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-gauge{display:flex;position:absolute;z-index:3;left:calc(min(340px,46cqw) + 24px);right:auto;top:auto;bottom:calc(10px + env(safe-area-inset-bottom,0px));width:min(178px,42cqh);height:min(178px,42cqh);aspect-ratio:1}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-gauge .gauge-svg{width:100%;height:100%}
+/* telas baixas na horizontal, sem mapa */
+@media (max-width:380px){
+  #timeAttack[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid{row-gap:3px}
+  #timeAttack[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid .ta-switch{min-height:32px}
+  #timeAttack[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-btn{min-height:44px}
+}
+/* horizontal sem mapa: três colunas para os oito botões caberem sob o tempo */
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;max-width:none}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>*{grid-column:auto;margin:0;min-height:36px;font-size:11px;padding:2px 6px}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>#taPistaBtn{grid-column:span 2}
+#timeAttack[data-map="off"][data-state="idle"] .ta-stage.ta-land #taCupBtn .ic{display:none}
+@media (max-width:380px){
+  #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>*{min-height:30px}
+  #timeAttack[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-btn{min-height:40px}
+  #timeAttack[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-time{font-size:34px}
+}
+/* nomes inteiros nos botões estreitos */
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .ic{display:none}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .ta-switch{white-space:normal;line-height:1.1;gap:3px;padding:2px 5px}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .ta-switch span{white-space:normal;text-align:center}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .knob{flex:0 0 28px;width:28px;height:18px}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .knob::after{width:12px;height:12px}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .car-mini{display:none}

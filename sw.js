@@ -3,16 +3,18 @@
 //  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
 //    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
 //  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
-const CACHE = 'garagem-v4-0-0';
+const CACHE = 'garagem-v4-1-0';
 const SHELL = [
-  './', './index.html', './css/app.css?v=4.0.0', './js/app.js?v=4.0.0', './js/theme-boot.js?v=4.0.0', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
+  './', './index.html', './css/app.css?v=4.1.0', './js/app.js?v=4.1.0', './js/theme-boot.js?v=4.1.0', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
   './audio/acima-1.mp3', './audio/acima-2.mp3', './audio/acima-3.mp3', './audio/acima-4.mp3', './audio/acima-5.mp3', './audio/atras-1.mp3', './audio/atras-2.mp3', './audio/pos-1.mp3', './audio/pos-2.mp3', './audio/pos-3.mp3'
 ];
 const NETWORK_TIMEOUT_MS = 3000;
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+  // as músicas são grandes: ficam guardadas para uso sem internet, mas uma falha nelas não impede a instalação
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)
+    .then(() => Promise.all(['./audio/tema-menu.mp3', './audio/tema-fim.mp3'].map(u => cache.add(u).catch(() => {}))))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
