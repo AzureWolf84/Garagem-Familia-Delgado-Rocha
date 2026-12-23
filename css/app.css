@@ -1141,3 +1141,9 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-map="off"] .ta-stage.ta-land .ta-radar:not([hidden]){left:auto;right:calc(var(--u)*12);transform:none;top:calc(var(--u)*222)}
 #timeAttack .ta-map .rd-pin{display:grid;place-items:center;text-align:center}
 .rd-sheet .ta-switch{justify-content:space-between;margin-bottom:10px}
+
+/* ===== 27. 4.5.0: velocímetro pequeno no lugar da caixa digital ===== */
+#timeAttack[data-state="running"][data-map="on"][data-gauge="mini"] .ta-gauge{display:flex;left:calc(var(--u)*84 + env(safe-area-inset-left,0px));bottom:calc(var(--u)*38);width:calc(var(--u)*144);height:calc(var(--u)*144);pointer-events:auto;cursor:pointer}
+#timeAttack[data-state="running"][data-map="on"][data-gauge="mini"] .ta-stage:not(.ta-land) .ta-gauge{left:calc(var(--u)*66);bottom:calc(var(--u)*76);width:calc(var(--u)*140);height:calc(var(--u)*140)}
+#timeAttack[data-state="running"] .ta-mini{display:none}
+#timeAttack[data-state="running"] .ta-gauge.warn #gSpeed{fill:#ffc02e}
