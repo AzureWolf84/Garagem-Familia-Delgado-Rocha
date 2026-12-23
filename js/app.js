@@ -617,15 +617,61 @@ async function deletePista(id){
   refreshAll();renderTimedRuns();
 }
 function openPistaBoard(id){const pi=pistaById(id);if(!pi)return;openModal(pi.name,`<p class="muted">${esc(pi.from)} → ${esc(pi.to)}</p>${boardHtml(routeKey(pi.from,pi.to),{edit:true})}`)}
+// --- 4.2.0: tela de seleção de pistas sobre a arte 1600×900 (fundo e molduras em pistas/); só os dados são escritos por cima ---
+const PS={i:0,n:0};
+const PS_SLOTS=[ // posições medidas na arte: moldura, nome, faixa, traçado, textos e botão
+  {img:'c1',card:[76,176,522,528],name:[333,242],rib:[316,295],map:[108,330,221,191],info:[398,348,170],go:[152,566,363,76]},
+  {img:'c2',card:[596,186,488,498],name:[828,244],rib:[826,297],map:[621,333,198,187],info:[885,350,176],go:[672,568,332,70]},
+  {img:'c3',card:[1078,186,478,498],name:[1312,244],rib:[1310,297],map:[1103,333,196,187],info:[1366,350,158],go:[1155,568,331,70]}];
+const psBox=(x,y,w,h)=>`left:${x}px;top:${y}px${w?`;width:${w}px`:''}${h?`;height:${h}px`:''}`;
+// "Reverso": existe outra pista, salva antes, com a saída e a chegada trocadas
+const isReverse=(pi,all)=>all.slice(0,all.indexOf(pi)).some(o=>placeNorm(o.from)===placeNorm(pi.to)&&placeNorm(o.to)===placeNorm(pi.from));
+function psMap(tr,w,h){
+  const k=Math.cos(tr[0][0]*Math.PI/180),xs=tr.map(p=>p[1]*k),ys=tr.map(p=>-p[0]),x0=Math.min(...xs),y0=Math.min(...ys),sx=Math.max(...xs)-x0||1e-9,sy=Math.max(...ys)-y0||1e-9,sc=Math.min((w-44)/sx,(h-56)/sy),ox=(w-sx*sc)/2,oy=(h-sy*sc)/2;
+  const P=i=>[(ox+(xs[i]-x0)*sc).toFixed(1),(oy+(ys[i]-y0)*sc).toFixed(1)],[ax,ay]=P(0),[bx,by]=P(tr.length-1);
+  return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${tr.map((_,i)=>P(i).join(',')).join(' ')}"/><circle class="go" cx="${ax}" cy="${ay}" r="10"/><circle class="end" cx="${bx}" cy="${by}" r="10"/></svg>`;
+}
+function psCard(pi,slot,all){
+  const L=PS_SLOTS[slot],st=pistaStats(pi),b=st.best,words=pi.name.trim().split(/\s+/),last=words.length>1?words.pop():'';
+  const best=b?`<i>1º lugar ${fmtDur(b.durationMs)}${b.player?' –':''}</i>${b.player?`<i>${esc(b.player)}</i>`:''}`:'<i>Sem tempos</i>';
+  return `<div class="ps-card" data-pista="${esc(pi.id)}" data-ps-front="${slot}"><img src="pistas/${L.img}.webp" alt="" style="${psBox(...L.card)}">
+  <div class="ps-name ps-fit" style="${psBox(L.name[0]-190,L.name[1]-32,380)}"><span>${esc(words.join(' '))}${last?` <em>${esc(last)}</em>`:''}</span></div>
+  <div class="ps-rib" style="${psBox(L.rib[0]-130,L.rib[1]-21,260)}">${isReverse(pi,all)?'Reverso':'Completa'}</div>
+  <div class="ps-map" style="${psBox(...L.map)}">${psMap(runTrack(pi),L.map[2],L.map[3])}</div>
+  <div class="ps-txt ps-fit" style="${psBox(L.info[0],L.info[1],L.info[2])}"><i>${esc(pi.from)} –</i><i>${esc(pi.to)}${pi.km?` - ${fmtKm(pi.km)} km`:''}</i></div>
+  <div class="ps-txt ps-fit${b&&isOver(b)?' over':''}" style="${psBox(L.info[0],L.info[1]+70,L.info[2])}">${best}</div>
+  <div class="ps-txt ps-fit" style="${psBox(L.info[0],L.info[1]+136,L.info[2])}"><i>${st.n} tempo(s) :</i><i>${st.clean} dentro do limite -</i><i>${st.over} acima</i></div>
+  <button type="button" class="ps-hit" data-pista-arm="${esc(pi.id)}" aria-label="Correr em ${esc(pi.name)}" style="${psBox(...L.go)}"></button></div>`;
+}
+function renderPistaScreen(){
+  const all=pistas(),n=all.length,el=$('#psCards');PS.n=n;PS.i=((PS.i%n)+n)%n;
+  el.innerHTML=Array.from({length:Math.min(3,n)},(_,k)=>psCard(all[(PS.i+k)%n],k,all)).join('');
+  const dots=Math.min(n,12),gap=42,x0=825-(dots-1)*gap/2;
+  $('#psDots').innerHTML=Array.from({length:dots},(_,k)=>`<i class="${k===PS.i%dots?'on':''}" style="${psBox(x0+k*gap-13,697)}"></i>`).join('');
+  // texto longo é condensado na largura, como a letra da arte; nada é cortado
+  $$('#psCards .ps-fit').forEach(d=>{const items=d.querySelector('i')?[...d.querySelectorAll('i')]:[d.firstElementChild];items.forEach(x=>{const w=x.offsetWidth,max=d.clientWidth-4;if(w>max)x.style.transform=`scaleX(${(max/w).toFixed(3)})`})});
+}
+function fitPistaScreen(){ // a arte é horizontal: com o aparelho em pé, a tela inteira gira para ocupar o espaço
+  const r=$('#pistaScreen');if(r.hidden)return;const W=r.clientWidth,H=r.clientHeight,turn=H>W,s=turn?Math.min(H/1600,W/900):Math.min(W/1600,H/900);
+  $('#psStage').style.transform=`translate(-50%,-50%) ${turn?'rotate(90deg) ':''}scale(${s})`;
+}
+function closePistaScreen(){const r=$('#pistaScreen');if(r)r.hidden=true}
 function openPistaPicker(){
-  if(ta.state!=='idle')return;const b=$('#taBoardSheet');
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Pistas</h2>${pistas().map(x=>pistaCard(x,true)).join('')}<div class="lp-actions">${ta.pistaId?'<button type="button" class="btn" data-pista-arm="">Sem pista</button>':''}<button type="button" class="btn primary" data-board-close>Fechar</button></div></div>`;
-  b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
+  if(ta.state!=='idle'||!pistas().length)return;const r=$('#pistaScreen');
+  PS.i=Math.max(0,pistas().findIndex(x=>x.id===ta.pistaId));r.hidden=false;renderPistaScreen();fitPistaScreen();r.querySelector('.ps-close').focus({preventScroll:true});
+}
+function installPistaScreen(){
+  const r=$('#pistaScreen');
+  r.addEventListener('click',e=>{const q=a=>e.target.closest('['+a+']');let x;
+    if(q('data-ps-close'))closePistaScreen();else if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);
+    else if(x=q('data-ps-step')){if(PS.n>1){PS.i+=Number(x.dataset.psStep);renderPistaScreen()}}
+    else if(x=q('data-ps-front')){const k=Number(x.dataset.psFront);if(k){PS.i+=k;renderPistaScreen()}}});
+  addEventListener('resize',fitPistaScreen);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!r.hidden){e.stopPropagation();closePistaScreen()}},true);
 }
 const startDistance=pi=>{const t=runTrack(pi);return ta.lastFix&&t.length?haversine(ta.lastFix,ptOf(t[0])):null};
 const fmtDist=m=>m>=1000?(m/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' km':Math.round(m)+' m';
 function armPista(id){
-  ta.pistaId=pistaById(id)?id:null;$('#taBoardSheet').classList.remove('open');
+  ta.pistaId=pistaById(id)?id:null;$('#taBoardSheet').classList.remove('open');closePistaScreen();
   setGhosts(null,[]);evalGhosts(ta.lastFix);
   drawPista();renderGhostInfo();if(ta.pistaId)idlePosition();
 }
@@ -1901,11 +1947,11 @@ function openTimeAttack(){
   const v=activeVehicle();$('#taVehicle').textContent=v?v.name:'';
 }
 function showTa(){const r=$('#timeAttack');r.hidden=false;document.documentElement.classList.add('ta-open');applyTaOrientation();setTimeout(()=>{const b=r.querySelector('.ta-actions button:not([hidden])');b&&b.focus()},40)}
-function hideTa(){if(TH.name==='menu'||ta.state==='finished')themeStop();voiceStop();musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
+function hideTa(){closePistaScreen();if(TH.name==='menu'||ta.state==='finished')themeStop();voiceStop();musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
 function startTa(){
   const v=activeVehicle();ta.vehicleId=v?.id||null;ta.startKm=v?(currentOdometer(v.id)||null):null;
   ta.startAt=Date.now();ta.endAt=0;ta.pending=null;ta.head=0;taFullscreen();
-  themeStop();taAudioUnlock();loadVoices();resetTaRunState();
+  closePistaScreen();themeStop();taAudioUnlock();loadVoices();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
@@ -2110,7 +2156,7 @@ function installTimeAttack(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
   document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk)toggleRunTrack(tk);const nb=e.target.closest('[data-run-name]');if(nb)openNameEdit(nb.dataset.runName);const cb=e.target.closest('[data-cons]');if(cb)openConsumptionForm(cb.dataset.cons);const q=a=>e.target.closest('['+a+']');let x;if(x=q('data-pista-new'))openPistaForm({runId:x.dataset.pistaNew});if(x=q('data-pista-name'))openPistaForm({id:x.dataset.pistaName});if(x=q('data-pista-del'))deletePista(x.dataset.pistaDel);if(x=q('data-pista-top'))openPistaBoard(x.dataset.pistaTop);if(x=q('data-pista-run')){const id=x.dataset.pistaRun;openTimeAttack();if(ta.state==='idle')armPista(id)}if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);if(e.target.closest('#taPistaBtn'))openPistaPicker()});
   installV38();
-  installChamp();installThemes();
+  installChamp();installThemes();installPistaScreen();
   $('#taMapToggle').addEventListener('click',toggleTaMap);
   $('#taLimitToggle').addEventListener('click',toggleTaLimit);
   $('#taLimitSheet').addEventListener('click',onLimitPick);
