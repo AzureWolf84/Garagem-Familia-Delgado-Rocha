@@ -806,7 +806,7 @@ async function taMapOn(){
   ta.mapOutline=L.polyline([],{color:'#02111f',weight:11,opacity:.6,lineCap:'round',lineJoin:'round'}).addTo(m);
   ta.mapLine=L.polyline([],{color:'#38d6ff',weight:6,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(m);
   drawMyCar();
-  m.on('dragstart',()=>{ta.follow=false;$('#taRecenter').hidden=false});
+  m.on('dragstart',()=>{setOverview(false);ta.follow=false;$('#taRecenter').hidden=false});
   if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)});ta.gps.raw.forEach((p,i)=>{if(i&&p[4])liveOver(ta.gps.raw[i-1],p)})}
   taMapLayout();updateTaView();drawPista();
 }
@@ -832,6 +832,46 @@ function taMapFit(track){
   if(!ta.map||!track||track.length<2)return;
   ta.follow=false;ta.map.fitBounds(window.L.latLngBounds(track.map(p=>[p[0],p[1]])),{padding:[56,56],maxZoom:17,animate:false});
 }
+// --- 4.3.0: visão geral — o seu carro e todos os fantasmas na tela ao mesmo tempo ---
+const OVER_KEY='garagemTaOverview';
+function overviewPoints(){
+  const p=ta.ghosts.filter(g=>g.mk).map(g=>g.mk.getLatLng());if(ta.mapMe&&ta.meEl&&!ta.meEl.hidden)p.push(ta.mapMe.getLatLng());return p;
+}
+function overviewPad(){ // área do mapa que o painel não cobre (medidas sem o giro feito por CSS)
+  const st=$('#taStage'),W=st.clientWidth,H=st.clientHeight;
+  const box=q=>{let e=$(q);if(!e||!e.offsetWidth||!e.offsetHeight)return null;const w=e.offsetWidth,h=e.offsetHeight;let x=0,y=0;while(e&&e!==st){x+=e.offsetLeft;y+=e.offsetTop;e=e.offsetParent}return {x,y,r:x+w,b:y+h}};
+  const all=(...q)=>q.map(box).filter(Boolean);
+  let top=Math.max(0,...all('#taPlate','.ta-hud').map(b=>b.b)),bottom=Math.max(0,...all('#taInfo','#taMini','#taStop').map(b=>H-b.y)),
+    left=Math.max(0,...all('#taGhosts').map(b=>b.r)),right=Math.max(0,...all('#taRoad','.ta-zoom').map(b=>W-b.x));
+  top+=44;bottom+=34;left+=48;right+=58; // folga do desenho do carro e do nome
+  const fit=(a,b,max)=>a+b>max?[a*max/(a+b),b*max/(a+b)]:[a,b];
+  [left,right]=fit(left,right,W*.6);[top,bottom]=fit(top,bottom,H*.62);
+  return {paddingTopLeft:[left,top],paddingBottomRight:[right,bottom],W,H};
+}
+function overviewFit(force){
+  if(!ta.overview||!ta.map||ta.state!=='running')return;const pts=overviewPoints();if(!pts.length)return;
+  const m=ta.map,L=window.L,pad=overviewPad(),b=L.latLngBounds(pts),sz=m.getSize();
+  const want=Math.min(17,m.getBoundsZoom(b,false,L.point(pad.paddingTopLeft[0]+pad.paddingBottomRight[0],pad.paddingTopLeft[1]+pad.paddingBottomRight[1])));
+  // só reenquadra quando um carro sai da área livre ou quando dá para aproximar: evita o mapa tremendo a cada segundo
+  const out=pts.some(q=>{const c=m.latLngToContainerPoint(q);return c.x<pad.paddingTopLeft[0]-12||c.y<pad.paddingTopLeft[1]-12||c.x>sz.x-pad.paddingBottomRight[0]+12||c.y>sz.y-pad.paddingBottomRight[1]+12});
+  if(force||out||want>m.getZoom())m.fitBounds(b,{paddingTopLeft:pad.paddingTopLeft,paddingBottomRight:pad.paddingBottomRight,maxZoom:17,animate:false});
+}
+function overviewUi(){
+  const on=!!ta.overview,b=$('#taOverview'),r=$('#timeAttack');
+  if(b){b.hidden=!(ta.state==='running'&&ta.useMap&&ta.ghosts.length);b.setAttribute('aria-pressed',on?'true':'false')}
+  if(r)r.dataset.gauge=on||ta.gaugeMini?'mini':'full'; // na visão geral o velocímetro fica pequeno, sem mudar a preferência
+}
+function setOverview(on,keep){
+  if(!!ta.overview===on){overviewUi();return}
+  ta.overview=on;if(!keep)try{localStorage.setItem(OVER_KEY,on?'1':'0')}catch(e){}
+  overviewUi();updateGauge();
+  if(on){ta.follow=false;$('#taRecenter').hidden=true;overviewFit(true)}
+}
+function toggleOverview(){
+  if(ta.overview){setOverview(false);ta.follow=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,16,{animate:false})}
+  else setOverview(true);
+}
+
 function taMapLayout(){
   const root=$('#timeAttack'),st=$('#taStage');if(!root||!st)return;
   const rot=st.classList.contains('ta-rot-cw')||st.classList.contains('ta-rot-ccw');
@@ -1441,7 +1481,7 @@ function ghostTick(){
     ghostTrail(g,s);
   });
   if(ta.map){orderTrails();placeGhostLabels()}
-  if(look){raceTick();renderGhostInfo()}
+  if(look){raceTick();renderGhostInfo();overviewUi();overviewFit()}
 }
 function renderGhostInfo(){
   const box=$('#taGhosts'),info=$('#taGhostInfo');if(!box)return;
@@ -1922,6 +1962,7 @@ function updateTaView(){
 }
 function setTaState(s){
   ta.state=s;const root=$('#timeAttack');root.dataset.state=s;
+  if(s!=='running'){ta.overview=false;ta.follow=true}overviewUi();
   $('#taStart').hidden=s!=='idle';$('#taStop').hidden=s!=='running';$('#taDone').hidden=s!=='finished';
   $('#taOptions').hidden=s!=='idle';
   musicUi();
@@ -1954,6 +1995,7 @@ function startTa(){
   closePistaScreen();themeStop();taAudioUnlock();loadVoices();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
+  if(prefOn(OVER_KEY,false)&&ta.useMap&&ta.ghosts.length)setOverview(true,true);else overviewUi();
   clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
   if(ta.orient==='landscape'&&!ta.locked)setTaOrientation('landscape');
 }
@@ -2162,7 +2204,9 @@ function installTimeAttack(){
   $('#taLimitSheet').addEventListener('click',onLimitPick);
   $('#taMini').addEventListener('click',()=>setGaugeMini(false));
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#taLimitSheet').classList.contains('open')){$('#taLimitSheet').classList.remove('open');e.stopPropagation()}},true);
-  $('#taRecenter').addEventListener('click',()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:true})});
+  $('#taOverview').addEventListener('click',toggleOverview);
+  for(const q of ['#taZoomIn','#taZoomOut'])$(q).addEventListener('click',()=>{if(ta.overview){setOverview(false);$('#taRecenter').hidden=false}});
+  $('#taRecenter').addEventListener('click',()=>{setOverview(false);ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:true})});
   $('#taZoomIn').addEventListener('click',()=>ta.map&&ta.map.zoomIn());
   $('#taZoomOut').addEventListener('click',()=>ta.map&&ta.map.zoomOut());
   applyTaOrientation();

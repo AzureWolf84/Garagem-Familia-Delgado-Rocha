@@ -1084,3 +1084,12 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ps-txt.over{color:#ff8b80}
 #psDots i{width:26px;height:26px;border-radius:50%;background:#7d828e;box-shadow:inset 0 2px 3px rgba(0,0,0,.4)}
 #psDots i.on{background:#1fc4ff;box-shadow:0 0 14px 3px rgba(31,196,255,.8)}
+
+/* ===== 25. 4.3.0: botão "Todos" (visão geral dos carros) ===== */
+.ta-overview{display:none}
+#timeAttack[data-state="running"][data-map="on"] .ta-overview:not([hidden]){display:grid;place-items:center;align-content:center;position:absolute;z-index:4;right:calc(var(--u)*69 + env(safe-area-inset-right,0px));top:calc(var(--u)*158);width:calc(var(--u)*50);height:calc(var(--u)*50);padding:0;border-radius:50%;border:2px solid #2f9bff;background:radial-gradient(circle at 50% 32%,#17408a,#06122e 62%,#030a1c);box-shadow:0 0 10px rgba(30,140,255,.8);color:#fff}
+#timeAttack[data-state="running"][data-map="on"] .ta-stage:not(.ta-land) .ta-overview:not([hidden]){top:auto;bottom:calc(var(--u)*252)}
+#timeAttack .ta-overview svg{width:52%;height:52%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+#timeAttack .ta-overview circle{fill:currentColor;stroke:none}
+#timeAttack .ta-overview span{font-size:calc(var(--u)*9);line-height:1;font-weight:800}
+#timeAttack[data-state="running"][data-map="on"] .ta-overview[aria-pressed="true"]{border-color:#ffd24a;color:#ffd24a;box-shadow:0 0 14px rgba(255,200,40,.9)}
