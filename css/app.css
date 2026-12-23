@@ -1093,3 +1093,51 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack .ta-overview circle{fill:currentColor;stroke:none}
 #timeAttack .ta-overview span{font-size:calc(var(--u)*9);line-height:1;font-weight:800}
 #timeAttack[data-state="running"][data-map="on"] .ta-overview[aria-pressed="true"]{border-color:#ffd24a;color:#ffd24a;box-shadow:0 0 14px rgba(255,200,40,.9)}
+
+/* ===== 26. 4.4.0: radares ===== */
+.ta-radar,.ta-radmark,.ta-radask{display:none}
+#timeAttack[data-state="running"] .ta-radar:not([hidden]){display:flex;align-items:center;gap:calc(var(--u)*10);position:absolute;z-index:6;left:50%;transform:translateX(-50%);top:calc(var(--u)*230);height:calc(var(--u)*58);padding:0 calc(var(--u)*14);border-radius:calc(var(--u)*14);border:2px solid #ffd24a;background:rgba(20,14,2,.95);box-shadow:0 0 16px rgba(255,190,40,.7);color:#fff;white-space:nowrap;pointer-events:none}
+#timeAttack .ta-stage.ta-land .ta-radar:not([hidden]){left:calc(var(--u)*508);top:calc(var(--u)*56)}
+#timeAttack .ta-radar span{display:flex;flex-direction:column}
+#timeAttack .ta-radar b{font-size:calc(var(--u)*16);line-height:1.15}
+#timeAttack .ta-radar small{font-size:calc(var(--u)*15);line-height:1.2;color:#ffd24a;font-weight:800}
+#timeAttack .rd-lim{display:grid;place-items:center;width:calc(var(--u)*42);height:calc(var(--u)*42);border-radius:50%;border:calc(var(--u)*5) solid #d81f26;background:#fff;color:#111;font-style:normal;font-weight:900;font-size:calc(var(--u)*15)}
+#timeAttack .rd-lim[hidden]{display:none}
+#timeAttack .rd-ico{width:calc(var(--u)*16);height:calc(var(--u)*38);border-radius:calc(var(--u)*8);background:radial-gradient(circle at 50% 18%,#ff4236 0 22%,transparent 24%),radial-gradient(circle at 50% 50%,#ffd24a 0 22%,transparent 24%),radial-gradient(circle at 50% 82%,#2fd36b 0 22%,transparent 24%),#222;border:1px solid #888}
+#timeAttack .ta-radar[data-t="v"] .rd-ico,#timeAttack .ta-radar[data-t="t"] .rd-ico{display:none}
+#timeAttack[data-state="running"] .ta-radar.over{border-color:#ff3b30;background:rgba(70,4,6,.96);box-shadow:0 0 20px rgba(255,50,40,.9)}
+#timeAttack .ta-radar.over small{color:#fff}
+#timeAttack[data-state="running"] .ta-radmark:not([hidden]){display:grid;place-items:center;align-content:center;position:absolute;z-index:4;right:calc(var(--u)*127 + env(safe-area-inset-right,0px));top:calc(var(--u)*158);width:calc(var(--u)*50);height:calc(var(--u)*50);padding:0;border-radius:50%;border:2px solid #2f9bff;background:radial-gradient(circle at 50% 32%,#17408a,#06122e 62%,#030a1c);box-shadow:0 0 10px rgba(30,140,255,.8);color:#fff}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-radmark:not([hidden]){top:auto;bottom:calc(var(--u)*252);right:calc(var(--u)*127)}
+#timeAttack .ta-radmark svg{width:52%;height:52%;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round}
+#timeAttack .ta-radmark span{font-size:calc(var(--u)*9);line-height:1;font-weight:800}
+#timeAttack[data-state="running"] .ta-radask:not([hidden]){display:flex;gap:calc(var(--u)*6);position:absolute;z-index:7;right:calc(var(--u)*11 + env(safe-area-inset-right,0px));top:calc(var(--u)*214);padding:calc(var(--u)*8);border-radius:calc(var(--u)*14);background:rgba(3,10,28,.97);border:2px solid #2f9bff}
+#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-radask:not([hidden]){top:auto;bottom:calc(var(--u)*310)}
+#timeAttack .ta-radask button{min-height:calc(var(--u)*52);padding:0 calc(var(--u)*12);border:0;border-radius:calc(var(--u)*10);background:#17408a;color:#fff;font-weight:800;font-size:calc(var(--u)*14)}
+#timeAttack .ta-radask button[data-rd-cancel]{background:#2a3550}
+.rd-pin{display:grid;place-items:center;border-radius:50%;border:3px solid #d81f26;background:#fff;color:#111;font:900 10px/1 system-ui,sans-serif}
+.rd-pin.a{border-color:#ffb000}
+.rd-pin.s{border-color:#ffb000;background:#222}
+.rd-pin.s i{width:8px;height:8px;border-radius:50%;background:#ff4236;box-shadow:0 0 5px #ff4236}
+.rd-sheet h3{margin:14px 0 4px;font-size:15px}
+.rd-sheet .ta-switch{width:100%}
+.rd-file{position:relative;overflow:hidden;cursor:pointer}
+.rd-input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.rd-file:focus-within{outline:3px solid #38d6ff}
+.rd-list{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px}
+.rd-list li{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rd-list small{display:block;opacity:.75}
+/* botão "Radares" antes de iniciar */
+#timeAttack #taRadarBtn span{display:flex;flex-direction:column;line-height:1.1;text-align:left;min-width:0}
+#timeAttack #taRadarBtn small{font-size:10px;font-weight:700;color:#7dffb0}
+#timeAttack #taRadarBtn.locked small{color:#ffb35c}
+.ta-opt-grid>#taRadarBtn,.ta-opt-grid>#taPistaBtn{grid-column:span 10}
+.ta-opt-grid>#taRadarBtn:has(+#taPistaBtn[hidden]){grid-column:1/-1}
+.ta[data-map="on"] .ta-opt-grid>#taRadarBtn{grid-column:auto}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>#taRadarBtn,#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>#taPistaBtn{grid-column:auto}
+/* radares sem mapa: aviso e botão fora do velocímetro grande */
+#timeAttack[data-state="running"][data-map="off"] .ta-stage:not(.ta-land) .ta-radmark:not([hidden]){top:calc(var(--u)*166);bottom:auto;right:calc(var(--u)*12)}
+#timeAttack[data-state="running"][data-map="off"] .ta-stage:not(.ta-land) .ta-radask:not([hidden]){top:calc(var(--u)*224);bottom:auto}
+#timeAttack[data-map="off"] .ta-stage.ta-land .ta-radar:not([hidden]){left:auto;right:calc(var(--u)*12);transform:none;top:calc(var(--u)*222)}
+#timeAttack .ta-map .rd-pin{display:grid;place-items:center;text-align:center}
+.rd-sheet .ta-switch{justify-content:space-between;margin-bottom:10px}

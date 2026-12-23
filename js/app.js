@@ -695,7 +695,7 @@ function gpsOnPos(p){
   const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now(),head:Number.isFinite(c.heading)&&c.speed>2?c.heading:NaN};
   g.acc=c.accuracy;g.status='on';
   if(!(c.accuracy<=50)){g.status='weak';updateTaView();return}           // precisão ruim: ignora o ponto
-  g.fixes++;taMapFix(fix);limitOnFix(fix);speedOnFix(fix,c);if(Date.now()-(ta.ghostEval||0)>4000){ta.ghostEval=Date.now();evalGhosts(fix)}
+  g.fixes++;taMapFix(fix);limitOnFix(fix);speedOnFix(fix,c);radarOnFix(fix);if(Date.now()-(ta.ghostEval||0)>4000){ta.ghostEval=Date.now();evalGhosts(fix)}
   if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000),(currentLimit()||{}).value||0,0];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
   const dt=(fix.ts-g.lastTs)/1000;
   if(dt>60){g.gapMs+=dt*1000;g.gaps++}                                   // tela apagada/app em segundo plano
@@ -813,12 +813,13 @@ async function taMapOn(){
 function taMapOff(){
   clearGhostMarkers();
   if(ta.map){try{ta.map.remove()}catch(e){}}
-  ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
+  RAD.mk=[];RAD.drawn=null;ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
   const r=$('#taRecenter');if(r)r.hidden=true;
 }
 function taMapFix(fix){
   ta.mapCenter=[fix.lat,fix.lon];
   const m=ta.map;if(!m)return;
+  radarDraw(fix);
   ta.mapMe.setLatLng([fix.lat,fix.lon]);ta.meEl.hidden=false;
   if(ta.follow){const first=!ta.mapFixed;ta.mapFixed=true;if(first)m.setView([fix.lat,fix.lon],16,{animate:false});else m.panTo([fix.lat,fix.lon],{animate:true,duration:.5,easeLinearity:.5})}
 }
@@ -1817,6 +1818,189 @@ function raceTick(){
   if(near.length&&say('behind',1))near.forEach(r=>{r.armed=false});
 }
 
+// --- 4.4.0: radares de velocidade e de semáforo ---
+// O celular não capta o radar: o aviso compara o GPS com pontos cadastrados (marcados por você ou de um arquivo importado), tudo no aparelho.
+const RAD_CACHE='garagem-vias-radares',RAD_KEY='garagemTaRadar',RAD_CELL=.01;
+const RAD_NAME={v:'Radar de velocidade',s:'Radar de semáforo',a:'Semáforo e velocidade',t:'Radar de trecho'};
+const RAD={on:true,file:null,grid:new Map(),n:0,cur:null,done:new Map(),prev:null,head:NaN,mk:[],drawn:null,ask:null,askT:0,ready:null};
+const radUrl=()=>new URL('./__vias/radares',location.href).href;
+const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d};
+function sanitizeRadars(a){
+  return (Array.isArray(a)?a:[]).slice(0,1000).map(r=>{
+    if(!r||typeof r!=='object')return null;const lat=Number(r.lat),lon=Number(r.lon),l=Number(r.l),h=Number(r.h);
+    if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180)||r.lat===null||r.lon===null)return null;
+    return {id:String(r.id||uid()).slice(0,60),lat,lon,t:RAD_NAME[r.t]?r.t:'v',l:l>=20&&l<=130?l:0,h:r.h!==null&&h>=0&&h<360?Math.round(h):-1,at:String(r.at||'').slice(0,30)};
+  }).filter(Boolean);
+}
+function radarIndex(){
+  const g=new Map(),add=c=>{const k=Math.floor(c.lat/RAD_CELL)+'/'+Math.floor(c.lon/RAD_CELL);let l=g.get(k);if(!l)g.set(k,l=[]);l.push(c)};
+  (data.radars||[]).forEach(r=>add({lat:r.lat,lon:r.lon,t:r.t,l:r.l,h:r.h,id:r.id}));
+  const f=RAD.file?RAD.file.p:[];f.forEach(p=>add({lat:p[0],lon:p[1],t:p[2],l:p[3],h:p[4],id:''}));
+  RAD.grid=g;RAD.n=(data.radars||[]).length+f.length;RAD.cur=null;RAD.done.clear();RAD.drawn=null;radarBanner();
+  if(ta.map&&ta.mapCenter)radarDraw({lat:ta.mapCenter[0],lon:ta.mapCenter[1]});
+}
+function radarNear(pt,m){
+  const out=[],dy=m/110540,dx=m/(111320*Math.cos(pt.lat*Math.PI/180)),f=v=>Math.floor(v/RAD_CELL);
+  for(let i=f(pt.lat-dy);i<=f(pt.lat+dy);i++)for(let k=f(pt.lon-dx);k<=f(pt.lon+dx);k++){const l=RAD.grid.get(i+'/'+k);if(l)out.push(...l)}
+  return out;
+}
+function radarLoad(){
+  if(!RAD.ready)RAD.ready=(async()=>{try{const c=await caches.open(RAD_CACHE),r=await c.match(radUrl());if(r){const j=await r.json();if(j&&Array.isArray(j.p))RAD.file=j}}catch(e){}})();
+  return RAD.ready.then(()=>{radarIndex();radarUi()});
+}
+const radarLimit=c=>c.l||(c.t==='s'?0:(currentLimit()||{}).value||0);
+function radarMatch(c,fix,head,reach){ // o radar está à frente, na rua e no sentido em que o carro anda?
+  const kx=111320*Math.cos(fix.lat*Math.PI/180),dx=(c.lon-fix.lon)*kx,dy=(c.lat-fix.lat)*110540,r=head*Math.PI/180;
+  const along=dx*Math.sin(r)+dy*Math.cos(r),cross=Math.abs(dx*Math.cos(r)-dy*Math.sin(r));
+  if(along<-15||along>reach)return null;
+  if(c.h>=0&&angDiff(c.h,head)>60)return null;
+  const mine=ta.limitOnline&&ta.limit.auto&&ta.limit.auto.name||'',ways=mine&&roadsAt(roadKey(c.lat,c.lon)),w=ways&&nearestRoad(ways,c,head),its=w&&(w.t.name||w.t.ref)||'',a=Math.max(0,along);
+  const wide=mine&&its?(mine===its?a*.8+25:Math.max(15,a*.04)):Math.max(25,a*.08);
+  return cross<=wide?{c,d:Math.hypot(dx,dy)}:null;
+}
+function radarOnFix(fix){
+  if(!RAD.on||!RAD.n||ta.state!=='running')return;
+  if(!RAD.prev)RAD.prev=fix;else if(haversine(RAD.prev,fix)>=12){RAD.head=bearing(RAD.prev,fix);RAD.prev=fix}
+  const head=Number.isFinite(fix.head)?fix.head:RAD.head,sp=Number.isFinite(ta.speed)?ta.speed:0,now=Date.now();
+  for(const [c,t] of RAD.done)if(now-t>90000&&haversine(c,fix)>250)RAD.done.delete(c);
+  const cur=RAD.cur;
+  if(cur){
+    const d=haversine(cur.c,fix),r=head*Math.PI/180,dy=(cur.c.lat-fix.lat)*110540,dx=(cur.c.lon-fix.lon)*111320*Math.cos(fix.lat*Math.PI/180),along=dx*Math.sin(r)+dy*Math.cos(r);
+    cur.d=d;cur.min=Math.min(cur.min,d);
+    if((Number.isFinite(along)&&along<-15&&d>20)||d>cur.min+60){radarNear(cur.c,60).filter(c=>haversine(c,cur.c)<=60).forEach(c=>RAD.done.set(c,now));RAD.done.set(cur.c,now);RAD.cur=null}
+    else{const l=radarLimit(cur.c);if(l&&sp>l+1&&!cur.again&&d<=Math.max(120,sp/3.6*6)&&now-cur.at>3000){cur.again=true;radarSound(cur,true)}}
+  }
+  if(!RAD.cur&&sp>=8&&Number.isFinite(head)){
+    const reach=Math.min(700,Math.max(180,sp/3.6*14)); // cerca de 14 s de antecedência
+    const hit=radarNear(fix,reach).filter(c=>!RAD.done.has(c)).map(c=>radarMatch(c,fix,head,reach)).filter(Boolean).sort((a,b)=>a.d-b.d)[0];
+    if(hit){RAD.cur={...hit,min:hit.d,at:now,again:false};radarSound(RAD.cur,false)}
+  }
+  radarBanner();
+}
+function radarReset(){RAD.cur=null;RAD.done.clear();RAD.prev=null;RAD.head=NaN;radarAskClose();radarBanner()}
+function radarBanner(){
+  const el=$('#taRadar');if(!el)return;const x=ta.state==='running'&&RAD.on?RAD.cur:null;el.hidden=!x;if(!x)return;
+  const l=radarLimit(x.c),over=!!l&&Number.isFinite(ta.speed)&&ta.speed>l+1;
+  el.classList.toggle('over',over);el.dataset.t=x.c.t;
+  el.querySelector('.rd-lim').hidden=!l;el.querySelector('.rd-lim').textContent=l||'';
+  el.querySelector('b').textContent=over?'REDUZA':RAD_NAME[x.c.t];el.querySelector('small').textContent=`${over?RAD_NAME[x.c.t]+' · ':''}${Math.max(10,Math.round(x.d/10)*10)} m`;
+}
+function radarSound(x,again){
+  try{if(navigator.vibrate)navigator.vibrate(again?[400,120,400]:[180,90,180])}catch(e){}
+  if(!ta.sound)return;
+  taAudioUnlock();const ctx=taAudio;
+  if(ctx&&ctx.state==='running'){const t0=ctx.currentTime+.02,g=ctx.createGain();g.gain.value=0;g.connect(ctx.destination);(again?[1320,1320,1320]:[880,1175]).forEach((f,i)=>{const o=ctx.createOscillator(),a=t0+i*.17;o.type='triangle';o.frequency.value=f;o.connect(g);o.start(a);o.stop(a+.14);g.gain.setValueAtTime(0,a);g.gain.linearRampToValueAtTime(.6,a+.01);g.gain.linearRampToValueAtTime(0,a+.14)})}
+  // fala só com voz instalada no aparelho (nada vai para a internet) e sem cortar as suas gravações
+  const S=window.speechSynthesis,v=S&&S.getVoices().find(v=>/^pt/i.test(v.lang)&&v.localService);
+  if(!v||again||VO.until>Date.now())return;
+  const l=radarLimit(x.c),u=new SpeechSynthesisUtterance(`${RAD_NAME[x.c.t]} a ${Math.max(50,Math.round(x.d/50)*50)} metros.${l?` Limite ${l}.`:''}`);u.voice=v;u.lang=v.lang;u.rate=1.1;
+  voiceStop();const seq=VO.seq;VO.prio=3;VO.until=Date.now()+4500;VO.ducked=true;musicDuck(true);VO.stop=()=>S.cancel();u.onend=u.onerror=()=>voiceEnd(seq);
+  setTimeout(()=>{if(seq===VO.seq)S.speak(u)},again?520:360);setTimeout(()=>voiceEnd(seq),6500);
+}
+function radarDraw(fix){ // radares a até 3 km no mapa ao vivo
+  if(!ta.map||(RAD.drawn&&haversine(RAD.drawn,fix)<400))return;
+  RAD.drawn={lat:fix.lat,lon:fix.lon};RAD.mk.forEach(m=>m.remove());RAD.mk=[];if(!RAD.on)return;const L=window.L;
+  RAD.mk=radarNear(fix,3000).map(c=>[haversine(c,fix),c]).filter(x=>x[0]<=3000).sort((a,b)=>a[0]-b[0]).slice(0,60).map(([,c])=>L.marker([c.lat,c.lon],{icon:L.divIcon({className:'rd-pin '+c.t,html:c.t==='s'?'<i></i>':`<span>${c.l||'R'}</span>`,iconSize:[26,26]}),interactive:false,keyboard:false,zIndexOffset:-500}).addTo(ta.map));
+}
+// marcar durante a corrida: um toque guarda o lugar; o segundo diz o tipo
+function radarAskClose(){clearTimeout(RAD.askT);RAD.ask=null;const a=$('#taRadarAsk');if(a)a.hidden=true}
+function radarMarkTap(){
+  if(RAD.ask){radarAskClose();return}
+  const f=ta.lastFix;if(!f||ta.gps.status!=='on'){notify('Atenção: sem sinal de GPS para marcar o radar.');return}
+  const h=Number.isFinite(f.head)?f.head:RAD.head;
+  RAD.ask={lat:Math.round(f.lat*1e5)/1e5,lon:Math.round(f.lon*1e5)/1e5,h:Number.isFinite(h)?Math.round(h)%360:-1,l:(currentLimit()||{}).value||0};
+  $('#taRadarAsk').hidden=false;clearTimeout(RAD.askT);RAD.askT=setTimeout(radarAskClose,10000);
+}
+function radarMarkSave(t){
+  const q=RAD.ask;radarAskClose();if(!q||!RAD_NAME[t])return;
+  const list=data.radars=data.radars||[],old=list.find(r=>r.t===t&&haversine(r,q)<=40&&(r.h<0||q.h<0||angDiff(r.h,q.h)<=60)),rec={id:old?old.id:uid(),...q,l:t==='s'?0:q.l,t,at:new Date().toISOString()};
+  if(!old&&list.length>=1000){notify('Não é possível marcar mais de 1.000 radares.');return}
+  if(old)Object.assign(old,rec);else list.push(rec);
+  if(!persist('Radar marcado',RAD_NAME[t])){radarIndex();radarUi();return}
+  radarIndex();for(const c of radarNear(q,60))RAD.done.set(c,Date.now()); // acabou de passar por ele: não avisa agora
+  radarUi();notify(old?'Radar atualizado.':'Radar marcado.');
+}
+// --- importação: CSV/TXT, GeoJSON, GPX e KML ---
+const radNum=v=>{const s=String(v??'').trim().replace(',','.');return s===''?NaN:Number(s)};
+function radType(txt){ // null = não é radar fixo
+  const s=String(txt||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  if(/\bmovel|\bmobile|portatil|estatico|^limite|inativ|desativ|removid/.test(s))return null;
+  const red=/semafor|sinal|red.?light|avanco|vermelho|traffic.?signal/.test(s),spd=/velocidade|speed|mist[oa]|combin/.test(s);
+  return red?(spd?'a':'s'):/trecho|section|average|media/.test(s)?'t':'v';
+}
+const radSpeedIn=s=>{const m=String(s||'').match(/@\s*(\d{2,3})\b|\b(\d{2,3})\s*km\/?h/i),v=m?Number(m[1]||m[2]):0;return v>=20&&v<=130?v:0};
+function csvRows(txt){
+  const first=txt.slice(0,txt.indexOf('\n')<0?txt.length:txt.indexOf('\n')),sep=[';','\t',','].map(c=>[first.split(c).length,c]).sort((a,b)=>b[0]-a[0])[0][1],rows=[];let row=[],f='',q=false;
+  for(let i=0;i<txt.length;i++){const c=txt[i];if(q){if(c==='"'){if(txt[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"')q=true;else if(c===sep){row.push(f);f=''}else if(c==='\n'){row.push(f);rows.push(row);row=[];f=''}else if(c!=='\r')f+=c}
+  if(f||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()));
+}
+function radarParse(txt,name=''){
+  txt=txt.replace(/^\uFEFF/,'').trim();const out=[];let skipped=0;
+  const add=(lat,lon,t,l,h)=>{if(t===null||!(Math.abs(lat)<=90&&Math.abs(lon)<=180)||(!lat&&!lon)){skipped++;return}l=Math.round(l);out.push([Math.round(lat*1e5)/1e5,Math.round(lon*1e5)/1e5,t,l>=20&&l<=130?l:0,h>=0&&h<=360?Math.round(h)%360:-1])};
+  const pick=(o,re)=>{const k=Object.keys(o).find(k=>re.test(k.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()));return k===undefined?undefined:o[k]};
+  const R={t:/^(tipo|type|categoria|category|classe|class|enforcement|highway|equipamento)$/i,l:/^(velocidade.*|speed.*|limite.*|maxspeed|vmax|vel.*|limit)$/i,st:/^(status|situacao)$/i,h:/^(heading|rumo|azimute?|bearing|direction)$/i,dt:/^dirtype$/i};
+  const props=(o,lat,lon,label='')=>{
+    const T=pick(o,R.t),st=String(pick(o,R.st)??''),igo=/^[1-5]$/.test(String(T).trim())&&pick(o,R.dt)!==undefined,t=/inativ|desativ|removid|nao opera/i.test(st.normalize('NFD').replace(/[\u0300-\u036f]/g,''))?null:igo?{1:'v',2:'a',3:'s',4:'t',5:null}[Number(T)]:radType([T,label].filter(Boolean).join(' '));
+    const dt=pick(o,R.dt),h=dt===undefined||Number(dt)===1?radNum(pick(o,R.h)):NaN;
+    add(lat,lon,t,radNum(String(pick(o,R.l)??'').replace(/[^\d.,].*$/,''))||radSpeedIn(label),h);
+  };
+  if(txt[0]==='{'||txt[0]==='['){
+    const j=JSON.parse(txt),fs=Array.isArray(j)?j:j.features||j.elements||[];
+    for(const f of fs){
+      if(f&&f.geometry){if(f.geometry.type==='Point')props(f.properties||{},Number(f.geometry.coordinates[1]),Number(f.geometry.coordinates[0]),String((f.properties||{}).name||(f.properties||{}).nome||''));else skipped++}
+      else if(f&&typeof f==='object'){const o=f.tags||f;props(o,radNum(pick(f,/^lat(itude)?$/i)),radNum(pick(f,/^(lon|lng|long|longitude)$/i)),String(o.name||o.nome||''))}
+    }
+  }else if(txt[0]==='<'){
+    const x=new DOMParser().parseFromString(txt,'application/xml');if(x.querySelector('parsererror'))throw new Error('xml');
+    const g=(e,n)=>{const c=[...e.children].find(c=>c.localName===n);return c?c.textContent.trim():''};
+    for(const w of x.getElementsByTagNameNS('*','wpt'))props({tipo:g(w,'type')},Number(w.getAttribute('lat')),Number(w.getAttribute('lon')),`${g(w,'name')} ${g(w,'desc')||g(w,'cmt')}`);
+    for(const p of x.getElementsByTagNameNS('*','Placemark')){const pt=p.getElementsByTagNameNS('*','Point')[0],c=pt&&pt.textContent.trim().split(/[\s,]+/);if(!c){skipped++;continue}const o={};for(const d of p.getElementsByTagNameNS('*','Data'))o[d.getAttribute('name')||'']=d.textContent.trim();for(const d of p.getElementsByTagNameNS('*','SimpleData'))o[d.getAttribute('name')||'']=d.textContent.trim();props(o,Number(c[1]),Number(c[0]),`${g(p,'name')} ${g(p,'description').replace(/<[^>]*>/g,' ')}`)}
+  }else{
+    const rows=csvRows(txt),hd=rows[0].map(s=>s.trim().toLowerCase()),la=hd.findIndex(s=>/^(lat|latitude|y)$/.test(s)),lo=hd.findIndex(s=>/^(lon|lng|long|longitude|x)$/.test(s));
+    if(la>=0&&lo>=0)for(const r of rows.slice(1)){const o={};hd.forEach((k,i)=>{if(k)o[k]=r[i]??''});props(o,radNum(r[la]),radNum(r[lo]),String(o.nome||o.name||o.descricao||o['descrição']||''))}
+    else if(Number.isFinite(radNum(rows[0][0]))&&Number.isFinite(radNum(rows[0][1])))for(const r of rows){let a=radNum(r[0]),b=radNum(r[1]);if(a<-35&&b>=-35)[a,b]=[b,a];props({},a,b,r.slice(2).join(' '))} // sem cabeçalho: no Brasil a longitude é a menor
+    else throw new Error('colunas');
+  }
+  const seen=new Set(),p=out.filter(r=>{const k=r.join();if(seen.has(k))return false;seen.add(k);return true}).slice(0,200000);
+  return {t:Date.now(),name:String(name).slice(0,80),p,skipped};
+}
+async function radarImport(file){
+  if(!file)return;if(file.size>40e6){notify('O arquivo é grande demais (máximo de 40 MB).');return}
+  let r;try{r=radarParse(await file.text(),file.name)}catch(e){notify('O arquivo não foi reconhecido. Use CSV, GeoJSON, GPX ou KML com latitude e longitude.');return}
+  if(!r.p.length){notify('O arquivo não tem nenhum radar fixo com latitude e longitude.');return}
+  try{const c=await caches.open(RAD_CACHE);await c.put(radUrl(),new Response(JSON.stringify(r),{headers:{'Content-Type':'application/json'}}))}catch(e){notify('Não foi possível gravar os radares neste aparelho.');return}
+  RAD.file=r;radarIndex();radarUi();if($('#taBoardSheet').classList.contains('open'))openRadarSheet();
+  notify(`${r.p.length===1?'1 radar gravado':r.p.length.toLocaleString('pt-BR')+' radares gravados'} no aparelho${r.skipped?`; ${r.skipped.toLocaleString('pt-BR')} linhas ignoradas`:''}.`);
+}
+function radarUi(){
+  const b=$('#taRadarBtn');if(b){b.querySelector('small').textContent=!RAD.on?'Desligado':RAD.n?RAD.n.toLocaleString('pt-BR')+(RAD.n===1?' ponto':' pontos'):'Sem base';b.classList.toggle('locked',!RAD.on||!RAD.n)}
+  const m=$('#taRadarMark');if(m)m.hidden=!(ta.state==='running'&&RAD.on);
+}
+function openRadarSheet(){
+  if(ta.state!=='idle')return;const b=$('#taBoardSheet'),mine=(data.radars||[]).slice().reverse(),f=RAD.file,c={v:0,s:0,a:0,t:0};if(f)f.p.forEach(p=>c[p[2]]++);
+  b.innerHTML=`<div class="sheet mu-sheet rd-sheet"><h2>Radares</h2>
+  <button class="ta-switch${RAD.on?' on':''}" type="button" data-rd="toggle" role="switch" aria-checked="${RAD.on}"><span>Avisar durante a corrida</span><i class="knob" aria-hidden="true"></i></button>
+  <p class="lp-note">O aviso compara o GPS com pontos cadastrados; o celular não detecta o aparelho. Radar novo, móvel ou fora da lista não é avisado. Siga sempre a sinalização.</p>
+  <h3>Base importada</h3><p class="lp-note">${f?`${esc(f.name)}: ${f.p.length.toLocaleString('pt-BR')} ${f.p.length===1?'ponto':'pontos'} (${(c.v+c.t).toLocaleString('pt-BR')} de velocidade, ${c.s.toLocaleString('pt-BR')} de semáforo, ${c.a.toLocaleString('pt-BR')} mistos), de ${new Date(f.t).toLocaleDateString('pt-BR')}.`:'Nenhuma. Aceita CSV, GeoJSON, GPX ou KML. O arquivo fica só neste aparelho.'}</p>
+  <div class="lp-actions"><label class="btn rd-file">${f?'Trocar arquivo':'Importar arquivo'}<input type="file" id="rdFile" class="rd-input"></label>${f?'<button type="button" class="btn" data-rd="clear">Apagar base</button>':''}</div>
+  <h3>Marcados por você (${mine.length})</h3>${mine.length?`<ul class="rd-list">${mine.slice(0,100).map(r=>`<li><span><b>${RAD_NAME[r.t]}${r.l?` · ${r.l} km/h`:''}</b><small>${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}</small></span><button type="button" class="btn" data-rd-del="${esc(r.id)}" aria-label="Apagar radar marcado">Apagar</button></li>`).join('')}</ul>`:'<p class="lp-note">Durante a corrida, o botão “Radar” marca o ponto onde o carro está.</p>'}
+  <div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
+}
+function installRadar(){
+  RAD.on=prefOn(RAD_KEY,true);radarLoad();
+  $('#taRadarBtn').addEventListener('click',openRadarSheet);$('#taRadarMark').addEventListener('click',radarMarkTap);
+  $('#taRadarAsk').addEventListener('click',e=>{const b=e.target.closest('[data-rd-type]');if(b)radarMarkSave(b.dataset.rdType);else if(e.target.closest('[data-rd-cancel]'))radarAskClose()});
+  const s=$('#taBoardSheet');
+  s.addEventListener('change',e=>{if(e.target.id==='rdFile'){radarImport(e.target.files[0]);e.target.value=''}});
+  s.addEventListener('click',async e=>{
+    const a=e.target.closest('[data-rd]'),d=e.target.closest('[data-rd-del]');
+    if(d){if(!await askConfirm('Apagar este radar marcado?'))return;data.radars=(data.radars||[]).filter(r=>r.id!==d.dataset.rdDel);persist('Radar apagado','Marcação removida');radarIndex();radarUi();openRadarSheet()}
+    else if(a&&a.dataset.rd==='toggle'){RAD.on=!RAD.on;setPref(RAD_KEY,RAD.on);RAD.drawn=null;if(ta.mapCenter)radarDraw({lat:ta.mapCenter[0],lon:ta.mapCenter[1]});radarUi();openRadarSheet()}
+    else if(a&&a.dataset.rd==='clear'){if(!await askConfirm('Apagar a base de radares importada? Os marcados por você ficam.'))return;try{await (await caches.open(RAD_CACHE)).delete(radUrl())}catch(x){}RAD.file=null;radarIndex();radarUi();openRadarSheet()}
+  });
+}
+
 // --- campeonatos ---
 const cupBy=id=>CUPS.find(c=>c.id===id);
 const cupTitle=c=>`Campeonato ${cupBy(c.cup).name} · etapa ${c.stage} de ${cupBy(c.cup).n}`;
@@ -1962,7 +2146,7 @@ function updateTaView(){
 }
 function setTaState(s){
   ta.state=s;const root=$('#timeAttack');root.dataset.state=s;
-  if(s!=='running'){ta.overview=false;ta.follow=true}overviewUi();
+  if(s!=='running'){ta.overview=false;ta.follow=true}overviewUi();radarReset();radarUi();
   $('#taStart').hidden=s!=='idle';$('#taStop').hidden=s!=='running';$('#taDone').hidden=s!=='finished';
   $('#taOptions').hidden=s!=='idle';
   musicUi();
@@ -2198,7 +2382,7 @@ function installTimeAttack(){
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
   document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk)toggleRunTrack(tk);const nb=e.target.closest('[data-run-name]');if(nb)openNameEdit(nb.dataset.runName);const cb=e.target.closest('[data-cons]');if(cb)openConsumptionForm(cb.dataset.cons);const q=a=>e.target.closest('['+a+']');let x;if(x=q('data-pista-new'))openPistaForm({runId:x.dataset.pistaNew});if(x=q('data-pista-name'))openPistaForm({id:x.dataset.pistaName});if(x=q('data-pista-del'))deletePista(x.dataset.pistaDel);if(x=q('data-pista-top'))openPistaBoard(x.dataset.pistaTop);if(x=q('data-pista-run')){const id=x.dataset.pistaRun;openTimeAttack();if(ta.state==='idle')armPista(id)}if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);if(e.target.closest('#taPistaBtn'))openPistaPicker()});
   installV38();
-  installChamp();installThemes();installPistaScreen();
+  installChamp();installThemes();installPistaScreen();installRadar();
   $('#taMapToggle').addEventListener('click',toggleTaMap);
   $('#taLimitToggle').addEventListener('click',toggleTaLimit);
   $('#taLimitSheet').addEventListener('click',onLimitPick);
@@ -3024,7 +3208,7 @@ function isValidAttachment(a){
 function wire(){const dashboardOdometerForm=$('#dashboardOdometerForm');if(dashboardOdometerForm)dashboardOdometerForm.addEventListener('submit',e=>{e.preventDefault();registerDashboardOdometer()});document.addEventListener('click',e=>{const page=e.target.closest('[data-page]');if(page){setPage(page.dataset.page);return}const act=e.target.closest('[data-action]');if(act){const a=act.dataset.action;if(a==='quick-maintenance')openRecordForm('maintenance');if(a==='time-attack')openTimeAttack();if(a==='quick-odometer'){setPage('dashboard');setTimeout(()=>{const i=$('#dashboardOdometerKm');if(i){i.scrollIntoView({block:'center'});i.focus()}},80)}if(a==='quick-fuel')openRecordForm('fuel');if(a==='quick-expense')openRecordForm('expense');return}const edit=e.target.closest('[data-edit]');if(edit){const [t,id]=edit.dataset.edit.split(':');openRecordForm(t==='expenses'?'expense':t,id);return}const del=e.target.closest('[data-delete]');if(del){handleDelete(del.dataset.delete);return}const att=e.target.closest('[data-attachments]');if(att){const [t,id]=att.dataset.attachments.split(':');openAttachments(t,id);return}const csv=e.target.closest('[data-csv]');if(csv){exportCSV(csv.dataset.csv);return}const odo=e.target.closest('[data-register-odometer]');if(odo){openOdometerForm(odo.dataset.registerOdometer);return}const odoEdit=e.target.closest('[data-odo-edit]');if(odoEdit){editOdometerLocation(odoEdit.dataset.odoEdit);return}const odoDelete=e.target.closest('[data-odo-delete]');if(odoDelete){deleteOdometer(odoDelete.dataset.odoDelete);return}const ev=e.target.closest('[data-edit-vehicle]');if(ev){openVehicleForm(ev.dataset.editVehicle);return}const pv=e.target.closest('[data-primary-vehicle]');if(pv){data.vehicles.forEach(v=>v.isPrimary=v.id===pv.dataset.primaryVehicle);if(!persist('Veículo principal alterado',activeVehicle().name)){refreshAll();return}renderVehicles();renderDashboard();notify('Veículo principal atualizado e gravado localmente.')}});$('#closeModal').onclick=closeModal;$('#modalBack').addEventListener('click',e=>{if(e.target===$('#modalBack'))closeModal()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#confirmBack').classList.contains('open'))closeModal()});$('#addVehicleBtn').onclick=()=>openVehicleForm();$('#addMaintenanceBtn').onclick=()=>openRecordForm('maintenance');$('#addFuelBtn').onclick=()=>openRecordForm('fuel');$('#addExpenseBtn').onclick=()=>openRecordForm('expense');$('#maintenanceSearch').oninput=renderMaintenance;$('#maintenanceFilter').onchange=renderMaintenance;$('#odometerSearch').oninput=renderOdometers;$('#odometerVehicleFilter').onchange=renderOdometers;$('#expenseSearch').oninput=renderExpenses;$('#expenseCategoryFilter').onchange=renderExpenses;$('#historySearch').oninput=renderHistory;$('#historyType').onchange=renderHistory;$('#reportApply').onclick=renderReports;$('#reportStart').onchange=renderReports;$('#reportEnd').onchange=renderReports;$('#reportThisMonth').onclick=()=>setReportPreset('month');$('#reportThisYear').onclick=()=>setReportPreset('year');$('#reportExport').onclick=exportReportCSV;$('#backupBtn').onclick=exportBackup;$('#historyExport').onclick=()=>exportCSV('audit');$('#chooseRestore').onclick=()=>$('#restoreFile').click();$('#restoreFile').onchange=initRestore;$('#confirmRestore').onclick=async ()=>{if(!restoreCandidate)return;const problems=validateRestoreData(restoreCandidate);if(problems.length){restoreCandidate=null;$('#confirmRestore').classList.add('hidden');$('#restorePreview').textContent='A validação final falhou. Nenhum dado foi alterado. Selecione o arquivo novamente.';return}if(!await askConfirm('ÚLTIMA CONFIRMAÇÃO: os dados locais atuais serão substituídos pelos dados deste backup. Recomenda-se baixar um backup atual antes. Deseja continuar?'))return;const oldData=data;let oldRaw=null;try{oldRaw=localStorage.getItem(KEY)}catch(e){}let writeAttempted=false;try{const next={...defaults(),...restoreCandidate,odometers:Array.isArray(restoreCandidate.odometers)?restoreCandidate.odometers:[],settings:{...defaults().settings,...restoreCandidate.settings}};const serialized=JSON.stringify(next);JSON.parse(serialized);writeAttempted=true;saveToStores(next);data=next;lastPersistedSnapshot=serialized;storageLoadIssue=null;const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';refreshAll();applyTheme();restoreCandidate=null;$('#restorePreview').classList.add('hidden');$('#confirmRestore').classList.add('hidden');notify('Backup restaurado e validado.')}catch(e){data=oldData;if(writeAttempted){try{if(oldRaw===null)localStorage.removeItem(KEY);else localStorage.setItem(KEY,oldRaw)}catch(rollbackError){notify('ERRO CRÍTICO: não foi possível confirmar a restauração nem recuperar automaticamente o armazenamento anterior. Não feche esta página; exporte os dados disponíveis imediatamente.');return}}try{refreshAll();applyTheme()}catch(renderError){}notify('Falha ao restaurar. A operação foi revertida quando possível; confira o espaço disponível e tente novamente.')}};$('#themeSetting').onchange=e=>{data.settings.theme=e.target.value;applyTheme();persist('Configuração alterada','Tema: '+e.target.value)};$('#distanceUnit').onchange=e=>{data.settings.distanceUnit='km';renderDashboard();renderMaintenance();renderFuel();renderExpenses();persist('Configuração alterada','Unidade: '+e.target.value)};$('#currencySetting').onchange=e=>{data.settings.currency=e.target.value;persist('Configuração alterada','Moeda: '+e.target.value)};$('#userName').onchange=e=>{data.settings.userName=e.target.value.trim();persist('Configuração alterada','Identificação local atualizada')};$('#auditRetention').onchange=e=>{data.settings.auditRetention=Number(e.target.value);persist('Configuração alterada','Retenção de auditoria atualizada')};$('#editCategories').onclick=openCategories;$('#refreshStorage').onclick=()=>{updateStorage();runStorageHealth();notify('Informações de armazenamento atualizadas.')};const storageHealthBtn=$('#refreshStorageHealth');if(storageHealthBtn)storageHealthBtn.onclick=runStorageHealth;const integrityBtn=$('#runIntegrityCheck');if(integrityBtn)integrityBtn.onclick=runIntegrityCheck;const preflightBtn=$('#runBackupPreflight');if(preflightBtn)preflightBtn.onclick=runBackupPreflight;$('#eraseAll').onclick=async ()=>{if(!await askConfirm('ATENÇÃO: isso apagará os dados locais do aplicativo. Deseja continuar?'))return;if(!await askConfirm('Confirmação final: todos os veículos e registros locais serão apagados. Você tem um backup?'))return;localStorage.removeItem(KEY);['garagemMapSeen','garagemTaMusic'].forEach(k=>{try{localStorage.removeItem(k)}catch(e){}});musicDb(s=>s.clear(),'readwrite').catch(()=>{});MU.files=null;MU.cur=null;if('caches' in window)caches.delete(ROAD_CACHE).catch(()=>{});ROAD.mem.clear();storageLoadIssue=null;data=defaults();lastPersistedSnapshot=JSON.stringify(data);saveQuiet();const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice)recoveryNotice.style.display='none';applyTheme();refreshAll();setPage('dashboard');notify('Dados locais apagados.')}}
 
 /* Extensão integrada da Garagem da Família Delgado Rocha. Mantém o armazenamento e o formato-base compatíveis. */
-function normalizeData(d){const base=defaults();d={...base,...d,settings:{...base.settings,...(d.settings||{})}};delete d.settings.oneDrive;d.settings.music=sanitizeMusic(d.settings.music);d.settings.consumption=sanitizeConsumption(d.settings.consumption);d.tracks=sanitizeTracks(d.tracks);d.champ=sanitizeChamp(d.champ);d.timedRuns=sanitizeTimedRuns(d.timedRuns);d.settings.distanceUnit='km';['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','timedRuns','audit'].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});d.vehicles.forEach(v=>{if(v.archived===undefined)v.archived=false;if(v.photoDataUrl===undefined)v.photoDataUrl='';if(!v.make)v.make='';if(!v.model)v.model=v.name||''});let active=d.vehicles.find(v=>v.isPrimary&&!v.archived);if(!active){active=d.vehicles.find(v=>!v.archived)||null;d.vehicles.forEach(v=>v.isPrimary=!!active&&v.id===active.id)}else{let keep=false;d.vehicles.forEach(v=>{if(v.isPrimary&&!v.archived){if(!keep)keep=true;else v.isPrimary=false}})}const fallback=active?.id||d.vehicles[0]?.id||'';['maintenance','fuel','expenses'].forEach(k=>d[k].forEach(r=>{if(!r.vehicleId)r.vehicleId=fallback}));d.documents.forEach(x=>{if(!x.alertDays)x.alertDays=[...(d.settings.documentAlertDays||[30,7,0])];if(!x.category)x.category='Outro';if(!x.status)x.status='active'});d.plannedServices.forEach(x=>{if(!x.vehicleId)x.vehicleId=fallback;if(!x.status)x.status='pending';if(!x.priority)x.priority='normal'});d.fuel.forEach(r=>{for(const k of ['unitPrice','liters'])if(typeof r[k]==='string'&&r[k]!==''&&Number.isFinite(Number(r[k])))r[k]=Number(r[k])});d.vehicles.forEach(v=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))v.photoDataUrl=''});d.odometers.forEach(r=>{if(r.localName===undefined||r.localName===null)r.localName='';if(!Array.isArray(r.conflictFlags))r.conflictFlags=[];if(!r.syncStatus)r.syncStatus='local'});return d}
+function normalizeData(d){const base=defaults();d={...base,...d,settings:{...base.settings,...(d.settings||{})}};delete d.settings.oneDrive;d.settings.music=sanitizeMusic(d.settings.music);d.settings.consumption=sanitizeConsumption(d.settings.consumption);d.tracks=sanitizeTracks(d.tracks);d.champ=sanitizeChamp(d.champ);d.radars=sanitizeRadars(d.radars);d.timedRuns=sanitizeTimedRuns(d.timedRuns);d.settings.distanceUnit='km';['vehicles','maintenance','fuel','expenses','documents','plannedServices','odometers','recurring','checklist','readings','timedRuns','audit'].forEach(k=>{if(!Array.isArray(d[k]))d[k]=[]});d.vehicles.forEach(v=>{if(v.archived===undefined)v.archived=false;if(v.photoDataUrl===undefined)v.photoDataUrl='';if(!v.make)v.make='';if(!v.model)v.model=v.name||''});let active=d.vehicles.find(v=>v.isPrimary&&!v.archived);if(!active){active=d.vehicles.find(v=>!v.archived)||null;d.vehicles.forEach(v=>v.isPrimary=!!active&&v.id===active.id)}else{let keep=false;d.vehicles.forEach(v=>{if(v.isPrimary&&!v.archived){if(!keep)keep=true;else v.isPrimary=false}})}const fallback=active?.id||d.vehicles[0]?.id||'';['maintenance','fuel','expenses'].forEach(k=>d[k].forEach(r=>{if(!r.vehicleId)r.vehicleId=fallback}));d.documents.forEach(x=>{if(!x.alertDays)x.alertDays=[...(d.settings.documentAlertDays||[30,7,0])];if(!x.category)x.category='Outro';if(!x.status)x.status='active'});d.plannedServices.forEach(x=>{if(!x.vehicleId)x.vehicleId=fallback;if(!x.status)x.status='pending';if(!x.priority)x.priority='normal'});d.fuel.forEach(r=>{for(const k of ['unitPrice','liters'])if(typeof r[k]==='string'&&r[k]!==''&&Number.isFinite(Number(r[k])))r[k]=Number(r[k])});d.vehicles.forEach(v=>{if(v.photoDataUrl&&!SAFE_IMG_RE.test(String(v.photoDataUrl)))v.photoDataUrl=''});d.odometers.forEach(r=>{if(r.localName===undefined||r.localName===null)r.localName='';if(!Array.isArray(r.conflictFlags))r.conflictFlags=[];if(!r.syncStatus)r.syncStatus='local'});return d}
 function loadData(){try{const raw=localStorage.getItem(KEY);if(!raw)return defaults();let d;try{d=JSON.parse(raw)}catch(e){storageLoadIssue='O conteúdo armazenado não é um JSON válido.';return defaults()}if(!d||d.schemaVersion!==1||!Array.isArray(d.vehicles)){storageLoadIssue='A estrutura armazenada não é compatível com esta versão.';return defaults()}return migrateTripsToReadings(normalizeData(d))}catch(e){storageLoadIssue='O navegador não permitiu ler o armazenamento local.';return defaults()}}
 function activeVehicle(){return data.vehicles.find(v=>v.isPrimary&&!v.archived)||data.vehicles.find(v=>!v.archived)||null}
 function vehicleById(id){return data.vehicles.find(v=>v.id===id)||null}
