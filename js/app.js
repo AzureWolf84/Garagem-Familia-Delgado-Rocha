@@ -1819,10 +1819,10 @@ function raceTick(){
 }
 
 // --- 4.4.0: radares de velocidade e de semáforo ---
-// O celular não capta o radar: o aviso compara o GPS com pontos cadastrados (marcados por você ou de um arquivo importado), tudo no aparelho.
+// O celular não capta o radar: o aviso compara o GPS com pontos cadastrados: a base que vem no app (pasta radares/), um arquivo importado e os marcados por você. Tudo no aparelho.
 const RAD_CACHE='garagem-vias-radares',RAD_KEY='garagemTaRadar',RAD_CELL=.01;
 const RAD_NAME={v:'Radar de velocidade',s:'Radar de semáforo',a:'Semáforo e velocidade',t:'Radar de trecho'};
-const RAD={on:true,file:null,grid:new Map(),n:0,cur:null,done:new Map(),prev:null,head:NaN,mk:[],drawn:null,ask:null,askT:0,ready:null};
+const RAD={on:true,base:null,file:null,grid:new Map(),n:0,cur:null,done:new Map(),prev:null,head:NaN,mk:[],drawn:null,ask:null,askT:0,ready:null};
 const radUrl=()=>new URL('./__vias/radares',location.href).href;
 const angDiff=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d};
 function sanitizeRadars(a){
@@ -1835,7 +1835,7 @@ function sanitizeRadars(a){
 function radarIndex(){
   const g=new Map(),add=c=>{const k=Math.floor(c.lat/RAD_CELL)+'/'+Math.floor(c.lon/RAD_CELL);let l=g.get(k);if(!l)g.set(k,l=[]);l.push(c)};
   (data.radars||[]).forEach(r=>add({lat:r.lat,lon:r.lon,t:r.t,l:r.l,h:r.h,id:r.id}));
-  const f=RAD.file?RAD.file.p:[];f.forEach(p=>add({lat:p[0],lon:p[1],t:p[2],l:p[3],h:p[4],id:''}));
+  const f=[...(RAD.base?RAD.base.p:[]),...(RAD.file?RAD.file.p:[])];f.forEach(p=>add({lat:p[0],lon:p[1],t:p[2],l:p[3],h:p[4],x:p[5]||0,id:''}));
   RAD.grid=g;RAD.n=(data.radars||[]).length+f.length;RAD.cur=null;RAD.done.clear();RAD.drawn=null;radarBanner();
   if(ta.map&&ta.mapCenter)radarDraw({lat:ta.mapCenter[0],lon:ta.mapCenter[1]});
 }
@@ -1844,9 +1844,13 @@ function radarNear(pt,m){
   for(let i=f(pt.lat-dy);i<=f(pt.lat+dy);i++)for(let k=f(pt.lon-dx);k<=f(pt.lon+dx);k++){const l=RAD.grid.get(i+'/'+k);if(l)out.push(...l)}
   return out;
 }
-function radarLoad(){
-  if(!RAD.ready)RAD.ready=(async()=>{try{const c=await caches.open(RAD_CACHE),r=await c.match(radUrl());if(r){const j=await r.json();if(j&&Array.isArray(j.p))RAD.file=j}}catch(e){}})();
-  return RAD.ready.then(()=>{radarIndex();radarUi()});
+function radarLoad(){ // ao abrir o cronômetro; se a base não abrir, tenta de novo na próxima vez
+  if(!RAD.ready)RAD.ready=(async()=>{
+    try{const c=await caches.open(RAD_CACHE),r=await c.match(radUrl());if(r){const j=await r.json();if(j&&Array.isArray(j.p))RAD.file=j}}catch(e){}
+    try{const r=await fetch('./radares/base.json',{credentials:'omit'});if(!r.ok)throw 0;const j=await r.json();let a=0,o=0;RAD.base={data:String(j.data||''),p:j.p.map(p=>{a+=p[0];o+=p[1];return [a/1e5,o/1e5,p[2],p[3],p[4],p[5]||0]})}}catch(e){RAD.ready=null}
+    radarIndex();
+  })();
+  return RAD.ready.then(radarUi);
 }
 const radarLimit=c=>c.l||(c.t==='s'?0:(currentLimit()||{}).value||0);
 function radarMatch(c,fix,head,reach){ // o radar está à frente, na rua e no sentido em que o carro anda?
@@ -1855,7 +1859,7 @@ function radarMatch(c,fix,head,reach){ // o radar está à frente, na rua e no s
   if(along<-15||along>reach)return null;
   if(c.h>=0&&angDiff(c.h,head)>60)return null;
   const mine=ta.limitOnline&&ta.limit.auto&&ta.limit.auto.name||'',ways=mine&&roadsAt(roadKey(c.lat,c.lon)),w=ways&&nearestRoad(ways,c,head),its=w&&(w.t.name||w.t.ref)||'',a=Math.max(0,along);
-  const wide=mine&&its?(mine===its?a*.8+25:Math.max(15,a*.04)):Math.max(25,a*.08);
+  const wide=mine&&its?(mine===its?a*.8+25:Math.max(15,a*.04)):Math.max(25,a*.08)+(c.x?20:0); // x: posição tirada do endereço, menos exata
   return cross<=wide?{c,d:Math.hypot(dx,dy)}:null;
 }
 function radarOnFix(fix){
@@ -1872,8 +1876,10 @@ function radarOnFix(fix){
   }
   if(!RAD.cur&&sp>=8&&Number.isFinite(head)){
     const reach=Math.min(700,Math.max(180,sp/3.6*14)); // cerca de 14 s de antecedência
-    const hit=radarNear(fix,reach).filter(c=>!RAD.done.has(c)).map(c=>radarMatch(c,fix,head,reach)).filter(Boolean).sort((a,b)=>a.d-b.d)[0];
-    if(hit){RAD.cur={...hit,min:hit.d,at:now,again:false};radarSound(RAD.cur,false)}
+    const all=radarNear(fix,reach).filter(c=>!RAD.done.has(c)).map(c=>radarMatch(c,fix,head,reach)).filter(Boolean).sort((a,b)=>a.d-b.d),hit=all[0];
+    if(hit){ // vários aparelhos no mesmo ponto (um por faixa) viram um aviso só; com limites diferentes, vale o menor
+      const g=radarNear(hit.c,60).filter(c=>haversine(c,hit.c)<=60&&radarMatch(c,fix,head,reach+80)),ty=new Set(g.map(c=>c.t)),red=ty.has('s')||ty.has('a'),l=g.map(c=>c.l).filter(Boolean);
+      const t=red?(ty.size>1||ty.has('a')?'a':'s'):hit.c.t;RAD.cur={d:hit.d,c:{...hit.c,t,l:l.length?Math.min(...l):0},min:hit.d,at:now,again:false};radarSound(RAD.cur,false)}
   }
   radarBanner();
 }
@@ -1938,9 +1944,9 @@ function radarParse(txt,name=''){
   txt=txt.replace(/^\uFEFF/,'').trim();const out=[];let skipped=0;
   const add=(lat,lon,t,l,h)=>{if(t===null||!(Math.abs(lat)<=90&&Math.abs(lon)<=180)||(!lat&&!lon)){skipped++;return}l=Math.round(l);out.push([Math.round(lat*1e5)/1e5,Math.round(lon*1e5)/1e5,t,l>=20&&l<=130?l:0,h>=0&&h<=360?Math.round(h)%360:-1])};
   const pick=(o,re)=>{const k=Object.keys(o).find(k=>re.test(k.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()));return k===undefined?undefined:o[k]};
-  const R={t:/^(tipo|type|categoria|category|classe|class|enforcement|highway|equipamento)$/i,l:/^(velocidade.*|speed.*|limite.*|maxspeed|vmax|vel.*|limit)$/i,st:/^(status|situacao)$/i,h:/^(heading|rumo|azimute?|bearing|direction)$/i,dt:/^dirtype$/i};
+  const R={t:/^(tipo|type|kind|categoria|category|classe|class|enforcement|highway|equipamento)$/i,l:/^(velocidade.*|speed.*|limite.*|maxspeed|vmax|vel.*|limit)$/i,st:/^(status|situacao|active|ativo)$/i,h:/^(heading|rumo|azimute?|bearing|direction|direction_deg)$/i,dt:/^dirtype$/i};
   const props=(o,lat,lon,label='')=>{
-    const T=pick(o,R.t),st=String(pick(o,R.st)??''),igo=/^[1-5]$/.test(String(T).trim())&&pick(o,R.dt)!==undefined,t=/inativ|desativ|removid|nao opera/i.test(st.normalize('NFD').replace(/[\u0300-\u036f]/g,''))?null:igo?{1:'v',2:'a',3:'s',4:'t',5:null}[Number(T)]:radType([T,label].filter(Boolean).join(' '));
+    const T=pick(o,R.t),st=String(pick(o,R.st)??''),igo=/^[1-5]$/.test(String(T).trim())&&pick(o,R.dt)!==undefined,t=/^(0|false|nao)$|inativ|desativ|removid|nao opera/i.test(st.normalize('NFD').replace(/[\u0300-\u036f]/g,''))?null:igo?{1:'v',2:'a',3:'s',4:'t',5:null}[Number(T)]:radType([T,label].filter(Boolean).join(' '));
     const dt=pick(o,R.dt),h=dt===undefined||Number(dt)===1?radNum(pick(o,R.h)):NaN;
     add(lat,lon,t,radNum(String(pick(o,R.l)??'').replace(/[^\d.,].*$/,''))||radSpeedIn(label),h);
   };
@@ -1977,18 +1983,19 @@ function radarUi(){
   const m=$('#taRadarMark');if(m)m.hidden=!(ta.state==='running'&&RAD.on);
 }
 function openRadarSheet(){
-  if(ta.state!=='idle')return;const b=$('#taBoardSheet'),mine=(data.radars||[]).slice().reverse(),f=RAD.file,c={v:0,s:0,a:0,t:0};if(f)f.p.forEach(p=>c[p[2]]++);
+  if(ta.state!=='idle')return;const b=$('#taBoardSheet'),mine=(data.radars||[]).slice().reverse(),f=RAD.file,B=RAD.base,near=B&&ta.lastFix?radarNear(ta.lastFix,10000).filter(c=>haversine(c,ta.lastFix)<=10000).length:-1,c={v:0,s:0,a:0,t:0};if(f)f.p.forEach(p=>c[p[2]]++);
   b.innerHTML=`<div class="sheet mu-sheet rd-sheet"><h2>Radares</h2>
   <button class="ta-switch${RAD.on?' on':''}" type="button" data-rd="toggle" role="switch" aria-checked="${RAD.on}"><span>Avisar durante a corrida</span><i class="knob" aria-hidden="true"></i></button>
   <p class="lp-note">O aviso compara o GPS com pontos cadastrados; o celular não detecta o aparelho. Radar novo, móvel ou fora da lista não é avisado. Siga sempre a sinalização.</p>
-  <h3>Base importada</h3><p class="lp-note">${f?`${esc(f.name)}: ${f.p.length.toLocaleString('pt-BR')} ${f.p.length===1?'ponto':'pontos'} (${(c.v+c.t).toLocaleString('pt-BR')} de velocidade, ${c.s.toLocaleString('pt-BR')} de semáforo, ${c.a.toLocaleString('pt-BR')} mistos), de ${new Date(f.t).toLocaleDateString('pt-BR')}.`:'Nenhuma. Aceita CSV, GeoJSON, GPX ou KML. O arquivo fica só neste aparelho.'}</p>
+  <h3>Base do aplicativo</h3><p class="lp-note">${B?`${B.p.length.toLocaleString('pt-BR')} radares do Brasil, de ${esc(B.data.split('-').reverse().join('/'))}${near>=0?`; ${near.toLocaleString('pt-BR')} a até 10 km de você`:''}. Funciona sem internet. Fonte: <a href="https://github.com/Murkiriel/pardal" target="_blank" rel="noopener noreferrer">Pardal</a> (ODbL), com dados © OpenStreetMap, Inmetro, ANTT, DNIT, DERs e prefeituras.`:'Não carregou. Abra o cronômetro com internet uma vez.'}</p>
+  <h3>Base importada</h3><p class="lp-note">${f?`${esc(f.name)}: ${f.p.length.toLocaleString('pt-BR')} ${f.p.length===1?'ponto':'pontos'} (${(c.v+c.t).toLocaleString('pt-BR')} de velocidade, ${c.s.toLocaleString('pt-BR')} de semáforo, ${c.a.toLocaleString('pt-BR')} mistos), de ${new Date(f.t).toLocaleDateString('pt-BR')}.`:'Nenhuma (opcional). Aceita CSV, GeoJSON, GPX ou KML. O arquivo fica só neste aparelho.'}</p>
   <div class="lp-actions"><label class="btn rd-file">${f?'Trocar arquivo':'Importar arquivo'}<input type="file" id="rdFile" class="rd-input"></label>${f?'<button type="button" class="btn" data-rd="clear">Apagar base</button>':''}</div>
   <h3>Marcados por você (${mine.length})</h3>${mine.length?`<ul class="rd-list">${mine.slice(0,100).map(r=>`<li><span><b>${RAD_NAME[r.t]}${r.l?` · ${r.l} km/h`:''}</b><small>${r.lat.toFixed(5)}, ${r.lon.toFixed(5)}</small></span><button type="button" class="btn" data-rd-del="${esc(r.id)}" aria-label="Apagar radar marcado">Apagar</button></li>`).join('')}</ul>`:'<p class="lp-note">Durante a corrida, o botão “Radar” marca o ponto onde o carro está.</p>'}
   <div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
 }
 function installRadar(){
-  RAD.on=prefOn(RAD_KEY,true);radarLoad();
+  RAD.on=prefOn(RAD_KEY,true);
   $('#taRadarBtn').addEventListener('click',openRadarSheet);$('#taRadarMark').addEventListener('click',radarMarkTap);
   $('#taRadarAsk').addEventListener('click',e=>{const b=e.target.closest('[data-rd-type]');if(b)radarMarkSave(b.dataset.rdType);else if(e.target.closest('[data-rd-cancel]'))radarAskClose()});
   const s=$('#taBoardSheet');
@@ -2161,7 +2168,7 @@ function openTimeAttack(){
   ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);
   ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
-  buildGauge();taOptionsUi();loadVoices();
+  buildGauge();taOptionsUi();loadVoices();radarLoad();
   try{ta.gaugeMini=localStorage.getItem('garagemTaGaugeMini')==='1'}catch(e){ta.gaugeMini=false}
   $('#timeAttack').dataset.gauge=ta.gaugeMini?'mini':'full';
   setTaState('idle');showTa();restoreMusicChoice();musicUi();renderGhostInfo();

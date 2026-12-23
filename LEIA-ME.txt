@@ -1,5 +1,5 @@
 GARAGEM DA FAMILIA DELGADO ROCHA - versao 4.4.0 (GitHub Pages)
-Envie para a raiz do repositorio: index.html, sw.js, manifest.webmanifest, icon*.png, icon.svg e as pastas css/, js/, fonts/, audio/ e pistas/ (inclui js/vendor e css/vendor com a biblioteca Leaflet).
+Envie para a raiz do repositorio: index.html, sw.js, manifest.webmanifest, icon*.png, icon.svg e as pastas css/, js/, fonts/, audio/, pistas/ e radares/ (inclui js/vendor e css/vendor com a biblioteca Leaflet).
 A pasta design/ guarda os icones e o CSS antigos (nao e usada pelo app).
 O rodape deve mostrar Edicao 4.4.0. Se o celular continuar mostrando a versao anterior, feche o app por completo e abra de novo.
 
@@ -9,4 +9,5 @@ derivados do OpenStreetMap (© colaboradores do OpenStreetMap, licença ODbL). A
 
 Musicas do cronometro (audio/tema-menu.mp3 e audio/tema-fim.mp3): criadas com Suno.
 
-Radares: os avisos usam pontos marcados no aparelho ou importados de um arquivo (CSV, GeoJSON, GPX ou KML). Nenhum radar vem no aplicativo.
+Radares (pasta radares/): base.json traz os radares ativos do Brasil, derivada do conjunto Pardal (ODbL 1.0, ver radares/LICENCA.txt).
+Para atualizar: baixe o Pardal e rode python3 radares/gerar.py <pasta do pardal>. O app tambem usa pontos marcados e arquivos importados (CSV, GeoJSON, GPX ou KML).
