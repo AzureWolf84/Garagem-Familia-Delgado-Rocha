@@ -981,7 +981,12 @@ html.ta-open,html.ta-open body{overflow:hidden}
 /* ===== 22. 4.0.0: barra de tolerância, carro do motorista e campeonatos ===== */
 #timeAttack .gauge-svg .ring-tol{fill:none;stroke:#27d86f;stroke-width:8;filter:drop-shadow(0 0 3px #27d86f)}
 #timeAttack .gauge-svg .lim-mark{stroke:#fff;stroke-width:3;stroke-linecap:round}
-#timeAttack .ta-gauge.spent .ring-red{stroke-width:9;filter:drop-shadow(0 0 5px #ff3b30)}
+/* 4.8.0: o gasto fica preto (com um filete claro em volta); o que resta vai de verde a amarelo e a vermelho piscando; vazia = toda preta */
+#timeAttack .gauge-svg .ring-track{stroke:rgba(255,255,255,.4);stroke-width:10}
+#timeAttack .gauge-svg .ring-red,#timeAttack .ta-gauge.over .ring-red{stroke:#000;animation:none;filter:none}
+#timeAttack .ta-gauge.mid .ring-tol{stroke:#ffd60a;filter:drop-shadow(0 0 3px #ffd60a)}
+#timeAttack .ta-gauge.crit .ring-tol{stroke:#ff3b30;filter:drop-shadow(0 0 4px #ff3b30);animation:taTolBlink .6s steps(1) infinite}
+@keyframes taTolBlink{50%{opacity:.15}}
 #timeAttack .ta-mini::after{content:"";position:absolute;left:8px;right:8px;bottom:-9px;height:5px;border-radius:3px;background:linear-gradient(90deg,#27d86f calc(var(--tol,1)*100%),#ff3b30 0)}
 .gh.me{opacity:1}
 .gh.me[hidden]{display:none}
@@ -1169,4 +1174,8 @@ html.ta-open,html.ta-open body{overflow:hidden}
   #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>*{min-height:34px}
   #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .knob{display:none}
   #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid [aria-pressed="true"],#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid [aria-checked="true"]{border-color:#27d86f;box-shadow:inset 0 0 0 1px #27d86f}
+}
+@media (max-width:800px) and (max-height:400px){
+  #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid #taCupBtn{font-size:8px;letter-spacing:-.02em;gap:2px;padding-inline:1px}
+  #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid #taCupBtn .ic{display:none}
 }
