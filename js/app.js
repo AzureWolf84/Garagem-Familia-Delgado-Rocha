@@ -1564,34 +1564,27 @@ function toggleRunTrack(btn){
   mountTrackMap(row.nextElementSibling.querySelector('.track-view'),runTrack(r),trackOpts(r));
 }
 
-// --- tocador: rádio de games, YouTube, Suno e arquivos do aparelho ---
+// --- tocador: rádio de games, YouTube e arquivos do aparelho ---
 const RADIOS=[['game','Trilhas de jogos'],['ocremix','OverClocked ReMix'],['covers','Covers e bandas'],['all','Tudo misturado']];
 const YT='https://www.youtube-nocookie.com';
 const MU={cur:null,playing:false,idx:0,audio:null,frame:null,files:null,title:'',url:null};
 const musicLinks=()=>sanitizeMusic(data.settings.music);
 function sanitizeMusic(a){
-  const UU=/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
   return (Array.isArray(a)?a:[]).slice(0,60).map(m=>{
     if(!m||typeof m!=='object'||typeof m.id!=='string')return null;
     const b={id:m.id.slice(0,40),title:String(m.title||'').slice(0,80)};
     if(m.type==='youtube'){const list=/^[\w-]{10,64}$/.test(m.list||'')?m.list:'',video=/^[\w-]{11}$/.test(m.video||'')?m.video:'';return list||video?{...b,type:'youtube',list,video}:null}
-    if(m.type==='suno'){const songs=(Array.isArray(m.songs)?m.songs:[]).filter(x=>UU.test(x)).slice(0,100);return songs.length?{...b,type:'suno',songs}:null}
-    if(m.type==='suno-list')return UU.test(m.list||'')?{...b,type:'suno-list',list:m.list}:null;
     return null;
   }).filter(Boolean);
 }
 function parseMusic(txt){
-  const s=String(txt||'').trim(),uu='[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
-  const songs=[...new Set([...s.matchAll(new RegExp('suno\\.(?:com|ai)\\/(?:song|embed)\\/('+uu+')','gi'))].map(m=>m[1].toLowerCase()))];
-  if(songs.length)return {type:'suno',songs};
-  const pl=s.match(new RegExp('suno\\.(?:com|ai)\\/playlist\\/('+uu+')','i'));if(pl)return {type:'suno-list',list:pl[1].toLowerCase()};
-  if(/suno\.(com|ai)\//i.test(s))throw Error('Abra esse link no Suno e copie o endereço completo (suno.com/song/… ou suno.com/playlist/…).');
+  const s=String(txt||'').trim();
   if(/(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(s)){
     const list=(s.match(/[?&]list=([\w-]{10,64})/)||[])[1]||'',video=(s.match(/(?:[?&]v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})(?![\w-])/)||[])[1]||'';
     if(!list&&!video)throw Error('Esse link do YouTube não tem vídeo nem playlist. Abra a playlist ou o álbum e use Compartilhar > Copiar link.');
     return {type:'youtube',list,video};
   }
-  throw Error('Cole um link do YouTube, YouTube Music ou Suno.');
+  throw Error('Cole um link do YouTube ou YouTube Music. Músicas suas em MP3 entram em "arquivos do aparelho".');
 }
 function musicDb(fn,mode='readonly'){return new Promise((res,rej)=>{const o=indexedDB.open('GaragemMusica',1);o.onupgradeneeded=()=>o.result.createObjectStore('files',{keyPath:'id'});o.onerror=()=>rej(o.error);o.onsuccess=()=>{const db=o.result,tx=db.transaction('files',mode),rq=fn(tx.objectStore('files'));tx.oncomplete=()=>{db.close();res(rq&&rq.result)};tx.onerror=tx.onabort=()=>{db.close();rej(tx.error)}}})}
 async function loadMusicFiles(){try{const ks=await musicDb(s=>s.getAll());MU.files=(ks||[]).map(({id,name,size})=>({id,name,size})).sort((a,b)=>a.name.localeCompare(b.name,'pt-BR',{numeric:true}))}catch(e){MU.files=[]}}
@@ -1629,8 +1622,7 @@ async function musicPlay(cur,idx=0){themeStop();
     if(m.type==='youtube'){
       const q=new URLSearchParams({enablejsapi:'1',playsinline:'1',rel:'0',autoplay:'1',origin:location.origin});if(m.list)q.set('list',m.list);
       const f=musicFrame(`${YT}/embed/${m.video||'videoseries'}?${q}`,'YouTube: '+m.title);f.addEventListener('load',()=>{try{f.contentWindow.postMessage(JSON.stringify({event:'listening',id:'ta'}),YT)}catch(e){}});MU.playing=true;
-    }else if(m.type==='suno'){MU.idx=(idx+m.songs.length)%m.songs.length;musicFrame(`https://suno.com/embed/${m.songs[MU.idx]}`,'Suno: '+m.title);MU.title=m.title+(m.songs.length>1?` (${MU.idx+1}/${m.songs.length})`:'');MU.playing=true}
-    else{window.open(`https://suno.com/playlist/${m.list}`,'_blank','noopener');MU.cur=null}
+    }
   }
   if('mediaSession' in navigator&&MU.cur&&(cur.kind==='radio'||cur.kind==='files')){try{navigator.mediaSession.metadata=new MediaMetadata({title:MU.title,artist:'Garagem da Família'});[['play',musicToggle],['pause',musicToggle],['nexttrack',musicNext]].forEach(([k,f])=>navigator.mediaSession.setActionHandler(k,f))}catch(e){}}
   musicUi();
@@ -1642,14 +1634,14 @@ function musicToggle(){
   if(t==='radio'){if(MU.playing)MU.audio.pause();else musicPlay(MU.cur)}          // rádio ao vivo: reabre no ponto atual
   else if(t==='files'){if(MU.audio&&MU.audio.getAttribute('src')){MU.playing?MU.audio.pause():MU.audio.play().catch(()=>{})}else musicPlay(MU.cur,MU.idx)}
   else if(t==='youtube'){if(!MU.frame){musicPlay(MU.cur);return}ytCmd(MU.playing?'pauseVideo':'playVideo');MU.playing=!MU.playing;musicUi()}
-  else if(MU.frame){musicDrop();musicUi()}else musicPlay(MU.cur,MU.idx);
+  else musicPlay(MU.cur);
 }
 function musicNext(){
   if(!MU.cur)return;const t=musicType();
   if(t==='radio')musicPlay({kind:'radio',id:RADIOS[(RADIOS.findIndex(r=>r[0]===MU.cur.id)+1)%RADIOS.length][0]});
   else if(t==='youtube')ytCmd('nextVideo');else musicPlay(MU.cur,MU.idx+1);
 }
-function musicPause(){if(!MU.playing)return;const t=musicType();if(t==='radio'||t==='files')MU.audio.pause();else if(t==='youtube'){ytCmd('pauseVideo');MU.playing=false}else musicDrop();musicUi()}
+function musicPause(){if(!MU.playing)return;const t=musicType();if(t==='radio'||t==='files')MU.audio.pause();else{ytCmd('pauseVideo');MU.playing=false}musicUi()}
 function musicDuck(on){TH.duck=on;if(TH.audio)TH.audio.volume=on?TH_DUCK:TH_VOL;if(MU.audio)MU.audio.volume=on?.08:.8;if(MU.frame&&musicType()==='youtube')ytCmd('setVolume',[on?8:80])}
 function onYtMessage(e){
   if(e.origin!==YT||!MU.frame||e.source!==MU.frame.contentWindow)return;let m;try{m=JSON.parse(e.data)}catch(x){return}
@@ -1668,15 +1660,15 @@ function musicUi(){
 async function openMusic(){
   if(!MU.files)await loadMusicFiles();
   const box=$('#taMusicSheet'),links=musicLinks(),sel=(k,id)=>MU.cur&&MU.cur.kind===k&&MU.cur.id===id?' sel':'';
-  const label={youtube:'YouTube',suno:'Suno','suno-list':'Playlist do Suno (abre no Suno)'};
+  const label={youtube:'YouTube'};
   box.innerHTML=`<div class="sheet mu-sheet"><h2>Música da viagem</h2><p class="lp-note">Escolha antes de sair. Ao dirigir, use só a barra de cima.</p>
   <h3>Rádio de games</h3><div class="mu-row">${RADIOS.map(([id,n])=>`<button type="button" class="btn small${sel('radio',id)}" data-mu-radio="${id}">${n}</button>`).join('')}</div><p class="lp-note">Rainwave, rádio gratuita e ao vivo. <a href="https://rainwave.cc" target="_blank" rel="noopener">rainwave.cc</a></p>
-  <h3>Meus links (YouTube e Suno)</h3>${links.map(m=>`<div class="mu-item"><button type="button" class="btn small${sel('link',m.id)}" data-mu-link="${esc(m.id)}"><b>${esc(m.title)}</b><small>${label[m.type]}${m.type==='suno'?` · ${m.songs.length} música(s)`:m.type==='youtube'&&m.list?' · playlist':''}</small></button><button type="button" class="btn small danger" data-mu-del="${esc(m.id)}" aria-label="Apagar ${esc(m.title)}">✕</button></div>`).join('')||'<p class="lp-note">Nenhum link salvo ainda.</p>'}
-  <form id="muForm"><label for="muUrl">Colar link (fica salvo)</label><textarea id="muUrl" rows="2" placeholder="Playlist, álbum ou vídeo do YouTube / YouTube Music, ou músicas do Suno (uma por linha)" required></textarea><input id="muName" maxlength="80" placeholder="Nome para identificar (ex.: Trilhas de corrida)" aria-label="Nome"><p class="mu-err" id="muErr" role="alert" hidden></p><button type="submit" class="btn primary small">Salvar link</button></form>
+  <h3>Meus links (YouTube)</h3>${links.map(m=>`<div class="mu-item"><button type="button" class="btn small${sel('link',m.id)}" data-mu-link="${esc(m.id)}"><b>${esc(m.title)}</b><small>${label[m.type]}${m.list?' · playlist':''}</small></button><button type="button" class="btn small danger" data-mu-del="${esc(m.id)}" aria-label="Apagar ${esc(m.title)}">✕</button></div>`).join('')||'<p class="lp-note">Nenhum link salvo ainda.</p>'}
+  <form id="muForm"><label for="muUrl">Colar link (fica salvo)</label><textarea id="muUrl" rows="2" placeholder="Playlist, álbum ou vídeo do YouTube / YouTube Music" required></textarea><input id="muName" maxlength="80" placeholder="Nome para identificar (ex.: Trilhas de corrida)" aria-label="Nome"><p class="mu-err" id="muErr" role="alert" hidden></p><button type="submit" class="btn primary small">Salvar link</button></form>
   <h3>Músicas do celular</h3><p class="lp-note">${MU.files.length?`${MU.files.length} música(s), ${formatBytes(MU.files.reduce((s,f)=>s+(f.size||0),0))}. Tocam sem internet e não entram no backup.`:'Escolha arquivos MP3, M4A, OGG ou FLAC. Ficam guardados só neste aparelho.'}</p><div class="mu-row">${MU.files.length?`<button type="button" class="btn small${sel('files','all')}" data-mu-files>Tocar</button>`:''}<label class="btn small">Adicionar músicas<input type="file" id="muFiles" accept="audio/*,.mp3,.m4a,.ogg,.opus,.flac" multiple hidden></label>${MU.files.length?'<button type="button" class="btn small danger" data-mu-clear>Apagar todas</button>':''}</div>
   <div class="lp-actions">${MU.cur?'<button type="button" class="btn" data-mu-off>Desligar música</button>':''}<button type="button" class="btn primary" data-mu-close>Pronto</button></div></div>`;
   box.classList.add('open');
-  $('#muForm').onsubmit=e=>{e.preventDefault();try{const m=parseMusic($('#muUrl').value),names={youtube:'YouTube',suno:'Suno','suno-list':'Playlist do Suno'};data.settings.music=[...links,{id:uid(),title:$('#muName').value.trim()||`${names[m.type]} ${links.filter(x=>x.type===m.type).length+1}`,...m}];if(saveQuiet()!==false)openMusic()}catch(err){const x=$('#muErr');x.hidden=false;x.textContent=err.message}};
+  $('#muForm').onsubmit=e=>{e.preventDefault();try{const m=parseMusic($('#muUrl').value),names={youtube:'YouTube'};data.settings.music=[...links,{id:uid(),title:$('#muName').value.trim()||`${names[m.type]} ${links.filter(x=>x.type===m.type).length+1}`,...m}];if(saveQuiet()!==false)openMusic()}catch(err){const x=$('#muErr');x.hidden=false;x.textContent=err.message}};
   $('#muFiles').onchange=async e=>{await addMusicFiles([...e.target.files]);openMusic()};
 }
 async function onMusicClick(e){
