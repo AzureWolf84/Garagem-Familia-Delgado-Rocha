@@ -1795,6 +1795,32 @@ function installThemes(){
   new MutationObserver(()=>{if(TH.name==='fim'&&ta.state!=='finished'&&!$('#modalBack').classList.contains('open'))themeStop()}).observe($('#modalBack'),{attributes:true,attributeFilter:['class']});
 }
 
+// --- contagem de largada (efeito sonoro, não música): arquivo escolhido pelo motorista, guardado só neste aparelho (não vai para o site nem para o backup) ---
+const SS_CACHE='garagem-vias-largada',SS_KEY='./largada-local',SS_MAX=2*1024*1024; // o prefixo garagem-vias evita que a atualização do app apague
+const SS={audio:null,url:null};
+async function startSoundLoad(){
+  try{const r=await (await caches.open(SS_CACHE)).match(SS_KEY);if(!r)return;const b=await r.blob();startSoundUse(b)}catch(e){}
+}
+function startSoundUse(blob){startSoundStop();if(SS.url)URL.revokeObjectURL(SS.url);SS.url=blob?URL.createObjectURL(blob):null;SS.audio=blob?new Audio(SS.url):null}
+function startSoundPlay(force){if(!SS.audio||(!ta.sound&&!force))return;try{SS.audio.currentTime=0}catch(e){}SS.audio.play().catch(()=>{})}
+function startSoundStop(){if(SS.audio)SS.audio.pause()}
+async function startSoundSave(f){
+  if(!f)return false;
+  if(!/^audio\//.test(f.type)&&!/\.(mp3|m4a|aac|ogg|opus|wav)$/i.test(f.name)){notify('Escolha um arquivo de áudio (MP3, por exemplo).');return false}
+  if(f.size>SS_MAX){notify('Arquivo grande demais para a largada: use um áudio curto, de até 2 MB.');return false}
+  try{await (await caches.open(SS_CACHE)).put(SS_KEY,new Response(f,{headers:{'Content-Type':f.type||'audio/mpeg'}}))}catch(e){notify('Não foi possível guardar o som neste aparelho.');return false}
+  startSoundUse(f);return true;
+}
+async function startSoundRemove(){try{await (await caches.open(SS_CACHE)).delete(SS_KEY)}catch(e){}startSoundUse(null)}
+function openStartSound(){
+  if(ta.state!=='idle')return;const b=$('#taBoardSheet');
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Contagem de largada</h2><p class="lp-note">${SS.audio?'Toca assim que você toca em Iniciar.':'Efeito sonoro que toca assim que a corrida começa. Escolha o áudio no celular.'} Fica só neste aparelho e não entra no backup.</p><div class="mu-row"><label class="btn small">${SS.audio?'Trocar':'Escolher áudio'}<input type="file" id="ssFile" accept="audio/*" hidden></label>${SS.audio?'<button type="button" class="btn small" id="ssTest">Ouvir</button><button type="button" class="btn small danger" id="ssDel">Remover</button>':''}</div><div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.classList.add('open');
+  $('#ssFile').onchange=async e=>{if(await startSoundSave(e.target.files[0]))openStartSound()};
+  if(SS.audio){$('#ssTest').onclick=()=>startSoundPlay(true);$('#ssDel').onclick=async()=>{await startSoundRemove();openStartSound()}}
+  b.querySelector('[data-board-close]').focus({preventScroll:true});
+}
+
 function speedVoice(force){
   if(!ta.sound&&!force)return;
   if(!force){ta.beeps=(ta.beeps||0)+1;try{if(navigator.vibrate)navigator.vibrate([250,100,250,100,250])}catch(e){}}
@@ -2171,7 +2197,7 @@ function openTimeAttack(){
   ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);
   ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
-  buildGauge();taOptionsUi();loadVoices();radarLoad();
+  buildGauge();taOptionsUi();loadVoices();radarLoad();startSoundLoad();
   try{ta.gaugeMini=localStorage.getItem('garagemTaGaugeMini')==='1'}catch(e){ta.gaugeMini=false}
   $('#timeAttack').dataset.gauge=ta.gaugeMini?'mini':'full';
   setTaState('idle');showTa();restoreMusicChoice();musicUi();renderGhostInfo();
@@ -2182,12 +2208,13 @@ function openTimeAttack(){
   const v=activeVehicle();$('#taVehicle').textContent=v?v.name:'';
 }
 function showTa(){const r=$('#timeAttack');r.hidden=false;document.documentElement.classList.add('ta-open');applyTaOrientation();setTimeout(()=>{const b=r.querySelector('.ta-actions button:not([hidden])');b&&b.focus()},40)}
-function hideTa(){closePistaScreen();if(TH.name==='menu'||ta.state==='finished')themeStop();voiceStop();musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
+function hideTa(){startSoundStop();closePistaScreen();if(TH.name==='menu'||ta.state==='finished')themeStop();voiceStop();musicDrop();musicUi();clearGhostMarkers();ta.useMap=false;taMapApplyUi();$('#timeAttack').hidden=true;document.documentElement.classList.remove('ta-open');releaseTaOrientation();applyTaOrientation()}
 function startTa(){
   const v=activeVehicle();ta.vehicleId=v?.id||null;ta.startKm=v?(currentOdometer(v.id)||null):null;
   ta.startAt=Date.now();ta.endAt=0;ta.pending=null;ta.head=0;taFullscreen();
   closePistaScreen();themeStop();taAudioUnlock();loadVoices();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
+  startSoundPlay(); // dentro do toque em Iniciar, para o navegador liberar o áudio
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   if(prefOn(OVER_KEY,false)&&ta.useMap&&ta.ghosts.length)setOverview(true,true);else overviewUi();
   clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
@@ -2195,6 +2222,7 @@ function startTa(){
 }
 function stopTa(){
   if(ta.state!=='running')return;
+  startSoundStop();
   ta.endAt=Date.now();clearInterval(ta.timer);ta.timer=null;gpsStop();wakeOff();
   const g=ta.gps||{};
   ta.pending={startAt:ta.startAt,endAt:ta.endAt,durationMs:ta.endAt-ta.startAt,vehicleId:ta.vehicleId,startKm:ta.startKm,
@@ -2399,6 +2427,7 @@ function installTimeAttack(){
   $('#taMapToggle').addEventListener('click',toggleTaMap);
   $('#taLimitToggle').addEventListener('click',toggleTaLimit);
   $('#taLimitSheet').addEventListener('click',onLimitPick);
+  $('#taStartSndBtn').addEventListener('click',openStartSound);
   $('#taMini').addEventListener('click',()=>setGaugeMini(false));
   $('#taGauge').addEventListener('click',()=>{if(ta.state==='running'&&$('#timeAttack').dataset.gauge==='mini'&&!ta.overview)setGaugeMini(false)});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#taLimitSheet').classList.contains('open')){$('#taLimitSheet').classList.remove('open');e.stopPropagation()}},true);

@@ -1154,3 +1154,5 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"][data-media="on"] .ta-stage.ta-land .ta-overview:not([hidden]){right:calc(var(--u)*100 + 208px)}
 #timeAttack[data-state="running"][data-media="on"] .ta-stage.ta-land .ta-radmark:not([hidden]){right:calc(var(--u)*158 + 208px)}
 #timeAttack[data-state="running"][data-media="on"] .ta-stage.ta-land .ta-radask:not([hidden]){right:calc(var(--u)*100 + 208px)}
+/* 4.8.0: com o botão "Contagem" são até 11 opções: 4 colunas mantêm 3 linhas na tela deitada sem mapa */
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
