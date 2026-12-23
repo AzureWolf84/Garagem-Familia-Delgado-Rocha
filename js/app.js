@@ -1044,6 +1044,7 @@ function speedOnFix(fix,c){
   ta.speedAt=Date.now();
   if(c.accuracy<=25&&ta.speed>(ta.maxSpeed||0))ta.maxSpeed=ta.speed;
   checkSpeedAlert();
+  if(ta.state==='running'){if(ta.speed>FLY_KMH){if(!ta.flying&&say('fly',1.5,{duck:true}))ta.flying=true}else if(ta.speed<=FLY_REARM)ta.flying=false}
 }
 function speedTick(){ // sem leitura nova há mais de 6 s: velocidade desconhecida
   if(ta.state!=='running')return;
@@ -1133,7 +1134,7 @@ function taOptionsUi(){
 function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;setPref('garagemTaLimit',ta.limitOnline);if(!ta.limitOnline){ta.limit.auto=null;limitInfo('')}else{idlePosition();autoPacks()}taOptionsUi()}
 function resetTaRunState(){
   ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.beeps=0;
-  ta.tol=0;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
+  ta.tol=0;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
   ta.overSec=0;ta.overMax=0;ta.overPeak=0;ta.overLim=0;ta.limMs=0;ta.limTick=0;ta.ghostEval=0;ta.noLimWarned=false;
   const L0=ta.limit||{};ta.limit={manual:L0.manual||null,auto:ta.limitOnline&&L0.auto||null,status:L0.status||'',wayId:L0.wayId||null,at:L0.at||null,miss:0,cand:null,alerted:false,alertAt:0};
 }
@@ -1705,6 +1706,7 @@ function installV38(){
 // ===== 4.0.0: tolerância, carro do motorista, vozes e campeonatos =====
 function spendTol(x){
   if(ta.tol>=1)return;ta.tol=Math.min(1,(ta.tol||0)+x);
+  if(ta.tol>=1)say('empty',4,{duck:true});
   if(ta.tol>=1)notify(ta.champ?`Tolerância esgotada: −${CUP_PEN} pontos nesta etapa.`:'Tolerância esgotada: este tempo ficará em vermelho no ranking.');
 }
 
@@ -1737,7 +1739,9 @@ function openCarSheet(){
 }
 
 // --- vozes: arquivos do app, tocados sem internet. Só a de velocidade abaixa a música ---
-const VOICES={over:['acima-1','acima-2','acima-3','acima-4','acima-5'],behind:['atras-1','atras-2'],pos1:['pos-1'],pos2:['pos-2'],pos3:['pos-3']};
+const VOICES={over:['acima-1','acima-2','acima-3','acima-4','acima-5'],behind:['atras-1','atras-2'],pos1:['pos-1'],pos2:['pos-2'],pos3:['pos-3'],
+  fly:['voando-1','voando-2','voando-3'],empty:['tolerancia-vazia'],good:['final-bom'],bad:['final-ruim']};
+const FLY_KMH=100,FLY_REARM=95; // "voando": toca ao passar de 100 km/h e só volta a tocar depois de cair a 95
 const VO={buf:new Map(),raw:new Map(),bag:{},until:0,prio:0,stop:null,seq:0};
 function loadVoices(){Object.values(VOICES).flat().forEach(n=>{if(VO.raw.has(n))return;VO.raw.set(n,fetch(`audio/${n}.mp3`).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).catch(()=>{VO.raw.delete(n);return null}))})}
 async function voiceBuffer(n){
@@ -1750,12 +1754,12 @@ function nextVoice(kind){ // sorteio sem repetir até tocar todas
 }
 function voiceStop(){VO.seq++;if(VO.stop){try{VO.stop()}catch(e){}}VO.stop=null;VO.until=0;VO.prio=0;if(VO.ducked){VO.ducked=false;musicDuck(false)}}
 function voiceEnd(seq){if(seq===VO.seq)voiceStop()}
-// prio: 3 velocidade, 2 posição, 1 atrás. Uma fala só interrompe outra de prioridade menor. Devolve false se não pôde falar agora
+// prio: 5 chegada, 4 barra vazia, 3 velocidade, 2 posição, 1.5 voando, 1 atrás. Uma fala só interrompe outra de prioridade menor. Devolve false se não pôde falar agora
 function say(kind,prio,{force,duck,fallback}={}){
   if(!ta.sound&&!force)return false;
   if(VO.until>Date.now()&&VO.prio>=prio&&!force)return false;
   voiceStop();const seq=VO.seq,n=nextVoice(kind);VO.prio=prio;VO.until=Date.now()+4000;
-  if(duck){VO.ducked=true;musicDuck(true)}
+  if(duck){VO.ducked=true;if(duck==='soft'){if(TH.audio)TH.audio.volume=.3}else musicDuck(true)} // 'soft': a música da chegada segue junto, um pouco mais baixa
   playVoice(n,seq).catch(()=>{if(seq!==VO.seq)return;voiceStop();if(fallback)fallback()});
   return true;
 }
@@ -2198,6 +2202,7 @@ function stopTa(){
   if(g.raw&&g.raw.length>1&&ta.lastFix)g.raw.push([ta.lastFix.lat,ta.lastFix.lon,ta.pending.durationMs/1000,g.raw[g.raw.length-1][3],0]); // fecha a trilha no instante da parada
   ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.prof=g.raw&&g.raw.length>1?tripProfile(g.raw):null;ta.pending.tol=ta.tol>=1?1:Math.floor(ta.tol*1000)/1000;ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);ta.pending.limPct=ta.pending.durationMs>0?Math.min(100,Math.round((ta.limMs||0)/ta.pending.durationMs*100)):0;
   musicPause();themePlay('fim');
+  voiceStop();say(ta.tol>=1?'bad':'good',5,{duck:'soft'}); // junto com a música da chegada
   if(ta.noLimWarned){const n=$('#persistentNotice');if(n&&/voz de velocidade/.test(n.textContent))n.classList.remove('show')}
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
   ta.speed=NaN;updateGauge();
