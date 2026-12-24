@@ -798,6 +798,111 @@ function updateMapFresh(){
   el.classList.toggle('is-new',!!(f&&f.isNew));
   if(f&&f.isNew&&!TA_MAP.freshNotified){TA_MAP.freshNotified=true;notify('O mapa desta área foi atualizado pelo OpenStreetMap desde a sua última passagem.')}
 }
+// --- trânsito de enfeite (4.9.0): carrinhos sem relação com a corrida, sem rastro, sobre as ruas já carregadas no aparelho ---
+const TF_SAY={ // o que os carrinhos dizem: quando você passa, quando passam você e quando você passa acima do limite
+  pass:['Ei, Você! Que pressa é essa?','Tchau, Você! Boa viagem!','Olha Você passando!','Boa ultrapassagem, Você!'],
+  passed:['Passei Você! Até mais!','Fui, Você! Te espero na chegada.','Licença, Você!','Tá passeando, Você?'],
+  angry:['Ei, Você! Vai devagar, isso é rua, não é pista!','Você está acima do limite! Reduz!','Que perigo, Você! Olha a velocidade!','Assim Você leva multa! Devagar!']},TF_GAP=12000;
+const TF={cars:[],timer:0,last:0,said:0,bag:{},ahead:0,back:false},TF_N=8,TF_NEAR=90,TF_FAR=700,TF_GONE=1000;
+const tfDist=(a,b,c,d)=>Math.hypot((c-a)*110540,(d-b)*111320*Math.cos(a*Math.PI/180));
+function tfWays(lat,lon){ // só o que já está na memória: não pede nada à internet
+  const [x,y]=tileXY(lat,lon,ROAD_Z),seen=new Set(),out=[];
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(const w of roadsAt((x+i)+'/'+(y+j))||[])if(!seen.has(w)){seen.add(w);out.push(w)}
+  return out;
+}
+function tfSeg(c){const g=c.w.g,a=c.i*2,b=(c.i+c.dir)*2;return {la:g[a],lo:g[a+1],lb:g[b],ob:g[b+1],m:tfDist(g[a],g[a+1],g[b],g[b+1])}}
+function tfUse(c,w,i,dir){ // coloca o carrinho no ponto i da rua w
+  const n=w.g.length/2;if(i+dir<0||i+dir>=n)dir=-dir;
+  c.w=w;c.i=i;c.dir=dir;c.m=0;c.v=(roadLimit(w).value||40)/3.6*(.55+Math.random()*.4);
+}
+function tfTurn(c){ // fim da rua: segue por uma rua ligada; sem saída em mão dupla, volta
+  const g=c.w.g,la=g[c.i*2],lo=g[c.i*2+1],opts=[];
+  for(const w of tfWays(la,lo)){
+    if(w===c.w)continue;const n=w.g.length/2;
+    for(let i=0;i<n;i++)if(tfDist(la,lo,w.g[i*2],w.g[i*2+1])<6){if(i<n-1)opts.push([w,i,1]);if(i>0&&w.t.oneway!=='yes')opts.push([w,i,-1]);break}
+  }
+  if(opts.length){ // na maioria das vezes segue o mais reto, para ficar na mesma avenida
+    const k=Math.cos(la*Math.PI/180),p=(c.i-c.dir)*2,ax=(lo-g[p+1])*k,ay=la-g[p];
+    const straight=([w,i,d])=>{const j=(i+d)*2,bx=(w.g[j+1]-w.g[i*2+1])*k,by=w.g[j]-w.g[i*2];return (ax*bx+ay*by)/(Math.hypot(ax,ay)*Math.hypot(bx,by)||1)};
+    tfUse(c,...(Math.random()<.85?opts.reduce((a,b)=>straight(b)>straight(a)?b:a):opts[Math.random()*opts.length|0]));
+  }
+  else if(c.w.t.oneway!=='yes')tfUse(c,c.w,c.i,-c.dir);
+  else return false;
+  return true;
+}
+function tfAdvance(c,left){ // anda "left" metros pela rua; devolve a posição, ou null num beco sem saída
+  let s=tfSeg(c),hops=0;
+  while(c.m+left>=s.m){left-=s.m-c.m;c.i+=c.dir;c.m=0;
+    if(c.i+c.dir<0||c.i+c.dir>=c.w.g.length/2){if(++hops>4||!tfTurn(c))return null}
+    s=tfSeg(c)}
+  c.m+=left;const f=s.m?c.m/s.m:0;return [s.la+(s.lb-s.la)*f,s.lo+(s.ob-s.lo)*f,s];
+}
+function tfMake(w,i,dir){
+  const c={},look={m:Math.random()*CARS.length|0,c:Math.random()*CAR_COLORS.length|0};
+  tfUse(c,w,i,dir);
+  const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',carColor(look));el.innerHTML=`<div class="gh-car">${carSvg(look,15,27)}</div><b class="tf-say" hidden></b>`;
+  c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[30,30],iconAnchor:[15,15]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
+  return c;
+}
+function tfNearCar(ways,at,behind){ // na sua rua: um mais lento à frente (você alcança) ou um mais rápido atrás (ele passa)
+  const w=nearestRoad(ways,{lat:at[0],lon:at[1]},ta.head);if(!w)return null;
+  let best=0,bd=1e9;for(let i=0;i<w.g.length/2;i++){const d=tfDist(at[0],at[1],w.g[i*2],w.g[i*2+1]);if(d<bd){bd=d;best=i}}
+  const n=w.g.length/2,j=best<n-1?best+1:best-1,k=Math.cos(at[0]*Math.PI/180),h=ta.head*Math.PI/180;
+  let dir=j-best;if((w.g[j*2]-w.g[best*2])*Math.cos(h)+(w.g[j*2+1]-w.g[best*2+1])*k*Math.sin(h)<0)dir=-dir;
+  if(behind)dir=-dir;else if(w.t.oneway==='yes')dir=1;
+  const c=tfMake(w,best,dir);let p=tfAdvance(c,behind?40+Math.random()*50:60+Math.random()*90);
+  if(!p){c.mk.remove();return null}
+  if(behind){const m=tfSeg(c).m;c.i+=c.dir;c.dir=-c.dir;c.m=m-c.m} // dá meia-volta: agora vem na sua direção de viagem
+  c.v=(behind?Math.max(25,ta.speed*(1.35+Math.random()*.3)):Math.max(8,ta.speed*(.4+Math.random()*.2)))/3.6;
+  c.mk.setLatLng([p[0],p[1]]);return c;
+}
+function tfPass(c,at,lat,lon){ // compara o lado em que o carrinho está: à sua frente ou atrás, na mesma rua
+  if(ta.state!=='running'||!Number.isFinite(ta.head)||!Number.isFinite(ta.speed))return;
+  const k=Math.cos(at[0]*Math.PI/180),dy=(lat-at[0])*110540,dx=(lon-at[1])*111320*k,h=ta.head*Math.PI/180;
+  const along=dx*Math.sin(h)+dy*Math.cos(h),side=Math.abs(dx*Math.cos(h)-dy*Math.sin(h));
+  if(side>30||Math.abs(along)>120){if(side>60)c.pos=0;return}
+  const pos=along>8?1:along<-8?-1:0,was=c.pos;if(!pos)return;c.pos=pos;
+  if(!was||was===pos||c.spoke)return;
+  if(pos<0){if(ta.speed<10)return;const lim=currentLimit();tfSpeak(c,lim&&ta.speed>lim.value+1?'angry':'pass')}
+  else tfSpeak(c,'passed');
+}
+function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem atropela outra voz
+  const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
+  let bag=TF.bag[kind];if(!bag||!bag.length)bag=TF.bag[kind]=[...TF_SAY[kind]].sort(()=>Math.random()-.5);
+  const text=bag.pop(),b=c.el.querySelector('.tf-say');b.textContent=text;b.classList.toggle('angry',kind==='angry');b.hidden=false;setTimeout(()=>{b.hidden=true},3500);
+  const S=window.speechSynthesis,v=ta.sound&&S&&S.getVoices().find(v=>/^pt/i.test(v.lang)&&v.localService);
+  if(!v)return; // só voz instalada no aparelho: nada vai para a internet
+  const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=v.lang;u.rate=1.1;u.pitch=kind==='angry'?.8:1.3;S.speak(u);
+}
+function tfSpawn(ways,at){
+  for(let k=0;k<12;k++){
+    const w=ways[Math.random()*ways.length|0],i=Math.random()*(w.g.length/2)|0,d=tfDist(at[0],at[1],w.g[i*2],w.g[i*2+1]);
+    if(d<TF_NEAR||d>TF_FAR)continue;
+    return tfMake(w,i,w.t.oneway==='yes'||Math.random()<.5?1:-1);
+  }
+}
+function tfClear(){TF.cars.forEach(c=>c.mk.remove());TF.cars=[]}
+function tfTick(){
+  const now=performance.now(),dt=Math.min(.5,(now-TF.last)/1000);TF.last=now;
+  if(!ta.map||document.hidden)return;
+  const at=ta.mapCenter;
+  if(!ta.trafficOn||!at||ta.map.getZoom()<14){tfClear();return}
+  TF.cars=TF.cars.filter(c=>{
+    const p=tfAdvance(c,c.v*dt);if(!p){c.mk.remove();return false}
+    const [lat,lon,s]=p;
+    if(tfDist(at[0],at[1],lat,lon)>TF_GONE){c.mk.remove();return false}
+    tfPass(c,at,lat,lon);
+    c.mk.setLatLng([lat,lon]);
+    c.el.firstChild.style.transform=`rotate(${Math.round(Math.atan2((s.ob-s.lo)*Math.cos(lat*Math.PI/180),s.lb-s.la)*180/Math.PI)}deg)`;
+    return true;
+  });
+  const want=ta.state==='running'&&ta.speed>=15&&Number.isFinite(ta.head)&&now-TF.ahead>9000; // a cada 9 s um carro novo perto: ora à frente, ora atrás
+  if(TF.cars.length<TF_N||want){const ways=tfWays(at[0],at[1]);if(ways.length){
+    let c=null;if(want){TF.ahead=now;TF.back=!TF.back;c=tfNearCar(ways,at,TF.back);if(c&&TF.cars.length>=TF_N+3)TF.cars.shift().mk.remove()}
+    if(!c&&TF.cars.length<TF_N)c=tfSpawn(ways,at);if(c)TF.cars.push(c)}}
+}
+function tfStart(){clearInterval(TF.timer);TF.last=performance.now();TF.timer=setInterval(tfTick,120)}
+function tfStop(){clearInterval(TF.timer);TF.timer=0;tfClear()}
 async function taMapOn(){
   if(ta.map)return;
   try{await loadLeaflet()}catch(e){notify('Não foi possível carregar o mapa. Verifique a conexão e tente de novo.');ta.useMap=false;taMapApplyUi();return}
@@ -815,10 +920,10 @@ async function taMapOn(){
   drawMyCar();
   m.on('dragstart',()=>{setOverview(false);ta.follow=false;$('#taRecenter').hidden=false});
   if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)});ta.gps.raw.forEach((p,i)=>{if(i&&p[4])liveOver(ta.gps.raw[i-1],p)})}
-  taMapLayout();updateTaView();drawPista();
+  taMapLayout();updateTaView();drawPista();tfStart();
 }
 function taMapOff(){
-  clearGhostMarkers();
+  tfStop();clearGhostMarkers();
   if(ta.map){try{ta.map.remove()}catch(e){}}
   RAD.mk=[];RAD.drawn=null;ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
   const r=$('#taRecenter');if(r)r.hidden=true;
@@ -1130,6 +1235,7 @@ function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaS
 function taOptionsUi(){
   const b=$('#taLimitToggle');if(b){b.setAttribute('aria-checked',ta.limitOnline?'true':'false');b.classList.toggle('on',!!ta.limitOnline)}
   const gt=$('#taGhostToggle');if(gt){gt.setAttribute('aria-checked',ta.ghostsOn?'true':'false');gt.classList.toggle('on',!!ta.ghostsOn)}
+  const tr=$('#taTrafficToggle');if(tr){tr.setAttribute('aria-checked',ta.trafficOn?'true':'false');tr.classList.toggle('on',!!ta.trafficOn)}
   const cb=$('#taCarBtn');if(cb){cb.hidden=!!ta.champ;const c=myCar();cb.querySelector('.car-mini').innerHTML=carSvg(c,14,25);cb.querySelector('.car-mini').style.setProperty('--gc',carColor(c));cb.querySelector('.car-name').textContent='Carro: '+CARS[c.m][0]}
   const cp=$('#taCupBtn');if(cp){cp.hidden=!!ta.champ;const st=champ().cur?'Em andamento':cupOpen('bronze')?'Liberado':'Bloqueado';cp.querySelector('small').textContent=st;cp.classList.toggle('locked',st==='Bloqueado')}
   for(const q of ['#taLimitToggle','#taGhostToggle'])$(q).disabled=!!ta.champ; // no campeonato os dois ficam ligados
@@ -1774,6 +1880,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
   else if(c.kind==='link'){const m=musicLinks().find(x=>x.id===c.id);if(m){MU.cur={kind:'link',id:m.id};MU.title=m.title}}
 }
 function installV38(){
+  $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick()});
   $('#taGhostToggle').addEventListener('click',()=>{if(ta.state!=='idle')return;ta.ghostsOn=!ta.ghostsOn;setPref('garagemTaGhosts',ta.ghostsOn);taOptionsUi();if(ta.ghostsOn){if(ta.lastFix)evalGhosts(ta.lastFix);else idlePosition()}else setGhosts(null,[])});
   $('#taBeepTest').addEventListener('click',()=>{speedVoice(true);notify('Se não ouviu a voz, aumente o volume de mídia do celular.')});
   $('#taMusicBtn').addEventListener('click',openMusic);$('#taMusicTitle').addEventListener('click',openMusic);
@@ -2289,7 +2396,7 @@ function openTimeAttack(){
   if(ta.state==='finished'&&ta.pending){showTa();return}
   try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
   // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
-  ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);
+  ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);ta.trafficOn=prefOn('garagemTaTraffic',true);
   ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
   buildGauge();taOptionsUi();loadVoices();radarLoad();sfxLoad();
