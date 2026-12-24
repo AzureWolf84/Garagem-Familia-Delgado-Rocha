@@ -11,7 +11,7 @@ const PAL={
   bld:'#182545',bldTop:'#22335c',bldLine:'#3d5a99',shadow:'rgba(0,0,0,.55)',rail:'#46507a',path:'#2c3a5c',
   casing:'#04070f',motor:'#ff5fa8',primary:'#ffb02e',secondary:'#38d6ff',minor:'#3a4f7d',mark:'#dfe9ff',text:'#e8f2ff',halo:'#060b18',place:'#ffffff',waterText:'#6fb4ff'}};
 const zw=(...s)=>['interpolate',['exponential',1.5],['zoom'],...s];
-function style(night){
+function style(night,d3){
   const c=PAL[night?'night':'day'],v='v';
   const L=(id,type,sl,o={})=>({id,type,source:v,'source-layer':sl,...o});
   const cls=(...x)=>['match',['get','class'],x,true,false];
@@ -46,7 +46,16 @@ function style(night){
     L('nome-bairro','symbol','place',{filter:cls('suburb','neighbourhood','village'),layout:{...txt(13,'Noto Sans Bold'),'text-transform':'uppercase','text-letter-spacing':.08},paint:{...tp(c.place),'text-opacity':.75}}),
     L('nome-cidade','symbol','place',{maxzoom:14,filter:cls('city','town'),layout:txt(16,'Noto Sans Bold'),paint:tp(c.place)}),
     L('ponto','symbol','poi',{minzoom:16.5,filter:cls('fuel','hospital','school','police','shop','restaurant','attraction'),layout:{...txt(11),'text-max-width':8},paint:{...tp(c.text,1.4),'text-opacity':.85}}));
-  return {version:8,glyphs:GLYPHS,sources:{v:{type:'vector',url:SRC}},layers};
+  const out={version:8,glyphs:GLYPHS,sources:{v:{type:'vector',url:SRC}},layers};
+  if(d3){ // prédios em pé (altura real quando o OpenStreetMap informa) e céu no horizonte
+    const i=layers.findIndex(l=>l.id==='sombra');layers.splice(i,3);
+    const alt=['interpolate',['linear'],['zoom'],14,0,15,['*',1.25,['max',['coalesce',['get','render_height'],7],6]]];
+    const primeiroNome=layers.findIndex(l=>l.type==='symbol');
+    layers.splice(primeiroNome,0,L('predio3d','fill-extrusion','building',{minzoom:14,paint:{'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],7],0,c.bld,18,c.bldTop,60,night?'#3a5496':'#fffaf0'],'fill-extrusion-height':alt,'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':.93,'fill-extrusion-vertical-gradient':true}}));
+    out.sky=night?{'sky-color':'#050b22','horizon-color':'#3a2f7a','fog-color':'#0d1630','sky-horizon-blend':.6,'horizon-fog-blend':.6,'fog-ground-blend':.7}
+      :{'sky-color':'#5db8ff','horizon-color':'#dff2ff','fog-color':'#f2eee2','sky-horizon-blend':.6,'horizon-fog-blend':.5,'fog-ground-blend':.75};
+  }
+  return out;
 }
 // dia ou noite pela altura do sol no lugar (sem lugar ainda, pelo relógio)
 function isNight(lat,lon,when=new Date()){
@@ -61,7 +70,8 @@ const temGL=()=>{if(webgl===null)try{webgl=!!document.createElement('canvas').ge
 function add(L,map,{night=false,onError,onLoad}={}){
   const el=map.getContainer(),raster=()=>{el.classList.remove('mv');const t=L.tileLayer(OSM,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'});if(onError)t.on('tileerror',onError);if(onLoad)t.on('tileload',onLoad);return t.addTo(map)};
   let noite=!!night,gl=null,plano=null,ok=false,erros=0;
-  const api={setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
+  const api={pause(on){ // com a vista 3D aberta, o mapa plano por baixo não precisa ser desenhado
+      if(on){if(gl){gl.remove();gl=null}}else if(!gl&&!plano&&vivo()){gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false}).addTo(map)}},setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
   el.classList.toggle('noite',noite);map.options.maxZoom=19;
   const vivo=()=>!!map._mapPane&&el.isConnected; // o mapa pode ter sido fechado antes de a falha chegar
   const cair=()=>{if(plano||!vivo())return;if(gl){try{gl.remove()}catch(e){}gl=null}plano=raster()};
@@ -77,5 +87,5 @@ function add(L,map,{night=false,onError,onLoad}={}){
   }catch(e){cair()}
   return api;
 }
-window.GFMap={style,isNight,add};
+window.GFMap={style,isNight,add,temGL};
 })();

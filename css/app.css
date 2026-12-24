@@ -1321,3 +1321,17 @@ path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPul
   #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid .knob{flex:0 0 26px;width:26px;height:16px}
   #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid .knob::after{width:10px;height:10px}
 }
+
+/* ===== 4.11.0: vista 3D da corrida ===== */
+.ta-3d{display:none}
+#timeAttack .ta-3d{position:absolute;inset:0;z-index:0;visibility:hidden;display:block}
+#timeAttack[data-view="3d"] .ta-3d{visibility:visible}
+#timeAttack[data-view="3d"] #taMap{visibility:hidden}
+.ta-3d .maplibregl-canvas{outline:0}
+.ta-3d .m3{display:grid;place-items:center;pointer-events:none}
+.ta-3d .m3 .gh-tag{display:none}
+.ta-3d .m3 .gh:not(.me){scale:1.25}
+.ta-3d .m3 .gh.me{scale:1.5}
+.ta-3d .m3 .tf{scale:1.25}
+.ta-3dbtn{display:none}
+#timeAttack[data-map="on"] .ta-3dbtn:not([hidden]){display:grid;place-items:center;position:absolute;z-index:5;right:calc(env(safe-area-inset-right,0px) + 66px);top:10px;width:46px;height:46px;border-radius:50%;border:2px solid #2f9bff;background:radial-gradient(circle at 50% 32%,#17408a,#061228);color:#fff;font:italic 900 15px system-ui,Roboto,sans-serif;box-shadow:0 0 12px rgba(47,155,255,.6)}

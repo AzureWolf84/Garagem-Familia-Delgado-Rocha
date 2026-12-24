@@ -768,6 +768,27 @@ function loadVector(){
   const js=src=>new Promise(r=>{const s=document.createElement('script');s.src=src;s.onload=s.onerror=()=>r();document.head.appendChild(s)});
   return js('js/vendor/maplibre-gl-csp.js?v=5.24.2').then(()=>window.maplibregl?js('js/vendor/leaflet-maplibre-gl.js?v=0.1.4'):null);
 }
+// vista do mapa da corrida: 3D de jogo (padrão) ou plano. O 3D só assume depois de carregar; se não abrir, fica o plano
+const V3={ctl:null,failed:false};
+const viewPref=()=>{try{return localStorage.getItem('garagemTaView')==='2d'?'2d':'3d'}catch(e){return '3d'}};
+function view3dOff(){
+  const c=V3.ctl;V3.ctl=null;if(c)c.stop();
+  const root=$('#timeAttack');if(root)delete root.dataset.view;if(TA_MAP.base&&ta.map)TA_MAP.base.pause(false);view3dUi();
+}
+function view3dApply(){
+  if(!ta.map||viewPref()!=='3d'||V3.failed||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(V3.ctl)view3dOff();else view3dUi();return}
+  if(V3.ctl){view3dUi();return}
+  V3.ctl=window.GF3D.start(window.L,ta.map,{host:$('#taMap'),night:nightNow(),
+    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,head:ta.head,speed:ta.speed}},
+    onReady:()=>{$('#timeAttack').dataset.view='3d';if(TA_MAP.base)TA_MAP.base.pause(true);view3dUi()},
+    onFail:()=>{V3.ctl=null;V3.failed=true;view3dUi();notify('A vista 3D não abriu neste aparelho ou sem internet: usando o mapa plano.')}});
+  view3dUi();
+}
+function view3dUi(){
+  const on=viewPref()==='3d',b=$('#taViewBtn');if(b)b.querySelector('small').textContent=on?'3D':'2D';
+  const r=$('#ta3dBtn');if(r){r.textContent=on?'2D':'3D';r.setAttribute('aria-label',on?'Ver o mapa plano':'Ver em 3D');r.hidden=!ta.map}
+}
+function cycleView(){setPref2('garagemTaView',viewPref()==='3d'?'2d':'3d');V3.failed=false;view3dApply()}
 // dia e noite: automático pela posição do sol, ou fixo pela escolha. À noite o mapa escurece e os carros acendem os faróis
 const LIGHTS=[['auto','Auto'],['day','Dia'],['night','Noite']];
 const lightPref=()=>{let v;try{v=localStorage.getItem('garagemTaLight')}catch(e){}return LIGHTS.some(x=>x[0]===v)?v:'auto'};
@@ -775,7 +796,7 @@ function nightNow(){const v=lightPref();if(v!=='auto')return v==='night';const p
 function applyLight(){
   const n=nightNow(),root=$('#timeAttack');if(!root)return;
   if(root.dataset.light!==(n?'night':'day'))root.dataset.light=n?'night':'day';
-  if(TA_MAP.base)TA_MAP.base.setNight(n);
+  if(TA_MAP.base)TA_MAP.base.setNight(n);if(V3.ctl)V3.ctl.setNight(n);
   const b=$('#taLightBtn');if(b)b.querySelector('small').textContent=LIGHTS.find(x=>x[0]===lightPref())[1];
 }
 function cycleLight(){const i=LIGHTS.findIndex(x=>x[0]===lightPref());setPref2('garagemTaLight',LIGHTS[(i+1)%LIGHTS.length][0]);applyLight()}
@@ -1048,10 +1069,10 @@ async function taMapOn(){
   drawMyCar();
   m.on('dragstart',()=>{setOverview(false);ta.follow=false;$('#taRecenter').hidden=false});
   if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)});ta.gps.raw.forEach((p,i)=>{if(i&&p[4])liveOver(ta.gps.raw[i-1],p)})}
-  taMapLayout();updateTaView();drawPista();tfStart();navDraw();
+  taMapLayout();updateTaView();drawPista();tfStart();navDraw();view3dApply();
 }
 function taMapOff(){
-  tfStop();clearGhostMarkers();
+  view3dOff();tfStop();clearGhostMarkers();
   if(ta.map){try{ta.map.remove()}catch(e){}}
   RAD.mk=[];RAD.drawn=null;NAV.line=NAV.end=null;ta.map=null;TA_MAP.base=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
   const r=$('#taRecenter');if(r)r.hidden=true;
@@ -2364,6 +2385,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
 function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taCall').addEventListener('click',e=>{if(e.target.closest('[data-call-yes]'))callAnswer();else if(e.target.closest('[data-call-no]'))callEnd('no')});
+  $('#taViewBtn').addEventListener('click',cycleView);$('#ta3dBtn').addEventListener('click',cycleView);view3dUi();
   $('#taLightBtn').addEventListener('click',cycleLight);setInterval(()=>{if(!document.hidden)applyLight()},30000);
   $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick();

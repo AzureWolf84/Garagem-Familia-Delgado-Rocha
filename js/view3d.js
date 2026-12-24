@@ -1,0 +1,91 @@
+// Vista 3D da corrida: câmera atrás do carro, prédios em pé. O mapa Leaflet continua sendo o dono de tudo (carros, rotas,
+// radares, linhas de cura); esta camada só desenha a mesma corrida em 3D. Ao fechar, cada desenho volta para o lugar.
+(()=>{'use strict';
+const PITCH=62,ZOOM_EXTRA=1;
+function start(L,lmap,{host,night,state,onReady,onFail}){
+  const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';host.after(el);
+  ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
+  let ready=false,dead=false,erros=0,raf=0,last=0,lastShapes=0,sig='',noite=!!night,cam=null,bearing=0;
+  const marks=new Map();
+  const c0=lmap.getCenter();
+  let m;
+  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:70,interactive:false,attributionControl:false,fadeDuration:0,pixelRatio:Math.min(window.devicePixelRatio||1,2)})}
+  catch(e){el.remove();onFail();return null}
+  const fail=()=>{if(dead||ready)return;api.stop();onFail()};
+  const slow=setTimeout(fail,15000);
+  m.on('error',()=>{if(!ready&&++erros>=3)setTimeout(fail,0)});
+  const layers=()=>{ // traçados por cima do mapa 3D
+    if(m.getSource('jogo'))return;
+    m.addSource('jogo',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+    const cap={'line-cap':'round','line-join':'round'},g=['get','g'],line=(id,filter,paint,layout=cap)=>m.addLayer({id,type:'line',source:'jogo',filter,layout,paint});
+    line('brilho',['==',g,'eg'],{'line-color':['get','c'],'line-width':28,'line-blur':14,'line-opacity':.75});
+    line('linha',['any',['==',g,'eg'],['==',g,'l']],{'line-color':['get','c'],'line-width':['get','w'],'line-opacity':['get','o']});
+    line('tracejada',['==',g,'d'],{'line-color':['get','c'],'line-width':['get','w'],'line-opacity':['get','o'],'line-dasharray':[1.6,1.2]},{'line-join':'round'});
+    m.addLayer({id:'ponto',type:'circle',source:'jogo',filter:['==',g,'p'],paint:{'circle-color':['get','c'],'circle-radius':['get','w'],'circle-stroke-width':3,'circle-stroke-color':'#fff','circle-pitch-alignment':'map'}});
+    sig='';
+  };
+  m.on('style.load',layers);
+  // só assume a tela quando o mapa 3D recebeu blocos de verdade: sem eles ficaria um vazio no lugar do mapa plano
+  let bloco=false,carregado=false;
+  const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();onReady();raf=requestAnimationFrame(frame)};
+  m.on('sourcedata',e=>{if(e.tile&&e.sourceId==='v'&&e.tile.state==='loaded'){bloco=true;assumir()}});
+  m.once('load',()=>{carregado=true;assumir()});
+  function shapes(){
+    const f=[];
+    lmap.eachLayer(l=>{
+      const o=l.options||{};
+      if(l instanceof L.CircleMarker){const p=l.getLatLng();f.push({type:'Feature',properties:{g:'p',c:o.fillColor||o.color||'#fff',w:o.radius||6},geometry:{type:'Point',coordinates:[p.lng,p.lat]}})}
+      else if(l instanceof L.Polyline&&!(l instanceof L.Polygon)){
+        const ll=l.getLatLngs(),parts=ll.length&&Array.isArray(ll[0])?ll:[ll],eg=o.className==='eg';
+        for(const s of parts)if(s.length>1)f.push({type:'Feature',properties:{g:eg?'eg':o.dashArray?'d':'l',c:o.color||'#38d6ff',w:(o.weight||3)*(eg?1:1.25),o:o.opacity==null?1:o.opacity},geometry:{type:'LineString',coordinates:s.map(p=>[p.lng,p.lat])}});
+      }
+    });
+    const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+c.length+':'+e[0]+','+e[1]}).join('|');
+    if(k!==sig&&m.getSource('jogo')){sig=k;m.getSource('jogo').setData({type:'FeatureCollection',features:f})}
+  }
+  // carrinhos, radares e brilhos: o próprio desenho muda de casa, e o app continua mexendo nele como antes
+  function markers(){
+    const seen=new Set();
+    lmap.eachLayer(l=>{
+      if(!(l instanceof L.Marker)||!l._icon)return;seen.add(l);const icon=l._icon;let r=marks.get(l);
+      if(r&&r.icon!==icon){drop(l,r);r=null}
+      if(!r){
+        const w=document.createElement('div');w.className=`m3 ${icon.className.replace(/leaflet-\S+/g,'')}`;w.style.width=icon.style.width;w.style.height=icon.style.height;
+        let nodes;
+        if(icon.tagName==='IMG'){const i=document.createElement('img');i.src=icon.src;i.alt='';i.style.width=i.style.height='100%';w.appendChild(i);nodes=null}
+        else{nodes=[...icon.childNodes];w.append(...nodes)}
+        const flat=!!w.querySelector('.gh-car')||icon.tagName==='IMG';
+        const mk=new ml.Marker({element:w,rotationAlignment:flat?'map':'viewport',pitchAlignment:flat?'map':'viewport'}).setLngLat([l.getLatLng().lng,l.getLatLng().lat]).addTo(m);
+        marks.set(l,r={icon,nodes,mk});
+      }else{const p=l.getLatLng();r.mk.setLngLat([p.lng,p.lat])}
+    });
+    for(const [l,r] of marks)if(!seen.has(l))drop(l,r);
+  }
+  function drop(l,r){r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
+  function camera(dt){
+    const s=state(),p=s.pos,k=1-Math.pow(.02,dt); // aproxima suavemente, igual em qualquer taxa de quadros
+    let t;
+    if(s.follow&&p){
+      if(Number.isFinite(s.head))bearing=s.head;
+      const slower=Math.min(1,Math.max(0,((s.speed||0)-40)/80)); // quanto mais rápido, mais longe a câmera
+      t={lng:p[1],lat:p[0],z:lmap.getZoom()+ZOOM_EXTRA-.7*slower,b:bearing,pitch:PITCH,top:.42};
+    }else{const c=lmap.getCenter();t={lng:c.lng,lat:c.lat,z:lmap.getZoom()-1,b:0,pitch:30,top:0}}
+    if(!cam||Math.abs(cam.lng-t.lng)+Math.abs(cam.lat-t.lat)>.02)cam={...t};
+    else{cam.lng+=(t.lng-cam.lng)*k;cam.lat+=(t.lat-cam.lat)*k;cam.z+=(t.z-cam.z)*k;cam.pitch+=(t.pitch-cam.pitch)*k;cam.top+=(t.top-cam.top)*k;cam.b+=((((t.b-cam.b)%360)+540)%360-180)*k}
+    m.jumpTo({center:[cam.lng,cam.lat],zoom:cam.z,bearing:cam.b,pitch:cam.pitch,padding:{top:Math.round(el.clientHeight*cam.top),bottom:0,left:0,right:0}});
+  }
+  function frame(now){
+    if(dead)return;raf=requestAnimationFrame(frame);
+    if(document.hidden||now-last<30)return;const dt=Math.min(.5,(now-(last||now))/1000);last=now;
+    markers();if(now-lastShapes>180){lastShapes=now;shapes()}camera(dt||.033);
+  }
+  const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
+  const api={
+    setNight(n){n=!!n;if(n===noite||dead)return;noite=n;m.setStyle(window.GFMap.style(n,true),{diff:false})},
+    get ready(){return ready},map:m,
+    stop(){if(dead)return;dead=true;clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},
+  };
+  return api;
+}
+window.GF3D={start};
+})();

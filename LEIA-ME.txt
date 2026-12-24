@@ -33,3 +33,4 @@ Novidades da 4.9.0
 - A musica escolhida so comeca na largada; o tema do app continua na tela de espera.
 - Carros em imagem (pasta cars/): geradas no Canva pelo dono do app, recoloridas nas 8 cores. 10 corredores e 10 de passeio para o transito. Fogo (fx/fogo.png) animado no Picsart.
 - Mapa vetorial (OpenFreeMap) com desenho de dia e de noite; botao Mapa: Automatico (pelo sol), Dia ou Noite. Farois acendem so a noite. Sem o vetorial, usa a imagem comum do OpenStreetMap.
+- Vista 3D da corrida (padrao): camera atras do carro, predios em pe e ceu; botao 2D/3D. Sem WebGL ou sem internet, fica o mapa plano. A pagina de quem assiste continua plana.
