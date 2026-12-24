@@ -1954,7 +1954,7 @@ function sanitizeRadars(a){
 function radarIndex(){
   const g=new Map(),add=c=>{const k=Math.floor(c.lat/RAD_CELL)+'/'+Math.floor(c.lon/RAD_CELL);let l=g.get(k);if(!l)g.set(k,l=[]);l.push(c)};
   (data.radars||[]).forEach(r=>add({lat:r.lat,lon:r.lon,t:r.t,l:r.l,h:r.h,id:r.id}));
-  const f=[...(RAD.base?RAD.base.p:[]),...(RAD.file?RAD.file.p:[])];f.forEach(p=>add({lat:p[0],lon:p[1],t:p[2],l:p[3],h:p[4],x:p[5]||0,id:''}));
+  const base=RAD.base?RAD.base.p:[],mine=RAD.file?RAD.file.p:[],f=[...base,...mine];f.forEach((p,i)=>add({lat:p[0],lon:p[1],t:p[2],l:p[3],h:p[4],x:p[5]||0,f:i>=base.length,id:''}));
   RAD.grid=g;RAD.n=(data.radars||[]).length+f.length;RAD.cur=null;RAD.done.clear();RAD.drawn=null;radarBanner();
   if(ta.map&&ta.mapCenter)radarDraw({lat:ta.mapCenter[0],lon:ta.mapCenter[1]});
 }
@@ -1971,7 +1971,10 @@ function radarLoad(){ // ao abrir o cronômetro; se a base não abrir, tenta de 
   })();
   return RAD.ready.then(radarUi);
 }
-const radarLimit=c=>c.l||(c.t==='s'?0:(currentLimit()||{}).value||0);
+// só a velocidade cadastrada no próprio radar: o limite da rua (mapa) pode ser outro e já fez um radar de 40 aparecer como 60
+const radarLimit=c=>c.l||0;
+// limite de um ponto com vários registros: o que você marcou vale mais que o arquivo importado, que vale mais que a base do app
+const radarBest=g=>{for(const s of [c=>c.id,c=>c.f,()=>true]){const l=g.filter(s).map(c=>c.l).filter(Boolean);if(l.length)return Math.min(...l)}return 0};
 function radarMatch(c,fix,head,reach){ // o radar está à frente, na rua e no sentido em que o carro anda?
   const kx=111320*Math.cos(fix.lat*Math.PI/180),dx=(c.lon-fix.lon)*kx,dy=(c.lat-fix.lat)*110540,r=head*Math.PI/180;
   const along=dx*Math.sin(r)+dy*Math.cos(r),cross=Math.abs(dx*Math.cos(r)-dy*Math.sin(r));
@@ -1999,8 +2002,8 @@ function radarOnFix(fix){
     const reach=Math.min(700,Math.max(180,sp/3.6*14)); // cerca de 14 s de antecedência
     const all=radarNear(fix,reach).filter(c=>!RAD.done.has(c)).map(c=>radarMatch(c,fix,head,reach)).filter(Boolean).sort((a,b)=>a.d-b.d),hit=all[0];
     if(hit){hit.d=Math.max(0,hit.d-lag); // vários aparelhos no mesmo ponto (um por faixa) viram um aviso só; com limites diferentes, vale o menor
-      const g=radarNear(hit.c,60).filter(c=>haversine(c,hit.c)<=60&&radarMatch(c,fix,head,reach+80)),ty=new Set(g.map(c=>c.t)),red=ty.has('s')||ty.has('a'),l=g.map(c=>c.l).filter(Boolean);
-      const t=red?(ty.size>1||ty.has('a')?'a':'s'):hit.c.t;RAD.cur={d:hit.d,c:{...hit.c,t,l:l.length?Math.min(...l):0,x:g.some(c=>c.x===2)?2:g.every(c=>c.x===1)?1:0},min:hit.d,at:now,again:false};radarSound(RAD.cur,false)}
+      const g=radarNear(hit.c,60).filter(c=>haversine(c,hit.c)<=60&&radarMatch(c,fix,head,reach+80)),ty=new Set(g.map(c=>c.t)),red=ty.has('s')||ty.has('a');
+      const t=red?(ty.size>1||ty.has('a')?'a':'s'):hit.c.t;RAD.cur={d:hit.d,c:{...hit.c,t,l:radarBest(g),x:g.some(c=>c.x===2)?2:g.every(c=>c.x===1)?1:0},min:hit.d,at:now,again:false};radarSound(RAD.cur,false)}
   }
   radarBanner();
 }
@@ -2010,7 +2013,7 @@ function radarBanner(){
   const l=radarLimit(x.c),over=!!l&&Number.isFinite(ta.speed)&&ta.speed>l+1;
   el.classList.toggle('over',over);el.dataset.t=x.c.t;
   el.querySelector('.rd-lim').hidden=!l;el.querySelector('.rd-lim').textContent=l||'';
-  el.querySelector('b').textContent=over?'REDUZA':RAD_NAME[x.c.t];el.querySelector('small').textContent=`${over?RAD_NAME[x.c.t]+' · ':''}${Math.max(10,Math.round(x.d/10)*10)} m${x.c.x===2?' · confirmado':x.c.x===1?' · posição aprox.':''}`;
+  el.querySelector('b').textContent=over?'REDUZA':RAD_NAME[x.c.t];el.querySelector('small').textContent=`${over?RAD_NAME[x.c.t]+' · ':''}${!l&&x.c.t!=='s'?'velocidade não informada · ':''}${Math.max(10,Math.round(x.d/10)*10)} m${x.c.x===2?' · confirmado':x.c.x===1?' · posição aprox.':''}`;
 }
 function radarSound(x,again){
   try{if(navigator.vibrate)navigator.vibrate(again?[400,120,400]:[180,90,180])}catch(e){}
