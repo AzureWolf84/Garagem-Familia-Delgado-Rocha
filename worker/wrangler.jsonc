@@ -1,0 +1,8 @@
+{
+  "name": "garagem-aovivo",
+  "main": "aovivo.js",
+  "compatibility_date": "2026-10-01",
+  "durable_objects": { "bindings": [{ "name": "SALA", "class_name": "Sala" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sala"] }],
+  "vars": { "ORIGINS": "https://azurewolf84.github.io" }
+}

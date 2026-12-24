@@ -501,6 +501,16 @@ const CARS=[
   ['Clássico','<path class="gc-wing" d="M4 13h5v12H4zM31 13h5v12h-5zM4 49h5v13H4zM31 49h5v13h-5z"/><path class="gc-body" d="M14 5q6-3 12 0l3 7q6 2 6 8t-4 8v16q5 2 5 9t-6 9q-4 6-10 6t-10-6q-6-2-6-9t5-9V28q-4-2-4-8t6-8z"/><path class="gc-wing" d="M18 4h4v23h-4z" style="opacity:.55"/><path class="gc-glass" d="M12 29q8-5 16 0l-2 6H14zM14 47h12l-1 6H15z"/><path class="gc-roof" d="M13 36h14v10H13z"/><circle class="gc-light" cx="10" cy="15" r="2.4"/><circle class="gc-light" cx="30" cy="15" r="2.4"/>'],
   ['Monoposto','<path class="gc-wing" d="M5 5h30v5H5zM6 60h28v7H6z"/><path class="gc-wing" d="M3 14h7v13H3zM30 14h7v13h-7zM2 44h8v15H2zM30 44h8v15h-8z"/><path class="gc-line" d="M10 20h20M9 51h22" style="stroke:#9fb0c2;stroke-width:2"/><path class="gc-body" d="M17 4h6l2 22 6 8v12l-5 6-1 11H15l-1-11-5-6V34l6-8z"/><path class="gc-glass" d="M16 30q4-4 8 0v9h-8z"/><circle class="gc-light" cx="20" cy="36" r="3"/><path class="gc-roof" d="M18 42h4v16h-4z"/>']
 ];
+// detalhes e partes animadas, comuns a todos os modelos (as rodas giram, há seta, luz de freio e fumaça)
+function carArt(m){
+  const own=m>3; // Clássico e Monoposto já têm as rodas no desenho
+  const wheels=own?(m===4?[[6.5,13,12],[33.5,13,12],[6.5,49,13],[33.5,49,13]]:[[6.5,14,13],[33.5,14,13],[6,44,15],[34,44,15]]):[[5,13,12],[35,13,12],[5,48,13],[35,48,13]];
+  const tires=own?'':wheels.map(([x,y,h])=>`<rect class="gc-tire" x="${x-3}" y="${y}" width="6" height="${h}" rx="2.2"/>`).join('');
+  const tread=wheels.map(([x,y,h])=>`<path class="gc-tread" d="M${x} ${y+1}v${h-2}"/>`).join('');
+  const rear=[62,61.5,65,64,61,58][m],front=[11,12,9,9,14,8][m];
+  const body=own?'':`<path class="gc-shine" d="M11.5 ${front+8}q-1.5 18 0 38M14 30q5-4 9-4"/><path class="gc-seam" d="M8.5 33h4M31.5 33h-4M9 46h3.5M31 46h-3.5M16 ${front-1}h8M15 ${front+1.2}h10"/><path class="gc-mirror" d="M9 26l-5 1v3l5 .5zM31 26l5 1v3l-5 .5z"/><rect class="gc-chrome" x="9.5" y="35" width="2.4" height="1.2" rx=".6"/><rect class="gc-chrome" x="28.1" y="35" width="2.4" height="1.2" rx=".6"/><rect class="gc-plate" x="16" y="${rear+1}" width="8" height="2.8" rx=".5"/><rect class="gc-chrome" x="12" y="${rear+4.5}" width="3" height="2" rx=".8"/><rect class="gc-chrome" x="25" y="${rear+4.5}" width="3" height="2" rx=".8"/>`;
+  return `<ellipse class="gc-shadow" cx="21" cy="39" rx="17" ry="34"/><g class="gc-smoke"><circle cx="13.5" cy="${rear+9}" r="2.6"/><circle cx="26.5" cy="${rear+9}" r="2.6"/></g>${tires}${CARS[m][1]}${tread}${body}<rect class="gc-tail" x="9.5" y="${rear}" width="5.5" height="2.6" rx="1"/><rect class="gc-tail" x="25" y="${rear}" width="5.5" height="2.6" rx="1"/><circle class="gc-blink l" cx="8" cy="${front+2}" r="2"/><circle class="gc-blink l" cx="8" cy="${rear+1}" r="2"/><circle class="gc-blink r" cx="32" cy="${front+2}" r="2"/><circle class="gc-blink r" cx="32" cy="${rear+1}" r="2"/>`;
+}
 function cleanPlayer(x){return [...String(x||'').replace(/[\u0000-\u001f\u007f<>]/g,'').replace(/\s+/g,' ').trim().toUpperCase()].slice(0,10).join('').trim()}
 const byTime=(a,b)=>a.durationMs-b.durationMs||String(a.startAt).localeCompare(String(b.startAt)); // empate: vale quem fez primeiro
 // ordem do ranking: tempo acima do limite conta +2 s (só na ordem). Assim, com até 2 s de diferença, quem respeitou o limite fica na frente, e a ordem nunca fica circular.
@@ -845,6 +855,7 @@ function tfTurn(c){ // fim da rua: segue por uma rua ligada; sem saída em mão 
     if(w===c.w)continue;const n=w.g.length/2;
     for(let i=0;i<n;i++)if(tfDist(la,lo,w.g[i*2],w.g[i*2+1])<6){if(i<n-1)opts.push([w,i,1]);if(i>0&&w.t.oneway!=='yes')opts.push([w,i,-1]);break}
   }
+  c.was=Math.atan2((lo-g[(c.i-c.dir)*2+1])*Math.cos(la*Math.PI/180),la-g[(c.i-c.dir)*2]);
   if(opts.length){ // na maioria das vezes segue o mais reto, para ficar na mesma avenida
     const k=Math.cos(la*Math.PI/180),p=(c.i-c.dir)*2,ax=(lo-g[p+1])*k,ay=la-g[p];
     const straight=([w,i,d])=>{const j=(i+d)*2,bx=(w.g[j+1]-w.g[i*2+1])*k,by=w.g[j]-w.g[i*2];return (ax*bx+ay*by)/(Math.hypot(ax,ay)*Math.hypot(bx,by)||1)};
@@ -864,8 +875,8 @@ function tfAdvance(c,left){ // anda "left" metros pela rua; devolve a posição,
 function tfMake(w,i,dir){
   const c={who:TF_CHARS[TF.next++%TF_CHARS.length]},look={m:Math.random()*CARS.length|0,c:Math.random()*CAR_COLORS.length|0};
   tfUse(c,w,i,dir);
-  const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',carColor(look));el.innerHTML=`<div class="gh-car">${carSvg(look,15,27)}</div><b class="tf-say" hidden></b>`;
-  c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[30,30],iconAnchor:[15,15]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
+  const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',carColor(look));el.innerHTML=`<div class="gh-car">${carSvg(look,22,40)}</div><b class="tf-say" hidden></b>`;
+  c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
   return c;
 }
 function tfNearCar(ways,at,behind){ // na sua rua: um mais lento à frente (você alcança) ou um mais rápido atrás (ele passa)
@@ -922,7 +933,9 @@ function tfTick(){
     if(tfDist(at[0],at[1],lat,lon)>TF_GONE){c.mk.remove();return false}
     tfPass(c,at,lat,lon);
     c.mk.setLatLng([lat,lon]);
-    c.el.firstChild.style.transform=`rotate(${Math.round(Math.atan2((s.ob-s.lo)*Math.cos(lat*Math.PI/180),s.lb-s.la)*180/Math.PI)}deg)`;
+    const dir=Math.atan2((s.ob-s.lo)*Math.cos(lat*Math.PI/180),s.lb-s.la);
+    c.el.firstChild.style.transform=`rotate(${Math.round(dir*180/Math.PI)}deg)`;
+    if(c.was!==undefined){const turn=Math.atan2(Math.sin(dir-c.was),Math.cos(dir-c.was));c.was=undefined;if(Math.abs(turn)>.6){const k=turn>0?'turn-r':'turn-l';c.el.classList.add(k,'brake');setTimeout(()=>c.el.classList.remove(k),1600);setTimeout(()=>c.el.classList.remove('brake'),600)}}
     return true;
   });
   const want=ta.state==='running'&&ta.speed>=15&&Number.isFinite(ta.head)&&now-TF.ahead>9000; // a cada 9 s um carro novo perto: ora à frente, ora atrás
@@ -1149,7 +1162,8 @@ function updateGauge(force){
   const st=tolStage(ta.tol||0),cl=$('#taGauge').classList;cl.toggle('mid',st===1);cl.toggle('crit',st===2);cl.toggle('spent',st===3);
   if(lim){const a=gAng(lim.value),[m0,n0]=gPt(103,a,SPD_C,SPD_C),[m1,n1]=gPt(114,a,SPD_C,SPD_C),k=$('#gLimMark');k.setAttribute('x1',m0.toFixed(1));k.setAttribute('y1',n0.toFixed(1));k.setAttribute('x2',m1.toFixed(1));k.setAttribute('y2',n1.toFixed(1))}
   $('#gLimMark').style.display=lim?'':'none';
-  if(ta.meEl)ta.meEl.querySelector('.gh-car').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
+  if(ta.meEl){ta.meEl.querySelector('.gh-car').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
+    const v=Number.isFinite(ta.speed)?ta.speed:0;if(v<(ta.meV||0)-4){clearTimeout(ta.brakeT);ta.meEl.classList.add('brake');ta.brakeT=setTimeout(()=>ta.meEl&&ta.meEl.classList.remove('brake'),900)}ta.meV=v;ta.meEl.classList.toggle('run',v>=3)}
   const mx=ta.maxSpeed||0;
   if(mx>0){const a=gAng(mx),[x0,y0]=gPt(103,a,SPD_C,SPD_C),[xl,yl]=gPt(115,a+3,SPD_C,SPD_C),[xr,yr]=gPt(115,a-3,SPD_C,SPD_C);$('#gMaxMark').setAttribute('points',`${x0.toFixed(1)},${y0.toFixed(1)} ${xl.toFixed(1)},${yl.toFixed(1)} ${xr.toFixed(1)},${yr.toFixed(1)}`)}else $('#gMaxMark').setAttribute('points','0,0 0,0 0,0');
   $('#gMax').textContent=mx>0?`MAX ${Math.round(mx)}`:'MAX --';
@@ -1510,7 +1524,7 @@ async function taBeep(force){
 
 // --- modo fantasma: até 3 viagens gravadas do mesmo trajeto correm no mapa ---
 const GHOST_COLORS=['#ff5fd2','#5dfc9a','#ffb02e','#38d5ff','#b78cff','#ffe83d','#4f8cff','#ffffff','#d9a066','#00c2a8'];
-const CAR_SVG='<svg viewBox="0 0 40 72" width="26" height="47" aria-hidden="true"><path class="gc-shadow" d="M9 8Q20-1 31 8l4 18v30q0 10-7 12H12q-7-2-7-12V26z"/><path class="gc-body" d="M10 9Q20 1 30 9l3 15q1 4 1 8v22q0 11-6 13H12q-6-2-6-13V32q0-4 1-8z"/><path class="gc-line" d="M16 6l-1 16M24 6l1 16"/><path class="gc-glass" d="M11 27q9-6 18 0l-2 9H13zM13 53h14l1.5 6q-8.500 3-17 0z"/><path class="gc-roof" d="M13 37h14v15H13z"/><path class="gc-light" d="M9 11l5-4 1 4-5 5zM31 11l-5-4-1 4 5 5z"/><path class="gc-wing" d="M4 62h32v5H4z"/><path class="gc-glass" d="M6 29l4 3v18l-4 2zM34 29l-4 3v18l4 2z"/></svg>';
+const CAR_SVG=`<svg viewBox="0 0 40 72" width="26" height="47" aria-hidden="true">${carArt(0)}</svg>`;
 function distToTrack(tr,pt,from=0,to=tr.length-1){ // menor distância (m) e o tempo do fantasma naquele ponto
   const kx=111320*Math.cos(pt.lat*Math.PI/180),ky=110540;let best={d:Infinity,t:0,i:0};
   for(let i=Math.max(1,from);i<=Math.min(tr.length-1,to);i++){
@@ -1752,7 +1766,7 @@ async function rpAwake(on){try{if(!on){RP.wake?.release();RP.wake=null}else if('
 function rpPlay(on){
   if(!RP.el||!RP.map)return;
   if(on&&RP.t>=RP.total)RP.t=0;
-  RP.playing=on;cancelAnimationFrame(RP.raf);rpButtons();rpAwake(on);
+  RP.playing=on;cancelAnimationFrame(RP.raf);rpButtons();rpAwake(on);RP.el.classList.toggle('rp-playing',!!on);
   if(on){RP.last=0;RP.raf=requestAnimationFrame(rpFrame)}
 }
 function rpFrame(now){
@@ -1912,6 +1926,71 @@ function navUi(){
   el.querySelector('small').textContent=NAV.r.name;
 }
 
+// --- corrida ao vivo (4.9.0): só liga se você ativar. A posição sai do aparelho criptografada; a chave vai só no link ---
+const SH={ws:null,timer:0,ping:0,key:null,viewers:0,start:0,wait:1000};
+const shBase=()=>(document.querySelector('meta[name="aovivo"]')||{}).content||'';
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+function shCfg(){try{const c=JSON.parse(localStorage.getItem('garagemShare'));if(c&&c.key&&c.enc)return c}catch(e){}return null}
+const shSave=c=>{try{localStorage.setItem('garagemShare',JSON.stringify(c))}catch(e){}};
+const shNew=(old={})=>({on:!!old.on,name:old.name||'A Caren',key:b64u(crypto.getRandomValues(new Uint8Array(24))),enc:b64u(crypto.getRandomValues(new Uint8Array(32)))});
+const shRoom=async key=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)))].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32);
+const shLink=async c=>`${new URL('ver.html',location.href).href}#${await shRoom(c.key)}.${c.enc}`;
+function shEye(){
+  const el=$('#taEye');if(!el)return;const c=shCfg(),n=SH.viewers;el.hidden=!(c&&SH.ws&&n>0);
+  if(!el.hidden)el.querySelector('span').textContent=`${c.name} está te vendo${n>1?` (+${n-1})`:''}`;
+}
+async function shSend(end){
+  const ws=SH.ws;if(!ws||ws.readyState!==1||!SH.key)return;
+  const f=ta.lastFix,fresh=f&&ta.speedAt&&Date.now()-ta.speedAt<6000;
+  const p={s0:SH.start,t:Math.round((Date.now()-ta.startAt)/1000)};
+  if(end)p.end=1;else if(f&&ta.gps&&ta.gps.fixes){p.a=Math.round(f.lat*1e5)/1e5;p.o=Math.round(f.lon*1e5)/1e5;if(fresh&&Number.isFinite(ta.speed))p.v=Math.round(ta.speed)}
+  const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},SH.key,new TextEncoder().encode(JSON.stringify(p)))),out=new Uint8Array(12+ct.length);
+  out.set(iv);out.set(ct,12);if(ws.readyState===1)ws.send(b64u(out));
+}
+async function shConnect(){
+  const c=shCfg(),base=shBase();if(!c||!c.on||!base||ta.state!=='running'||SH.ws)return;
+  SH.key=await crypto.subtle.importKey('raw',unb64u(c.enc),'AES-GCM',false,['encrypt']);
+  const room=await shRoom(c.key);if(ta.state!=='running'||SH.ws)return;
+  const ws=SH.ws=new WebSocket(`${base}/r/${room}`,['garagem',c.key]);
+  ws.onopen=()=>{SH.wait=1000;shSend()};
+  ws.onmessage=e=>{if(e.data==='pong')return;try{const m=JSON.parse(e.data);if(Number.isFinite(m.v)){SH.viewers=m.v;shEye()}}catch(x){}};
+  ws.onclose=e=>{if(SH.ws!==ws)return;SH.ws=null;SH.viewers=0;shEye();if(e.code!==4000&&ta.state==='running'){setTimeout(shConnect,SH.wait);SH.wait=Math.min(30000,SH.wait*2)}};
+}
+async function shStop(end){
+  clearInterval(SH.timer);clearInterval(SH.ping);SH.timer=SH.ping=0;const ws=SH.ws;if(!ws)return;
+  if(end)await shSend(true);SH.ws=null;SH.viewers=0;shEye();ws.close(1000);
+}
+function shState(state){
+  if(state==='running'){
+    const c=shCfg();if(!c||!c.on||!shBase())return;
+    SH.start=Date.now();clearInterval(SH.timer);SH.timer=setInterval(shSend,2000);clearInterval(SH.ping);SH.ping=setInterval(()=>{if(SH.ws&&SH.ws.readyState===1)SH.ws.send('ping')},25000);shConnect();
+  }else shStop(state==='finished'||state==='idle');
+}
+async function openShareSheet(){
+  if(ta.state!=='idle')return;const b=$('#taBoardSheet');let c=shCfg();if(!c){c=shNew();shSave(c)}
+  const link=await shLink(c);
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Corrida ao vivo</h2><p class="lp-note">Com o compartilhamento ligado, a sua posição e velocidade saem do aparelho enquanto o cronômetro roda, criptografadas, por um servidor da Cloudflare que não guarda histórico. Quem tiver o link vê a corrida.</p>
+  <label class="sh-row"><input type="checkbox" data-sh-on ${c.on?'checked':''}> Compartilhar minhas corridas</label>
+  <label class="sh-row">Quem assiste <input type="text" maxlength="20" data-sh-name value="${esc(c.name)}"></label>
+  <input type="text" readonly data-sh-link aria-label="Link para assistir" value="${esc(link)}">
+  <div class="lp-actions"><button type="button" class="btn" data-sh-send>Enviar link</button><button type="button" class="btn" data-sh-new>Gerar novo link</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
+}
+function shareUi(){const el=$('#taShareBtn');if(!el)return;el.hidden=!shBase();const c=shCfg();el.querySelector('small').textContent=c&&c.on?'Ligado':'Desligado'}
+async function onShareClick(e){
+  const c=shCfg();if(!c)return;
+  if(e.target.closest('[data-sh-send]')){
+    const url=await shLink(c);
+    try{if(navigator.share)await navigator.share({title:'Corrida ao vivo',url});else{await navigator.clipboard.writeText(url);notify('Link copiado.')}}catch(x){if(x.name!=='AbortError'){$('[data-sh-link]').select();notify('Não foi possível enviar: copie o link do campo.')}}
+  }else if(e.target.closest('[data-sh-new]')){if(!await askConfirm('Gerar um link novo? O link atual deixa de funcionar.'))return;shSave(shNew(c));shareUi();openShareSheet()}
+}
+function onShareInput(e){
+  const c=shCfg();if(!c)return;
+  if(e.target.matches('[data-sh-on]'))c.on=e.target.checked;else if(e.target.matches('[data-sh-name]'))c.name=e.target.value.trim()||'A Caren';else return;
+  shSave(c);shareUi();
+}
+
 // --- tocador: rádio de games, YouTube e arquivos do aparelho ---
 const RADIOS=[['game','Trilhas de jogos'],['ocremix','OverClocked ReMix'],['covers','Covers e bandas'],['all','Tudo misturado']];
 const YT='https://www.youtube-nocookie.com';
@@ -2039,6 +2118,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
 }
 function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
+  $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick()});
   $('#taGhostToggle').addEventListener('click',()=>{if(ta.state!=='idle')return;ta.ghostsOn=!ta.ghostsOn;setPref('garagemTaGhosts',ta.ghostsOn);taOptionsUi();if(ta.ghostsOn){if(ta.lastFix)evalGhosts(ta.lastFix);else idlePosition()}else setGhosts(null,[])});
   $('#taBeepTest').addEventListener('click',()=>{speedVoice(true);notify('Se não ouviu a voz, aumente o volume de mídia do celular.')});
@@ -2065,7 +2145,7 @@ const carOk=c=>{const i=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;return {m:i(c&
 function prefCar(){try{return carOk(JSON.parse(localStorage.getItem(CAR_KEY)))}catch(e){return carOk(null)}}
 const myCar=()=>ta.champ?ta.champ.car:prefCar();
 const carColor=c=>CAR_COLORS[c.c][1];
-const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${CARS[c.m][1]}</svg>`;
+const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(c.m)}</svg>`;
 function drawMyCar(){
   if(!ta.map)return;const L=window.L,c=myCar(),at=ta.mapMe?ta.mapMe.getLatLng():ta.mapCenter,el=document.createElement('div');
   if(ta.mapMe)ta.mapMe.remove();
@@ -2543,7 +2623,7 @@ function updateTaView(){
 }
 function setTaState(s){
   ta.state=s;const root=$('#timeAttack');root.dataset.state=s;
-  if(s!=='running'){ta.overview=false;ta.follow=true}overviewUi();radarReset();radarUi();
+  if(s!=='running'){ta.overview=false;ta.follow=true}overviewUi();radarReset();radarUi();shState(s);shareUi();
   $('#taStart').hidden=s!=='idle';$('#taStop').hidden=s!=='running';$('#taDone').hidden=s!=='finished';
   $('#taOptions').hidden=s!=='idle';
   musicUi();
