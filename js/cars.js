@@ -1,0 +1,24 @@
+// Carrinhos vistos de cima: usados pelo app (js/app.js) e pela página de quem assiste (js/ver.js).
+(()=>{'use strict';
+const CAR_COLORS=[['Vermelho','#ff3b30'],['Azul','#1f7bff'],['Amarelo','#ffd21f'],['Verde','#19c37d'],['Laranja','#ff8a1f'],['Roxo','#9a5cff'],['Branco','#f4f7fb'],['Preto','#2b323c']];
+// carros do motorista: desenhos próprios, vistos de cima (mesma área de 40×72 dos fantasmas)
+const CARS=[
+  ['Esportivo','<path class="gc-body" d="M11 7Q20 0 29 7l4 13q2 5 1 12l1 22q0 12-6 14H11q-6-2-6-14l1-22q-1-7 1-12z"/><path class="gc-line" d="M15 5l2 18M25 5l-2 18"/><path class="gc-glass" d="M10 28q10-8 20 0l-3 9H13zM14 52h12l2 7H12z"/><path class="gc-roof" d="M13 38h14v13H13z"/><path class="gc-light" d="M8 12l5-5 1 4-5 6zM32 12l-5-5-1 4 5 6z"/><path class="gc-wing" d="M3 63h34v4H3z"/>'],
+  ['Hatch','<path class="gc-body" d="M9 14q2-6 11-6t11 6l2 12v32q0 7-5 8H12q-5-1-5-8V26z"/><path class="gc-line" d="M12 21q8-4 16 0"/><path class="gc-glass" d="M10 30q10-6 20 0l-2 8H12zM12 57h16l1 6H11zM8 33l3 6v14l-3 2zM32 33l-3 6v14l3 2z"/><path class="gc-roof" d="M12 39h16v17H12z"/><path class="gc-light" d="M10 13l5-3v4l-5 3zM30 13l-5-3v4l5 3z"/>'],
+  ['Sedã','<path class="gc-body" d="M9 10q3-5 11-5t11 5l2 14v36q0 7-5 8H12q-5-1-5-8V24z"/><path class="gc-line" d="M13 8l1 15M27 8l-1 15M12 61h16"/><path class="gc-glass" d="M10 28q10-6 20 0l-2 8H12zM12 50h16l2 7H10zM8 31l3 6v11l-3 4zM32 31l-3 6v11l3 4z"/><path class="gc-roof" d="M12 37h16v12H12z"/><path class="gc-light" d="M10 10l5-3v4l-5 3zM30 10l-5-3v4l5 3z"/>'],
+  ['Picape','<path class="gc-body" d="M8 9q3-4 12-4t12 4l2 12v43q0 4-4 4H10q-4 0-4-4V21z"/><path class="gc-line" d="M13 7v13M27 7v13"/><path class="gc-glass" d="M9 24q11-5 22 0l-2 7H11zM12 40h16v3H12z"/><path class="gc-roof" d="M11 32h18v8H11z"/><path class="gc-wing" d="M10 45h20v20H10z"/><path class="gc-line" d="M15 47v16M20 47v16M25 47v16" style="stroke:rgba(255,255,255,.35)"/><path class="gc-light" d="M9 9l5-2v4l-5 2zM31 9l-5-2v4l5 2z"/>'],
+  ['Clássico','<path class="gc-wing" d="M4 13h5v12H4zM31 13h5v12h-5zM4 49h5v13H4zM31 49h5v13h-5z"/><path class="gc-body" d="M14 5q6-3 12 0l3 7q6 2 6 8t-4 8v16q5 2 5 9t-6 9q-4 6-10 6t-10-6q-6-2-6-9t5-9V28q-4-2-4-8t6-8z"/><path class="gc-wing" d="M18 4h4v23h-4z" style="opacity:.55"/><path class="gc-glass" d="M12 29q8-5 16 0l-2 6H14zM14 47h12l-1 6H15z"/><path class="gc-roof" d="M13 36h14v10H13z"/><circle class="gc-light" cx="10" cy="15" r="2.4"/><circle class="gc-light" cx="30" cy="15" r="2.4"/>'],
+  ['Monoposto','<path class="gc-wing" d="M5 5h30v5H5zM6 60h28v7H6z"/><path class="gc-wing" d="M3 14h7v13H3zM30 14h7v13h-7zM2 44h8v15H2zM30 44h8v15h-8z"/><path class="gc-line" d="M10 20h20M9 51h22" style="stroke:#9fb0c2;stroke-width:2"/><path class="gc-body" d="M17 4h6l2 22 6 8v12l-5 6-1 11H15l-1-11-5-6V34l6-8z"/><path class="gc-glass" d="M16 30q4-4 8 0v9h-8z"/><circle class="gc-light" cx="20" cy="36" r="3"/><path class="gc-roof" d="M18 42h4v16h-4z"/>']
+];
+// detalhes e partes animadas, comuns a todos os modelos (as rodas giram, há seta, luz de freio e fumaça)
+function carArt(m){
+  const own=m>3; // Clássico e Monoposto já têm as rodas no desenho
+  const wheels=own?(m===4?[[6.5,13,12],[33.5,13,12],[6.5,49,13],[33.5,49,13]]:[[6.5,14,13],[33.5,14,13],[6,44,15],[34,44,15]]):[[5,13,12],[35,13,12],[5,48,13],[35,48,13]];
+  const tires=own?'':wheels.map(([x,y,h])=>`<rect class="gc-tire" x="${x-3}" y="${y}" width="6" height="${h}" rx="2.2"/>`).join('');
+  const tread=wheels.map(([x,y,h])=>`<path class="gc-tread" d="M${x} ${y+1}v${h-2}"/>`).join('');
+  const rear=[62,61.5,65,64,61,58][m],front=[11,12,9,9,14,8][m];
+  const body=own?'':`<path class="gc-shine" d="M11.5 ${front+8}q-1.5 18 0 38M14 30q5-4 9-4"/><path class="gc-seam" d="M8.5 33h4M31.5 33h-4M9 46h3.5M31 46h-3.5M16 ${front-1}h8M15 ${front+1.2}h10"/><path class="gc-mirror" d="M9 26l-5 1v3l5 .5zM31 26l5 1v3l-5 .5z"/><rect class="gc-chrome" x="9.5" y="35" width="2.4" height="1.2" rx=".6"/><rect class="gc-chrome" x="28.1" y="35" width="2.4" height="1.2" rx=".6"/><rect class="gc-plate" x="16" y="${rear+1}" width="8" height="2.8" rx=".5"/><rect class="gc-chrome" x="12" y="${rear+4.5}" width="3" height="2" rx=".8"/><rect class="gc-chrome" x="25" y="${rear+4.5}" width="3" height="2" rx=".8"/>`;
+  return `<ellipse class="gc-shadow" cx="21" cy="39" rx="17" ry="34"/><g class="gc-smoke"><circle cx="13.5" cy="${rear+9}" r="2.6"/><circle cx="26.5" cy="${rear+9}" r="2.6"/></g>${tires}${CARS[m][1]}${tread}${body}<rect class="gc-tail" x="9.5" y="${rear}" width="5.5" height="2.6" rx="1"/><rect class="gc-tail" x="25" y="${rear}" width="5.5" height="2.6" rx="1"/><circle class="gc-blink l" cx="8" cy="${front+2}" r="2"/><circle class="gc-blink l" cx="8" cy="${rear+1}" r="2"/><circle class="gc-blink r" cx="32" cy="${front+2}" r="2"/><circle class="gc-blink r" cx="32" cy="${rear+1}" r="2"/>`;
+}
+window.GFCars={COLORS:CAR_COLORS,CARS,art:carArt};
+})();

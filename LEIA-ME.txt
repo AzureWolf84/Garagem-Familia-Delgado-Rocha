@@ -19,4 +19,4 @@ Novidades da 4.9.0
 - Transito de enfeite no mapa, com carrinhos falando em seis linguas (precisa da voz instalada no aparelho).
 - Rotas definidas (botao Rotas no cronometro).
 - Carrinhos mais detalhados (pneus, retrovisores, lanternas, placa) e animados: rodas girando, fumaca, luz de freio e seta nas curvas do transito.
-- Corrida ao vivo (botao Ao vivo, desligado por padrao): quem recebe o link acompanha posicao, velocidade e tempo pela pagina ver.html. Usa o canal de mensagens do projeto Supabase garagem-familia-rocha, sem gravar em banco. Projeto gratuito pausa apos um periodo sem uso: se o Ao vivo parar, reative no painel do Supabase.
+- Corrida ao vivo (botao Ao vivo, desligado por padrao): quem recebe o link acompanha posicao, velocidade e tempo pela pagina ver.html, vendo o seu carrinho (modelo e cor) no mapa. Usa o canal de mensagens do projeto Supabase garagem-familia-rocha, sem gravar em banco. Projeto gratuito pausa apos um periodo sem uso: se o Ao vivo parar, reative no painel do Supabase.

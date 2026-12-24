@@ -1,0 +1,27 @@
+/* Carrinhos: pintura, peças e animações (app e página de quem assiste) */
+.gc-shadow{fill:rgba(0,0,0,.45)}.gc-body{fill:var(--gc);stroke:#fff;stroke-width:1.2}.gc-roof{fill:var(--gc);stroke:rgba(0,0,0,.35)}
+.gc-glass{fill:#0b1622;opacity:.85}.gc-line{fill:none;stroke:rgba(0,0,0,.35);stroke-width:1.5}.gc-light{fill:#fffbe0}.gc-wing{fill:#0b1622}
+.gh-car svg,.car-mini svg{overflow:visible}
+.gc-tire{fill:#0b0e13;stroke:#3a4250;stroke-width:.6}
+.gc-tread{fill:none;stroke:#8b97a8;stroke-width:4;stroke-dasharray:1 2;opacity:.55}
+.gc-shine{fill:none;stroke:#fff;stroke-width:1.2;stroke-linecap:round;opacity:.45}
+.gc-seam{fill:none;stroke:rgba(0,0,0,.45);stroke-width:.8;stroke-linecap:round}
+.gc-mirror{fill:var(--gc);stroke:#0b1622;stroke-width:.6}
+.gc-chrome{fill:#d7dee8}.gc-plate{fill:#f4f7fb;stroke:#0b1622;stroke-width:.5}
+.gc-tail{fill:#a3121a;stroke:rgba(0,0,0,.4);stroke-width:.4}
+.brake .gc-tail{fill:#ff2a2a;filter:drop-shadow(0 0 3px #ff2a2a)}
+.gc-blink{fill:#ffb000;opacity:0}
+.turn-l .gc-blink.l,.turn-r .gc-blink.r{animation:gcBlink .4s steps(1) infinite}
+.gc-smoke{fill:#cfd8e3;opacity:0}
+.gc-smoke circle{transform-box:fill-box;transform-origin:center}
+.gh.run .gc-tread,.tf .gc-tread,.rp-playing .gh .gc-tread,#timeAttack[data-state="running"] .gh:not(.me) .gc-tread{animation:gcSpin .25s linear infinite}
+.gh.run .gc-smoke,.tf .gc-smoke,.rp-playing .gh .gc-smoke,#timeAttack[data-state="running"] .gh:not(.me) .gc-smoke{opacity:1}
+.gh.run .gc-smoke circle,.tf .gc-smoke circle,.rp-playing .gh .gc-smoke circle,#timeAttack[data-state="running"] .gh:not(.me) .gc-smoke circle{animation:gcSmoke .7s ease-out infinite}
+.gc-smoke circle+circle{animation-delay:.35s!important}
+.gh.done .gc-tread,.gh.done .gc-smoke circle{animation:none!important}.gh.done .gc-smoke{opacity:0!important}
+.gc-light{animation:gcGlow 1.6s ease-in-out infinite alternate}
+@keyframes gcSpin{to{stroke-dashoffset:-3}}
+@keyframes gcSmoke{from{opacity:.7;transform:translateY(0) scale(.5)}to{opacity:0;transform:translateY(9px) scale(1.8)}}
+@keyframes gcBlink{0%{opacity:1}50%{opacity:0}}
+@keyframes gcGlow{from{opacity:.75}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.gc-tread,.gc-smoke circle,.gc-light,.gc-blink{animation:none!important}}
