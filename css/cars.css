@@ -25,3 +25,22 @@
 @keyframes gcBlink{0%{opacity:1}50%{opacity:0}}
 @keyframes gcGlow{from{opacity:.75}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.gc-tread,.gc-smoke circle,.gc-light,.gc-blink{animation:none!important}}
+
+/* 4.11.0: carros em imagem. Corredores: neon na cor do carro, fogo, faróis e reflexo na pintura */
+.gc-neon{fill:var(--gc);opacity:.6;filter:blur(5px);transform-box:fill-box;transform-origin:center;animation:gcNeon .7s ease-in-out infinite alternate}
+.gc-tail{fill:#ff2a2a;stroke:none;opacity:0}
+.brake .gc-tail{opacity:1;filter:drop-shadow(0 0 4px #ff2a2a)}
+.gc-beam{fill:#fff6b0;opacity:0}
+.gc-fire{opacity:0;filter:drop-shadow(0 0 3px #ff9a1f)}
+.gc-sweep{fill:#fff;opacity:.75;animation:gcSweep 1.9s linear infinite}
+.gh.run .gc-fire,.rp-playing .gh .gc-fire,#timeAttack[data-state="running"] .gh:not(.me) .gc-fire{opacity:1}
+.gh.run .gc-beam,.rp-playing .gh .gc-beam,#timeAttack[data-state="running"] .gh:not(.me) .gc-beam{opacity:.28}
+.gh.run .gh-car svg,.rp-playing .gh .gh-car svg,.tf .gh-car svg{animation:gcShake .18s linear infinite alternate}
+.gh .gh-car svg,.tf .gh-car svg{transition:rotate .25s}
+.turn-l .gh-car svg{rotate:-12deg}.turn-r .gh-car svg{rotate:12deg}
+.gh.done .gc-fire,.gh.done .gc-beam{opacity:0!important}.gh.done .gh-car svg,.gh.done .gc-sweep,.gh.done .gc-neon{animation:none!important}
+.car-models .gc-neon{opacity:.45}.car-mini .gc-neon,.car-mini .gc-beam{display:none}
+@keyframes gcNeon{from{opacity:.35;transform:scale(.92)}to{opacity:.8;transform:scale(1.08)}}
+@keyframes gcSweep{0%{transform:translate(0,-18px)}55%,100%{transform:translate(34px,92px)}}
+@keyframes gcShake{from{translate:-.4px 0}to{translate:.4px 0}}
+@media (prefers-reduced-motion:reduce){.gc-neon,.gc-sweep,.gh-car svg{animation:none!important}.gc-fire,.gc-sweep{display:none}}

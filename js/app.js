@@ -866,7 +866,7 @@ function tfAdvance(c,left){ // anda "left" metros pela rua; devolve a posição,
 function tfMake(w,i,dir){
   const c={who:TF_CHARS[TF.next++%TF_CHARS.length]},look={m:Math.random()*CARS.length|0,c:Math.random()*CAR_COLORS.length|0};
   tfUse(c,w,i,dir);
-  const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',carColor(look));el.innerHTML=`<div class="gh-car">${carSvg(look,22,40)}</div><b class="tf-say" hidden></b>`;
+  const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',carColor(look));el.innerHTML=`<div class="gh-car">${tfSvg(look,26,47)}</div><b class="tf-say" hidden></b>`;
   c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
   return c;
 }
@@ -1593,7 +1593,9 @@ async function taBeep(force){
 
 // --- modo fantasma: até 3 viagens gravadas do mesmo trajeto correm no mapa ---
 const GHOST_COLORS=['#ff5fd2','#5dfc9a','#ffb02e','#38d5ff','#b78cff','#ffe83d','#4f8cff','#ffffff','#d9a066','#00c2a8'];
-const CAR_SVG=`<svg viewBox="0 0 40 72" width="26" height="47" aria-hidden="true">${carArt(0)}</svg>`;
+// o fantasma usa a cor de carro mais parecida com a cor da sua etiqueta
+const nearColor=hex=>{const n=x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)),t=n(hex);let best=0,bd=1e9;CAR_COLORS.forEach((c,i)=>{const d=n(c[1]).reduce((s,v,k)=>s+(v-t[k])**2,0);if(d<bd){bd=d;best=i}});return best};
+const ghostSvg=hex=>`<svg viewBox="0 0 40 72" width="30" height="54" aria-hidden="true">${carArt(0,nearColor(hex))}</svg>`;
 function distToTrack(tr,pt,from=0,to=tr.length-1){ // menor distância (m) e o tempo do fantasma naquele ponto
   const kx=111320*Math.cos(pt.lat*Math.PI/180),ky=110540;let best={d:Infinity,t:0,i:0};
   for(let i=Math.max(1,from);i<=Math.min(tr.length-1,to);i++){
@@ -1672,7 +1674,7 @@ function orderTrails(){ // quem andou menos fica por cima: logo atrás de cada c
 }
 function ghostMarker(g,rank){
   const L=window.L;const el=document.createElement('div');el.className='gh';el.style.setProperty('--gc',g.color);
-  el.innerHTML=`<div class="gh-car">${CAR_SVG}</div><div class="gh-tag"></div>`;
+  el.innerHTML=`<div class="gh-car">${ghostSvg(g.color)}</div><div class="gh-tag"></div>`;
   g.mk=L.marker([g.track[0][0],g.track[0][1]],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:(TOP_N-rank)*100}).addTo(ta.map);g.el=el;
 }
 function placeGhostLabels(){ // cada nome num lugar livre (sem cobrir carro, nome ou você): abaixo do carro, depois acima, cada vez mais longe
@@ -1822,7 +1824,7 @@ async function openReplay(id){
   L.polyline(ll,{color:'#fff',weight:9,opacity:.75,interactive:false}).addTo(m);
   RP.done=L.polyline([],{color:'#1570ef',weight:6,interactive:false}).addTo(m);RP.over=L.polyline([],{color:OVER_RED,weight:6,interactive:false}).addTo(m);
   [[ll[0],'#12b76a'],[ll[ll.length-1],'#111827']].forEach(([p,c])=>L.circleMarker(p,{radius:7,color:'#fff',weight:3,fillColor:c,fillOpacity:1,interactive:false}).addTo(m));
-  const car=(tr,color,tag,main,z)=>{const d=document.createElement('div');d.className='gh'+(main?' me':'');d.style.setProperty('--gc',color);d.innerHTML=`<div class="gh-car">${main?carSvg(prefCar()):CAR_SVG}</div><div class="gh-tag"></div>`;d.querySelector('.gh-tag').textContent=tag;
+  const car=(tr,color,tag,main,z)=>{const d=document.createElement('div');d.className='gh'+(main?' me':'');d.style.setProperty('--gc',color);d.innerHTML=`<div class="gh-car">${main?carSvg(prefCar()):ghostSvg(color)}</div><div class="gh-tag"></div>`;d.querySelector('.gh-tag').textContent=tag;
     const mk=L.marker([tr[0][0],tr[0][1]],{icon:L.divIcon({className:'gh-icon',html:d,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:z}).addTo(m);return {tr,d,mk,main}};
   RP.cars=others.map((r,i)=>car(runTrack(r),GHOST_COLORS[i],r.player||'SEM NOME',false,100+i));
   RP.cars.push(car(track,carColor(prefCar()),run.player||'ESTE TEMPO',true,1000));
@@ -2373,12 +2375,13 @@ const carOk=c=>{const i=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;return {m:i(c&
 function prefCar(){try{return carOk(JSON.parse(localStorage.getItem(CAR_KEY)))}catch(e){return carOk(null)}}
 const myCar=()=>ta.champ?ta.champ.car:prefCar();
 const carColor=c=>CAR_COLORS[c.c][1];
-const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(c.m)}</svg>`;
+const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(c.m,c.c)}</svg>`;
+const tfSvg=(look,w,h)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(look.m,look.c,'t')}</svg>`; // trânsito: veículos de passeio
 function drawMyCar(){
   if(!ta.map)return;const L=window.L,c=myCar(),at=ta.mapMe?ta.mapMe.getLatLng():ta.mapCenter,el=document.createElement('div');
   if(ta.mapMe)ta.mapMe.remove();
   el.className='gh me';el.style.setProperty('--gc',carColor(c));el.hidden=!at||!!(ta.meEl&&ta.meEl.hidden);
-  el.innerHTML=`<div class="gh-car">${carSvg(c)}</div><div class="gh-tag">Você</div>`;
+  el.innerHTML=`<div class="gh-car">${carSvg(c,36,64)}</div><div class="gh-tag">Você</div>`;
   ta.mapMe=L.marker(at||[0,0],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:5000}).addTo(ta.map);ta.meEl=el;
 }
 const carPicker=c=>`<div class="car-pick" data-m="${c.m}" data-c="${c.c}"><div class="car-models" role="group" aria-label="Modelo">${CARS.map((x,i)=>`<button type="button" data-car-m="${i}" aria-pressed="${i===c.m}" style="--gc:${carColor(c)}">${carSvg({m:i,c:c.c})}<span>${x[0]}</span></button>`).join('')}</div><div class="car-colors" role="group" aria-label="Cor">${CAR_COLORS.map((x,i)=>`<button type="button" data-car-c="${i}" aria-pressed="${i===c.c}" aria-label="${x[0]}" style="--gc:${x[1]}"></button>`).join('')}</div></div>`;
@@ -2386,7 +2389,7 @@ function onCarPick(e){ // devolve a nova escolha, ou null se o toque não foi no
   const b=e.target.closest('[data-car-m],[data-car-c]'),box=b&&b.closest('.car-pick');if(!box)return null;
   if(b.dataset.carM)box.dataset.m=b.dataset.carM;else box.dataset.c=b.dataset.carC;
   const c=carOk({m:Number(box.dataset.m),c:Number(box.dataset.c)});
-  box.querySelectorAll('[data-car-m]').forEach(x=>{x.setAttribute('aria-pressed',Number(x.dataset.carM)===c.m);x.style.setProperty('--gc',carColor(c))});
+  box.querySelectorAll('[data-car-m]').forEach(x=>{x.setAttribute('aria-pressed',Number(x.dataset.carM)===c.m);x.style.setProperty('--gc',carColor(c));x.querySelector('svg').outerHTML=carSvg({m:Number(x.dataset.carM),c:c.c})});
   box.querySelectorAll('[data-car-c]').forEach(x=>x.setAttribute('aria-pressed',Number(x.dataset.carC)===c.c));
   return c;
 }

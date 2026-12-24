@@ -18,7 +18,7 @@ const {COLORS,CARS,art}=window.GFCars,idx=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?
 let carEl=null,look='',speed=0,brake=0;
 function drawCar(p){
   if(!carEl)return;const m=idx(p.m,CARS.length),c=idx(p.c,COLORS.length),box=carEl.firstChild;
-  if(look!==`${m}.${c}`){look=`${m}.${c}`;carEl.style.setProperty('--gc',COLORS[c][1]);box.innerHTML=`<svg viewBox="0 0 40 72" width="34" height="61" aria-hidden="true">${art(m)}</svg>`}
+  if(look!==`${m}.${c}`){look=`${m}.${c}`;carEl.style.setProperty('--gc',COLORS[c][1]);box.innerHTML=`<svg viewBox="0 0 40 72" width="40" height="72" aria-hidden="true">${art(m,c)}</svg>`}
   if(Number.isFinite(p.h))box.style.transform=`rotate(${p.h}deg)`;
   const v=Number.isFinite(p.v)?p.v:0;if(v<speed-4){clearTimeout(brake);carEl.classList.add('brake');brake=setTimeout(()=>carEl.classList.remove('brake'),900)}speed=v;carEl.classList.toggle('run',v>=3);
 }
