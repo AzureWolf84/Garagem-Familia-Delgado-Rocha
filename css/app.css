@@ -1327,20 +1327,8 @@ path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPul
 #timeAttack .ta-3d{position:absolute;inset:0;z-index:0;visibility:hidden;display:block}
 #timeAttack[data-view="3d"] .ta-3d{visibility:visible}
 #timeAttack[data-view="3d"] #taMap{visibility:hidden}
-.ta-3d .maplibregl-canvas{outline:0}
-.ta-3d .m3{display:grid;place-items:center;pointer-events:none}
-.ta-3d .m3 .gh-tag{display:none}
-.ta-3d .m3 .gh:not(.me){scale:1.25}
-.ta-3d .m3 .gh.me{scale:1.5}
-.ta-3d .m3 .tf{scale:1.25}
 .ta-3dbtn{display:none}
 #timeAttack[data-map="on"] .ta-3dbtn:not([hidden]){display:grid;place-items:center;position:absolute;z-index:5;right:calc(env(safe-area-inset-right,0px) + 66px);top:10px;width:46px;height:46px;border-radius:50%;border:2px solid #2f9bff;background:radial-gradient(circle at 50% 32%,#17408a,#061228);color:#fff;font:italic 900 15px system-ui,Roboto,sans-serif;box-shadow:0 0 12px rgba(47,155,255,.6)}
-/* carros com volume na vista 3D: o desenho plano fica só com os efeitos de chão (neon, faróis, fogo) */
-.ta-3d .m3,.ta-3d .m3 .vol{transform-style:preserve-3d}
-.ta-3d .m3 .vol{position:absolute;left:50%;top:50%;translate:-50% -50%;pointer-events:none}
-.ta-3d .m3 .vol[hidden]{display:none}
-.ta-3d .m3 .vol i{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
-.ta-3d .m3 .gh-car svg>image:not(.gc-fire),.ta-3d .m3 .gh-car svg>g,.ta-3d .m3 .gh-car .gc-shadow{display:none}
 /* em pé também rola, para nenhum botão ficar atrás do velocímetro */
 @media (orientation:portrait){
   #timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-options{max-height:max(220px,calc(100dvh - 124px - 390px - env(safe-area-inset-bottom,0px)));overflow-y:auto;overscroll-behavior:contain;justify-content:flex-start;scrollbar-width:thin;scrollbar-color:#38d6ff rgba(2,12,24,.6);touch-action:pan-y}

@@ -8,7 +8,20 @@ const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.
 const map=L.map('map',{attributionControl:false}).setView([-14.2,-51.9],4);
 // dia ou noite pela posição de quem dirige (sem ela, pelo relógio): à noite o mapa escurece e o carro acende os faróis
 let spot=[];const night=()=>window.GFMap.isNight(spot[0],spot[1]),base=window.GFMap.add(L,map,{night:night()});
-const light=()=>{const n=night();base.setNight(n);document.body.dataset.light=n?'night':'day'};light();setInterval(light,30000);
+let v3=null,failed3=false,head=NaN,kmh=0;
+const light=()=>{const n=night();base.setNight(n);if(v3)v3.setNight(n);document.body.dataset.light=n?'night':'day'};light();setInterval(light,30000);
+// vista 3D atrás do carro de quem dirige (padrão); sem suporte ou sem os blocos do mapa, fica o plano
+const want3d=()=>{try{return localStorage.getItem('garagemVerVista')!=='2d'}catch(e){return true}};
+function view3d(){
+  const box=$('mapbox'),b=$('vista');
+  const off=()=>{const c=v3;v3=null;if(c)c.stop();delete box.dataset.view;base.pause(false)};
+  b.textContent=want3d()&&!failed3?'2D':'3D';
+  if(!want3d()||failed3||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(v3)off();return}
+  if(v3)return;
+  v3=window.GF3D.start(L,map,{host:$('map'),night:night(),state:()=>({pos:car?spot:null,follow:!!car,head,speed:kmh}),
+    onReady:()=>{box.dataset.view='3d';base.pause(true)},onFail:()=>{v3=null;failed3=true;b.textContent='3D'}});
+}
+$('vista').addEventListener('click',()=>{try{localStorage.setItem('garagemVerVista',v3?'2d':'3d')}catch(e){}failed3=false;view3d()});
 const trail=L.polyline([],{color:'#38d6ff',weight:6}).addTo(map);
 const topic=`realtime:garagem-${room}`,me=[...crypto.getRandomValues(new Uint8Array(8))].map(b=>b.toString(16)).join('');
 let key,verify,ws,car=null,last=0,lastN=0,live=false,wait=1000,beat=0,eye=0,started=0,ref=1,joined=false;
@@ -38,7 +51,7 @@ async function show(m){
       car=L.marker(ll,{icon:L.divIcon({className:'',html:carEl,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false}).addTo(map);map.setView(ll,16)}
     else{car.setLatLng(ll);if(!map.getBounds().pad(-.25).contains(ll))map.panTo(ll)}
   }
-  drawCar(p);say('Ao vivo');canCall=!!p.l;callUi();
+  drawCar(p);if(Number.isFinite(p.h))head=p.h;kmh=Number.isFinite(p.v)?p.v:0;say('Ao vivo');canCall=!!p.l;callUi();
 }
 function connect(){
   ws=new WebSocket(wsBase);joined=false;
@@ -107,6 +120,7 @@ $('call').addEventListener('click',()=>{if(cs)hang('no');else dial()});
 setInterval(()=>{if(cs)callUi()},500);
 document.addEventListener('visibilitychange',see);
 setInterval(()=>{if(live&&Date.now()-last>8000)say(`Sem sinal há ${Math.round((Date.now()-last)/1000)} s`)},2000);
+view3d(); // depois de o mapa e o carro estarem declarados
 Promise.all([crypto.subtle.importKey('raw',bytes(k),'AES-GCM',false,['encrypt','decrypt']),crypto.subtle.importKey('raw',bytes(pk),{name:'ECDSA',namedCurve:'P-256'},false,['verify'])])
   .then(([a,b])=>{key=a;verify=b;connect()},()=>say('Link inválido'));
 window.addEventListener('hashchange',()=>location.reload());

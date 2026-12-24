@@ -48,3 +48,16 @@
 [data-light="night"] .tf .gc-beam{fill:#fff3a6;opacity:.32;filter:blur(1.5px)}
 [data-light="night"] .gh .gc-tail,[data-light="night"] .tf .gc-tail{opacity:.6}
 [data-light="night"] .brake .gc-tail{opacity:1}
+/* vista 3D (app e página de quem assiste) */
+.ta-3d .maplibregl-canvas{outline:0}
+.ta-3d .m3{display:grid;place-items:center;pointer-events:none}
+.ta-3d .m3 .gh-tag{display:none}
+.ta-3d .m3 .gh:not(.me){scale:1.25}
+.ta-3d .m3 .gh.me{scale:1.5}
+.ta-3d .m3 .tf{scale:1.25}
+/* carros com volume na vista 3D: o desenho plano fica só com os efeitos de chão (neon, faróis, fogo) */
+.ta-3d .m3,.ta-3d .m3 .vol{transform-style:preserve-3d}
+.ta-3d .m3 .vol{position:absolute;left:50%;top:50%;translate:-50% -50%;pointer-events:none}
+.ta-3d .m3 .vol[hidden]{display:none}
+.ta-3d .m3 .vol i{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
+.ta-3d .m3 .gh-car svg>image:not(.gc-fire),.ta-3d .m3 .gh-car svg>g,.ta-3d .m3 .gh-car .gc-shadow{display:none}

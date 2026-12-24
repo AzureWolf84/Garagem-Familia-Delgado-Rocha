@@ -2,7 +2,8 @@
 html,body{margin:0;height:100%;background:#020c18;color:#eaf6ff;font-family:system-ui,Roboto,sans-serif}
 body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 header{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 14px}
-#map{flex:1;min-height:0}
+#mapbox{flex:1;min-height:0;position:relative;isolation:isolate}
+#map{height:100%}
 #hud{display:flex;justify-content:space-around;padding:12px;font-size:20px}
 #hud[hidden]{display:none}
 #hud b{font-size:32px;font-variant-numeric:tabular-nums}
@@ -14,3 +15,9 @@ header{display:flex;gap:10px;justify-content:space-between;align-items:center;pa
 #call{width:100%;max-width:420px;min-height:56px;border:0;border-radius:16px;background:#0b7a3b;color:#fff;font:800 18px system-ui,Roboto,sans-serif}
 #call.on{background:#c4161d}#call[hidden]{display:none}
 #callst{font-size:14px;color:#cfe6ff}
+/* vista 3D: os botões de zoom do mapa plano continuam valendo */
+#mapbox .ta-3d{position:absolute;inset:0;z-index:0;visibility:hidden}
+#mapbox[data-view="3d"] .ta-3d{visibility:visible}
+#mapbox[data-view="3d"] #map{visibility:hidden}
+#mapbox[data-view="3d"] #map .leaflet-control-zoom{visibility:visible}
+#vista{position:absolute;right:10px;top:10px;z-index:900;width:46px;height:46px;border-radius:50%;border:2px solid #2f9bff;background:#0b1e44;color:#fff;font:800 15px system-ui,Roboto,sans-serif}
