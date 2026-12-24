@@ -2,6 +2,18 @@
 // radares, linhas de cura); esta camada só desenha a mesma corrida em 3D. Ao fechar, cada desenho volta para o lugar.
 (()=>{'use strict';
 const PITCH=62,ZOOM_EXTRA=1;
+// Volume dos carros: a mesma imagem empilhada em alturas diferentes (mais escura embaixo, a original no teto) vira um corpo com altura.
+// A segunda pilha, só do meio do carro, levanta a cabine. Nos carros abertos (monoposto, kart, clássico) não há cabine.
+const ABERTOS=/cars\/r(4|5|9)-/,px=(n,v)=>(n*v).toFixed(1)+'px';
+function volume(box,href,w,h,traffic){
+  const v=document.createElement('div');v.className='vol';v.style.width=w+'px';v.style.height=h+'px';
+  const alto=w*.2,corpo=traffic?7:10,camada=(z,filtro,cabine)=>{const d=document.createElement('i');d.style.backgroundImage=`url(${href})`;d.style.transform=`translateZ(${z.toFixed(1)}px)`;if(filtro)d.style.filter=filtro;if(cabine)d.style.clipPath=cabine;v.appendChild(d)};
+  camada(0,'brightness(0) blur(2px) opacity(.55)'); // sombra no chão
+  for(let i=1;i<corpo;i++)camada(alto*i/corpo,`brightness(${(.28+.5*i/corpo).toFixed(2)}) saturate(1.25)`);
+  camada(alto,'');
+  if(!ABERTOS.test(href)){const c='inset(34% 23% 27% 23% round 16% / 12%)';camada(alto*1.25,'brightness(.7)',c);camada(alto*1.5,'brightness(.85)',c);camada(alto*1.75,'brightness(1.08)',c)}
+  box.appendChild(v);return v;
+}
 function start(L,lmap,{host,night,state,onReady,onFail}){
   const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';host.after(el);
   ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
@@ -56,12 +68,22 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
         else{nodes=[...icon.childNodes];w.append(...nodes)}
         const flat=!!w.querySelector('.gh-car')||icon.tagName==='IMG';
         const mk=new ml.Marker({element:w,rotationAlignment:flat?'map':'viewport',pitchAlignment:flat?'map':'viewport'}).setLngLat([l.getLatLng().lng,l.getLatLng().lat]).addTo(m);
-        marks.set(l,r={icon,nodes,mk});
+        marks.set(l,r={icon,nodes,mk,box:w,href:'',vol:null});
       }else{const p=l.getLatLng();r.mk.setLngLat([p.lng,p.lat])}
+      lift(r);
     });
     for(const [l,r] of marks)if(!seen.has(l))drop(l,r);
   }
-  function drop(l,r){r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
+  // a pilha acompanha o desenho (troca de modelo ou cor) e o rumo que o app grava no .gh-car
+  function lift(r){
+    const car=r.box.querySelector('.gh-car'),svg=car&&car.querySelector('svg'),img=svg&&svg.querySelector(':scope>image:not(.gc-fire)');
+    if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
+    if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
+    const turn=car.style.transform||'',scale=sc&&sc.classList.contains('me')?1.5:1.25;
+    if(r.turn!==turn){r.turn=turn;r.vol.style.transform=`${turn} scale3d(${scale},${scale},${scale})`}
+    r.vol.hidden=!!(sc&&sc.hidden);
+  }
+  function drop(l,r){if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
   function camera(dt){
     const s=state(),p=s.pos,k=1-Math.pow(.02,dt); // aproxima suavemente, igual em qualquer taxa de quadros
     let t;

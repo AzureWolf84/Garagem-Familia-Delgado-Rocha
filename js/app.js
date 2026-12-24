@@ -856,6 +856,8 @@ const TF_CHARS=[
     pass:[['Ó Você, ultrapassou-me, ora pois!',''],['Vai com os azeites, ó Você?','']],
     passed:[['Com licença, ó Você, que o pastel de nata não espera!',''],['Adeusinho, Você! Vemo-nos na rotunda!','']],
     angry:[['Ó pá, Você! Abrande lá, que isto não é o autódromo!',''],['Ai Jesus, Você! Olhe o radar!','']]},
+  {id:'vovo',lang:'pt-BR',flag:'👴',
+    pass:[['Uai, Você! No meu tempo ninguém corria desse jeito, não.',''],['Êta, Você! Passou que nem assombração!','']],passed:[['Dá licença, Você, que o pão de queijo tá esfriando!',''],['Inté, Você! Vou devagarinho e sempre!','']],angry:[['Trem doido, Você! Freia esse negócio!',''],['Cê tá pensando que é quem, Você? O piloto?','']]},
   {id:'tia',lang:'pt-BR',flag:'👵',
     pass:[['Menino, Você! Vai com Deus, mas vai devagar!',''],['Nossa Senhora, Você, que pressa é essa?','']],passed:[['Tchauzinho, Você! Depois me liga!',''],['Olha a tia passando, Você! Segura a marmita!','']],angry:[['Você! Eu vou contar tudo pra tua mãe!',''],['Ai, meu coração! Tira o pé, criatura!','']]},
   {id:'caminhao',lang:'pt-BR',flag:'🚚',
