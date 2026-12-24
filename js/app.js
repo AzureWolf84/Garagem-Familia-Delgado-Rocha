@@ -1926,51 +1926,68 @@ function navUi(){
   el.querySelector('small').textContent=NAV.r.name;
 }
 
-// --- corrida ao vivo (4.9.0): só liga se você ativar. A posição sai do aparelho criptografada; a chave vai só no link ---
-const SH={ws:null,timer:0,ping:0,key:null,viewers:0,start:0,wait:1000};
+// --- corrida ao vivo (4.9.0): só liga se você ativar. Passa pelo canal de mensagens do Supabase, sem gravar nada em banco.
+// A posição sai do aparelho criptografada e assinada: quem tem o link lê e confere, mas não consegue transmitir no seu lugar.
+const SH={ws:null,timer:0,beat:0,key:null,sign:null,joined:false,eyes:new Map(),start:0,wait:1000,ref:1};
 const shBase=()=>(document.querySelector('meta[name="aovivo"]')||{}).content||'';
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-function shCfg(){try{const c=JSON.parse(localStorage.getItem('garagemShare'));if(c&&c.key&&c.enc)return c}catch(e){}return null}
+const EC={name:'ECDSA',namedCurve:'P-256'};
+function shCfg(){try{const c=JSON.parse(localStorage.getItem('garagemShare'));if(c&&c.room&&c.enc&&c.priv&&c.pub)return c}catch(e){}return null}
 const shSave=c=>{try{localStorage.setItem('garagemShare',JSON.stringify(c))}catch(e){}};
-const shNew=(old={})=>({on:!!old.on,name:old.name||'A Caren',key:b64u(crypto.getRandomValues(new Uint8Array(24))),enc:b64u(crypto.getRandomValues(new Uint8Array(32)))});
-const shRoom=async key=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)))].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32);
-const shLink=async c=>`${new URL('ver.html',location.href).href}#${await shRoom(c.key)}.${c.enc}`;
+async function shNew(old={}){
+  const k=await crypto.subtle.generateKey(EC,true,['sign','verify']);
+  return {on:!!old.on,name:old.name||'A Caren',room:[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join(''),
+    enc:b64u(crypto.getRandomValues(new Uint8Array(32))),priv:await crypto.subtle.exportKey('jwk',k.privateKey),pub:b64u(await crypto.subtle.exportKey('raw',k.publicKey))};
+}
+const shLink=c=>`${new URL('ver.html',location.href).href}#${c.room}.${c.enc}.${c.pub}`;
+const shViewers=()=>[...SH.eyes.values()].filter(e=>e.v&&Date.now()-e.at<12000).length;
 function shEye(){
-  const el=$('#taEye');if(!el)return;const c=shCfg(),n=SH.viewers;el.hidden=!(c&&SH.ws&&n>0);
+  const el=$('#taEye');if(!el)return;const c=shCfg(),n=SH.ws?shViewers():0;el.hidden=!(c&&n>0);
   if(!el.hidden)el.querySelector('span').textContent=`${c.name} está te vendo${n>1?` (+${n-1})`:''}`;
 }
+function shPush(topic,event,payload){const ws=SH.ws;if(ws&&ws.readyState===1)ws.send(JSON.stringify({topic,event,payload,ref:String(++SH.ref)}))}
 async function shSend(end){
-  const ws=SH.ws;if(!ws||ws.readyState!==1||!SH.key)return;
+  if(!SH.joined||!SH.key||!SH.sign)return;
+  const c=shCfg();if(!c)return;
   const f=ta.lastFix,fresh=f&&ta.speedAt&&Date.now()-ta.speedAt<6000;
-  const p={s0:SH.start,t:Math.round((Date.now()-ta.startAt)/1000)};
+  const p={n:Date.now(),s0:SH.start,t:Math.round((Date.now()-ta.startAt)/1000)};
   if(end)p.end=1;else if(f&&ta.gps&&ta.gps.fixes){p.a=Math.round(f.lat*1e5)/1e5;p.o=Math.round(f.lon*1e5)/1e5;if(fresh&&Number.isFinite(ta.speed))p.v=Math.round(ta.speed)}
   const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},SH.key,new TextEncoder().encode(JSON.stringify(p)))),out=new Uint8Array(12+ct.length);
-  out.set(iv);out.set(ct,12);if(ws.readyState===1)ws.send(b64u(out));
+  out.set(iv);out.set(ct,12);
+  const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},SH.sign,out);
+  shPush(`realtime:garagem-${c.room}`,'broadcast',{type:'broadcast',event:'pos',payload:{d:b64u(out),s:b64u(sig)}});
 }
 async function shConnect(){
   const c=shCfg(),base=shBase();if(!c||!c.on||!base||ta.state!=='running'||SH.ws)return;
   SH.key=await crypto.subtle.importKey('raw',unb64u(c.enc),'AES-GCM',false,['encrypt']);
-  const room=await shRoom(c.key);if(ta.state!=='running'||SH.ws)return;
-  const ws=SH.ws=new WebSocket(`${base}/r/${room}`,['garagem',c.key]);
-  ws.onopen=()=>{SH.wait=1000;shSend()};
-  ws.onmessage=e=>{if(e.data==='pong')return;try{const m=JSON.parse(e.data);if(Number.isFinite(m.v)){SH.viewers=m.v;shEye()}}catch(x){}};
-  ws.onclose=e=>{if(SH.ws!==ws)return;SH.ws=null;SH.viewers=0;shEye();if(e.code!==4000&&ta.state==='running'){setTimeout(shConnect,SH.wait);SH.wait=Math.min(30000,SH.wait*2)}};
+  SH.sign=await crypto.subtle.importKey('jwk',c.priv,EC,false,['sign']);
+  if(ta.state!=='running'||SH.ws)return;
+  const ws=SH.ws=new WebSocket(base),topic=`realtime:garagem-${c.room}`;SH.joined=false;
+  ws.onopen=()=>shPush(topic,'phx_join',{config:{broadcast:{ack:false,self:false},presence:{enabled:false},private:false}});
+  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}
+    if(m.topic!==topic)return;
+    if(m.event==='phx_reply'&&m.payload.status==='ok'&&!SH.joined){SH.joined=true;SH.wait=1000;shSend()}
+    else if(m.event==='phx_error'||m.event==='phx_close')ws.close();
+    else if(m.event==='broadcast'&&m.payload.event==='eye'){const v=m.payload.payload||{},id=String(v.id).slice(0,40),known=SH.eyes.has(id);
+      if(known||SH.eyes.size<20){SH.eyes.set(id,{v:!!v.v,at:Date.now()});shEye();if(!known)shSend()}}};
+  ws.onclose=()=>{if(SH.ws!==ws)return;SH.ws=null;SH.joined=false;shEye();if(ta.state==='running'){setTimeout(shConnect,SH.wait);SH.wait=Math.min(30000,SH.wait*2)}};
 }
 async function shStop(end){
-  clearInterval(SH.timer);clearInterval(SH.ping);SH.timer=SH.ping=0;const ws=SH.ws;if(!ws)return;
-  if(end)await shSend(true);SH.ws=null;SH.viewers=0;shEye();ws.close(1000);
+  clearInterval(SH.timer);clearInterval(SH.beat);SH.timer=SH.beat=0;const ws=SH.ws;if(!ws)return;
+  if(end)await shSend(true);SH.ws=null;SH.joined=false;SH.eyes.clear();shEye();ws.close(1000);
 }
 function shState(state){
   if(state==='running'){
     const c=shCfg();if(!c||!c.on||!shBase())return;
-    SH.start=Date.now();clearInterval(SH.timer);SH.timer=setInterval(shSend,2000);clearInterval(SH.ping);SH.ping=setInterval(()=>{if(SH.ws&&SH.ws.readyState===1)SH.ws.send('ping')},25000);shConnect();
+    SH.start=Date.now();SH.eyes.clear();clearInterval(SH.timer);SH.timer=setInterval(()=>{shEye();shSend()},2000);
+    clearInterval(SH.beat);SH.beat=setInterval(()=>shPush('phoenix','heartbeat',{}),25000);shConnect();
   }else shStop(state==='finished'||state==='idle');
 }
 async function openShareSheet(){
-  if(ta.state!=='idle')return;const b=$('#taBoardSheet');let c=shCfg();if(!c){c=shNew();shSave(c)}
-  const link=await shLink(c);
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Corrida ao vivo</h2><p class="lp-note">Com o compartilhamento ligado, a sua posição e velocidade saem do aparelho enquanto o cronômetro roda, criptografadas, por um servidor da Cloudflare que não guarda histórico. Quem tiver o link vê a corrida.</p>
+  if(ta.state!=='idle')return;const b=$('#taBoardSheet');let c=shCfg();if(!c){c=await shNew();shSave(c)}
+  const link=shLink(c);
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Corrida ao vivo</h2><p class="lp-note">Com o compartilhamento ligado, a sua posição e velocidade saem do aparelho enquanto o cronômetro roda, criptografadas, pelo serviço de mensagens do Supabase, sem gravação em banco de dados. Quem tiver o link vê a corrida.</p>
   <label class="sh-row"><input type="checkbox" data-sh-on ${c.on?'checked':''}> Compartilhar minhas corridas</label>
   <label class="sh-row">Quem assiste <input type="text" maxlength="20" data-sh-name value="${esc(c.name)}"></label>
   <input type="text" readonly data-sh-link aria-label="Link para assistir" value="${esc(link)}">
@@ -1981,9 +1998,9 @@ function shareUi(){const el=$('#taShareBtn');if(!el)return;el.hidden=!shBase();c
 async function onShareClick(e){
   const c=shCfg();if(!c)return;
   if(e.target.closest('[data-sh-send]')){
-    const url=await shLink(c);
+    const url=shLink(c);
     try{if(navigator.share)await navigator.share({title:'Corrida ao vivo',url});else{await navigator.clipboard.writeText(url);notify('Link copiado.')}}catch(x){if(x.name!=='AbortError'){$('[data-sh-link]').select();notify('Não foi possível enviar: copie o link do campo.')}}
-  }else if(e.target.closest('[data-sh-new]')){if(!await askConfirm('Gerar um link novo? O link atual deixa de funcionar.'))return;shSave(shNew(c));shareUi();openShareSheet()}
+  }else if(e.target.closest('[data-sh-new]')){if(!await askConfirm('Gerar um link novo? O link atual deixa de funcionar.'))return;shSave(await shNew(c));shareUi();openShareSheet()}
 }
 function onShareInput(e){
   const c=shCfg();if(!c)return;

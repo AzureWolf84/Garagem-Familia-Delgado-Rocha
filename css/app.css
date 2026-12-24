@@ -1254,3 +1254,7 @@ body.rp-open{overflow:hidden}
 @keyframes gcBlink{0%{opacity:1}50%{opacity:0}}
 @keyframes gcGlow{from{opacity:.75}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){.gc-tread,.gc-smoke circle,.gc-light,.gc-blink{animation:none!important}}
+/* 4.9.1: com o botão "Ao vivo" são 13 itens; cinco colunas mantêm três linhas na tela deitada sem mapa */
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>#taPistaBtn{grid-column:span 3}
+.ta-opt-grid #taShareBtn small{margin-left:4px}
