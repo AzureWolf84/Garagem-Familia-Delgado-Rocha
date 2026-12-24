@@ -749,7 +749,7 @@ function trackSvg(track,o={}){
   return `<figure class="track-fig">${svg}${legend}</figure>`;
 }
 
-// --- mapa ao vivo (opção B): LIGA SÓ SE O USUÁRIO ACEITAR, ANTES DE INICIAR. Usa internet (imagens do OpenStreetMap). ---
+// --- mapa ao vivo (opção B): LIGA SÓ SE O USUÁRIO ACEITAR, ANTES DE INICIAR. Usa internet (mapa do OpenFreeMap, com dados do OpenStreetMap; os servidores veem a região exibida). ---
 const TILE_URL='https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const TA_MAP={loading:null,tileErr:0,startMk:null};
 function loadLeaflet(){
