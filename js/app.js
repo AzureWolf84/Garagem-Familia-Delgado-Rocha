@@ -702,7 +702,7 @@ function gpsOnPos(p){
   const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now(),head:Number.isFinite(c.heading)&&c.speed>2?c.heading:NaN};
   g.acc=c.accuracy;g.status='on';
   if(!(c.accuracy<=50)){g.status='weak';updateTaView();return}           // precisão ruim: ignora o ponto
-  g.fixes++;taMapFix(fix);limitOnFix(fix);speedOnFix(fix,c);radarOnFix(fix);if(Date.now()-(ta.ghostEval||0)>4000){ta.ghostEval=Date.now();evalGhosts(fix)}
+  g.fixes++;taMapFix(fix);if(!ta.map)navFix(fix);limitOnFix(fix);speedOnFix(fix,c);radarOnFix(fix);if(Date.now()-(ta.ghostEval||0)>4000){ta.ghostEval=Date.now();evalGhosts(fix)}
   if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000),(currentLimit()||{}).value||0,0];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
   const dt=(fix.ts-g.lastTs)/1000;
   if(dt>60){g.gapMs+=dt*1000;g.gaps++}                                   // tela apagada/app em segundo plano
@@ -799,11 +799,35 @@ function updateMapFresh(){
   if(f&&f.isNew&&!TA_MAP.freshNotified){TA_MAP.freshNotified=true;notify('O mapa desta área foi atualizado pelo OpenStreetMap desde a sua última passagem.')}
 }
 // --- trânsito de enfeite (4.9.0): carrinhos sem relação com a corrida, sem rastro, sobre as ruas já carregadas no aparelho ---
-const TF_SAY={ // o que os carrinhos dizem: quando você passa, quando passam você e quando você passa acima do limite
-  pass:['Ei, Você! Que pressa é essa?','Tchau, Você! Boa viagem!','Olha Você passando!','Boa ultrapassagem, Você!'],
-  passed:['Passei Você! Até mais!','Fui, Você! Te espero na chegada.','Licença, Você!','Tá passeando, Você?'],
-  angry:['Ei, Você! Vai devagar, isso é rua, não é pista!','Você está acima do limite! Reduz!','Que perigo, Você! Olha a velocidade!','Assim Você leva multa! Devagar!']},TF_GAP=12000;
-const TF={cars:[],timer:0,last:0,said:0,bag:{},ahead:0,back:false},TF_N=8,TF_NEAR=90,TF_FAR=700,TF_GONE=1000;
+// cada carrinho é um personagem caricato. pass: você o ultrapassa; passed: ele passa você; angry: você o passa acima do limite
+// cada fala é [texto na língua, tradução para o balão]
+const TF_CHARS=[
+  {lang:'pt-BR',flag:'🇧🇷',pitch:1.2,rate:1.15,
+    pass:[['Ô Você, meu consagrado! Vai tirar o pai da forca?',''],['Eita, Você! Deixou o feijão no fogo?','']],
+    passed:[['Licença aí, Você! Tô indo pro churrasco!',''],['Falou, Você! É nóis!','']],
+    angry:[['Ô Você! Tá doido, sô? Tira o pé!',''],['Aí não, Você! Depois a multa chega e chora!','']]},
+  {lang:'en-GB',flag:'🇬🇧',pitch:1,rate:1,
+    pass:[['Oh, jolly good overtake, Você!','Que ultrapassagem esplêndida, Você!'],['In a hurry for tea, Você?','Com pressa para o chá, Você?']],
+    passed:[['Pardon me, Você. Terribly sorry!','Com licença, Você. Mil desculpas!'],['Cheerio, Você!','Até logo, Você!']],
+    angry:[['Excuse me! That is rather too fast, Você!','Com licença! Está um tanto rápido demais, Você!'],['Good heavens, Você! Slow down!','Céus, Você! Devagar!']]},
+  {lang:'de-DE',flag:'🇩🇪',pitch:.7,rate:1,
+    pass:[['Sehr effizient, Você!','Muito eficiente, Você!'],['Sie sind drei Sekunden zu früh, Você!','Você está três segundos adiantado!']],
+    passed:[['Pünktlich wie immer. Tschüss, Você!','Pontual como sempre. Tchau, Você!'],['Achtung, Você! Ich komme!','Atenção, Você! Lá vou eu!']],
+    angry:[['Halt, Você! Das ist verboten!','Pare, Você! Isso é proibido!'],['Die Regeln, Você! Langsamer!','As regras, Você! Mais devagar!']]},
+  {lang:'fr-FR',flag:'🇫🇷',pitch:1.3,rate:1,
+    pass:[['Oh là là, Você! Quelle élégance!','Uau, Você! Que elegância!'],['Vous êtes pressé, Você? Et le fromage?','Com pressa, Você? E o queijo?']],
+    passed:[['Pardon, Você! Ma baguette refroidit!','Desculpe, Você! Minha baguete está esfriando!'],['Au revoir, mon cher Você!','Até mais, meu caro Você!']],
+    angry:[['Mon Dieu, Você! Trop vite!','Meu Deus, Você! Rápido demais!'],['C’est un scandale, Você! Ralentissez!','É um escândalo, Você! Devagar!']]},
+  {lang:'ja-JP',flag:'🇯🇵',pitch:1.5,rate:1.1,
+    pass:[['すごいですね、Vocêさん！','Que incrível, Você-san!'],['お先にどうぞ、Vocêさん。','Pode ir na frente, Você-san.']],
+    passed:[['すみません、Vocêさん！失礼します！','Desculpe, Você-san! Com sua licença!'],['がんばって、Vocêさん！','Força, Você-san!']],
+    angry:[['危ないですよ、Vocêさん！','Isso é perigoso, Você-san!'],['スピードを落としてください！','Por favor, reduza a velocidade!']]},
+  {lang:'pt-PT',flag:'🇵🇹',pitch:.95,rate:1,
+    pass:[['Ó Você, ultrapassou-me, ora pois!',''],['Vai com os azeites, ó Você?','']],
+    passed:[['Com licença, ó Você, que o pastel de nata não espera!',''],['Adeusinho, Você! Vemo-nos na rotunda!','']],
+    angry:[['Ó pá, Você! Abrande lá, que isto não é o autódromo!',''],['Ai Jesus, Você! Olhe o radar!','']]}
+],TF_GAP=12000;
+const TF={cars:[],timer:0,last:0,said:0,bag:{},ahead:0,back:false,next:0},TF_N=8,TF_NEAR=90,TF_FAR=700,TF_GONE=1000;
 const tfDist=(a,b,c,d)=>Math.hypot((c-a)*110540,(d-b)*111320*Math.cos(a*Math.PI/180));
 function tfWays(lat,lon){ // só o que já está na memória: não pede nada à internet
   const [x,y]=tileXY(lat,lon,ROAD_Z),seen=new Set(),out=[];
@@ -838,7 +862,7 @@ function tfAdvance(c,left){ // anda "left" metros pela rua; devolve a posição,
   c.m+=left;const f=s.m?c.m/s.m:0;return [s.la+(s.lb-s.la)*f,s.lo+(s.ob-s.lo)*f,s];
 }
 function tfMake(w,i,dir){
-  const c={},look={m:Math.random()*CARS.length|0,c:Math.random()*CAR_COLORS.length|0};
+  const c={who:TF_CHARS[TF.next++%TF_CHARS.length]},look={m:Math.random()*CARS.length|0,c:Math.random()*CAR_COLORS.length|0};
   tfUse(c,w,i,dir);
   const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',carColor(look));el.innerHTML=`<div class="gh-car">${carSvg(look,15,27)}</div><b class="tf-say" hidden></b>`;
   c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[30,30],iconAnchor:[15,15]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
@@ -868,11 +892,16 @@ function tfPass(c,at,lat,lon){ // compara o lado em que o carrinho está: à sua
 }
 function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem atropela outra voz
   const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
-  let bag=TF.bag[kind];if(!bag||!bag.length)bag=TF.bag[kind]=[...TF_SAY[kind]].sort(()=>Math.random()-.5);
-  const text=bag.pop(),b=c.el.querySelector('.tf-say');b.textContent=text;b.classList.toggle('angry',kind==='angry');b.hidden=false;setTimeout(()=>{b.hidden=true},3500);
-  const S=window.speechSynthesis,v=ta.sound&&S&&S.getVoices().find(v=>/^pt/i.test(v.lang)&&v.localService);
-  if(!v)return; // só voz instalada no aparelho: nada vai para a internet
-  const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=v.lang;u.rate=1.1;u.pitch=kind==='angry'?.8:1.3;S.speak(u);
+  const who=c.who,id=who.lang+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=[...who[kind]].sort(()=>Math.random()-.5);
+  const [text,pt]=bag.pop(),b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
+  if(pt){const i=document.createElement('i');i.textContent=pt;b.appendChild(i)}
+  b.classList.toggle('angry',kind==='angry');b.hidden=false;setTimeout(()=>{b.hidden=true},4500);
+  // só vozes instaladas no aparelho (nada vai para a internet) e sem abaixar a música; sem voz daquela língua, fica só o balão
+  const S=window.speechSynthesis;if(!ta.sound||!S)return;
+  const list=S.getVoices().filter(v=>v.localService),of=re=>list.find(v=>re.test(v.lang.replace('_','-')));
+  const v=of(new RegExp('^'+who.lang,'i'))||of(who.lang==='pt-PT'?/^pt/i:new RegExp('^'+who.lang.slice(0,2)+(who.lang==='pt-BR'?'-BR':''),'i'));
+  if(!v)return;
+  const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=v.lang;u.rate=who.rate;u.pitch=who.pitch;S.speak(u);
 }
 function tfSpawn(ways,at){
   for(let k=0;k<12;k++){
@@ -920,16 +949,16 @@ async function taMapOn(){
   drawMyCar();
   m.on('dragstart',()=>{setOverview(false);ta.follow=false;$('#taRecenter').hidden=false});
   if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)});ta.gps.raw.forEach((p,i)=>{if(i&&p[4])liveOver(ta.gps.raw[i-1],p)})}
-  taMapLayout();updateTaView();drawPista();tfStart();
+  taMapLayout();updateTaView();drawPista();tfStart();navDraw();
 }
 function taMapOff(){
   tfStop();clearGhostMarkers();
   if(ta.map){try{ta.map.remove()}catch(e){}}
-  RAD.mk=[];RAD.drawn=null;ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
+  RAD.mk=[];RAD.drawn=null;NAV.line=NAV.end=null;ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
   const r=$('#taRecenter');if(r)r.hidden=true;
 }
 function taMapFix(fix){
-  ta.mapCenter=[fix.lat,fix.lon];
+  ta.mapCenter=[fix.lat,fix.lon];navFix(fix);
   const m=ta.map;if(!m)return;
   radarDraw(fix);
   ta.mapMe.setLatLng([fix.lat,fix.lon]);ta.meEl.hidden=false;
@@ -1754,6 +1783,135 @@ function closeReplay(){
   RP.el.remove();document.body.classList.remove('rp-open');Object.assign(RP,{id:null,el:null,map:null,cars:[],playing:false});
 }
 
+// --- rota definida (4.9.0): você marca o caminho até um endereço; o traçado é calculado no aparelho com as ruas do app ---
+const RT={el:null,map:null,pts:[],legs:[],line:null,marks:[],graph:null,busy:false};
+const NAV={r:null,line:null,end:null,off:0,state:'',left:0};
+const RT_SPEED={motorway:90,trunk:80,primary:60,secondary:50,tertiary:45};
+const rtM=(a,b)=>Math.hypot((b[0]-a[0])*110540,(b[1]-a[1])*111320*Math.cos(a[0]*Math.PI/180));
+const rtList=()=>data.routes=Array.isArray(data.routes)?data.routes:[];
+async function rtGraph(pts){ // junta as ruas dos blocos que cobrem os pontos marcados
+  const ix=await packIndex();if(!ix)throw new Error('As ruas do app não estão disponíveis agora.');
+  const la=pts.map(p=>p[0]),lo=pts.map(p=>p[1]),[x1,y1]=tileXY(Math.max(...la)+.03,Math.min(...lo)-.03,12),[x2,y2]=tileXY(Math.min(...la)-.03,Math.max(...lo)+.03,12),names=[];
+  for(let x=x1;x<=x2;x++)for(let y=y1;y<=y2;y++)if(ix.has(x+'-'+y))names.push(x+'-'+y);
+  if(!names.length)throw new Error('Sem ruas gravadas nesta área.');
+  if(names.length>24)throw new Error('Trecho longo demais: marque pontos mais próximos ou divida a rota.');
+  const key=names.join();if(RT.graph&&RT.graph.key===key)return RT.graph;
+  const nodes=new Map(),seen=new Set();
+  const node=(a,b)=>{const k=Math.round(a*1e5)+','+Math.round(b*1e5);let n=nodes.get(k);if(!n)nodes.set(k,n={p:[a,b],e:[]});return n};
+  for(const name of names){
+    if(!PACK.mem.has(name))await loadPack(name);
+    for(const list of PACK.mem.get(name).values())for(const w of list){
+      if(seen.has(w))continue;seen.add(w);
+      const v=(RT_SPEED[String(w.t.highway).replace('_link','')]||30)/3.6,one=w.t.oneway==='yes';
+      for(let i=2;i<w.g.length;i+=2){const a=node(w.g[i-2],w.g[i-1]),b=node(w.g[i],w.g[i+1]),d=rtM(a.p,b.p);a.e.push([b,d/v]);if(!one)b.e.push([a,d/v])}
+    }
+  }
+  return RT.graph={key,nodes:[...nodes.values()]};
+}
+function rtSnap(g,p){let best=null,bd=400;for(const n of g.nodes){if(Math.abs(n.p[0]-p[0])>.004)continue;const d=rtM(p,n.p);if(d<bd){bd=d;best=n}}return best}
+function rtPath(a,b){ // A*: menor tempo, respeitando mão única
+  const heap=[[0,0,a]],cost=new Map([[a,0]]),from=new Map(),h=n=>rtM(n.p,b.p)/25;
+  const push=x=>{let i=heap.push(x)-1;while(i){const j=(i-1)>>1;if(heap[j][0]<=heap[i][0])break;[heap[i],heap[j]]=[heap[j],heap[i]];i=j}};
+  const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){let k=2*i+1;if(k>=heap.length)break;if(k+1<heap.length&&heap[k+1][0]<heap[k][0])k++;if(heap[i][0]<=heap[k][0])break;[heap[i],heap[k]]=[heap[k],heap[i]];i=k}}return top};
+  while(heap.length){
+    const [,c,n]=pop();if(n===b){const out=[b.p];for(let q=b;from.has(q);){q=from.get(q);out.push(q.p)}return out.reverse()}
+    if(c>cost.get(n))continue;
+    for(const [m,w] of n.e){const nc=c+w;if(nc<(cost.has(m)?cost.get(m):1/0)){cost.set(m,nc);from.set(m,n);push([nc+h(m),nc,m])}}
+  }
+  return null;
+}
+const rtLine=()=>RT.legs.flat();
+const rtKm=line=>line.reduce((s,p,i)=>i?s+rtM(line[i-1],p):0,0)/1000;
+function rtStatus(msg){const el=RT.el&&RT.el.querySelector('[data-rt-status]');if(el)el.textContent=msg}
+function rtDraw(){
+  if(!RT.map)return;const L=window.L;RT.line.setLatLngs(rtLine());RT.marks.forEach(m=>m.remove());
+  RT.marks=RT.pts.map((p,i)=>L.circleMarker(p,{radius:i&&i<RT.pts.length-1?6:9,color:'#fff',weight:3,fillColor:!i?'#12b76a':i===RT.pts.length-1?'#ff2d55':'#ffb020',fillOpacity:1,interactive:false}).addTo(RT.map));
+  rtStatus(RT.pts.length<2?(RT.pts.length?'Toque no destino. Toque em pontos no meio para forçar o caminho.':'Toque no ponto de partida.'):`${fmtKm(Math.round(rtKm(rtLine())*10)/10)} km · ${RT.pts.length-2} ponto(s) no meio`);
+  RT.el.querySelector('[data-rt-save]').disabled=!RT.legs.length;RT.el.querySelector('[data-rt-undo]').disabled=!RT.pts.length;
+}
+async function rtAdd(p){
+  if(RT.busy||!RT.el)return;RT.busy=true;const el=RT.el;
+  try{
+    if(!RT.pts.length){const g=await rtGraph([p]),n=rtSnap(g,p);if(!n)throw new Error('Não há rua perto desse ponto.');if(RT.el===el)RT.pts.push(n.p)}
+    else{
+      rtStatus('Calculando…');const a=RT.pts[RT.pts.length-1],g=await rtGraph([a,p]),s=rtSnap(g,a),d=rtSnap(g,p);
+      if(!s||!d)throw new Error('Não há rua perto desse ponto.');
+      const path=rtPath(s,d);if(!path)throw new Error('Não achei caminho até aí. Marque um ponto intermediário.');
+      if(RT.el===el){RT.pts.push(d.p);RT.legs.push(path)}
+    }
+    if(RT.el===el)rtDraw();
+  }catch(e){if(RT.el===el){rtDraw();rtStatus(e.message||'Não foi possível calcular.')}}
+  RT.busy=false;
+}
+async function rtOpen(){
+  if(ta.state!=='idle'||RT.el)return;
+  try{await loadLeaflet()}catch(e){notify('Não foi possível carregar o mapa.');return}
+  $('#taBoardSheet').classList.remove('open');RT.pts=[];RT.legs=[];RT.marks=[];RT.graph=null;RT.busy=false;
+  const el=RT.el=document.createElement('div');el.className='rp rt';el.setAttribute('role','dialog');el.setAttribute('aria-label','Nova rota');
+  el.innerHTML=`<header class="rp-head"><div><b>Nova rota</b><small data-rt-status></small></div><button type="button" class="btn small" data-rt-close>Fechar</button></header>
+  <div class="rp-mapbox"><div class="rp-map"></div><div class="rp-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div></div>
+  <div class="rt-bar"><input type="text" maxlength="30" placeholder="Nome (ex.: Casa da mãe)" aria-label="Nome da rota" data-rt-name><input type="text" maxlength="80" placeholder="Endereço do destino (anotação)" aria-label="Endereço do destino" data-rt-addr>
+  <div class="rp-row"><button type="button" class="btn small" data-rt-undo>Desfazer</button><button type="button" class="btn small primary" data-rt-save>Salvar rota</button></div></div>`;
+  document.body.appendChild(el);document.body.classList.add('rp-open');
+  const L=window.L,at=ta.mapCenter||(ta.lastFix?[ta.lastFix.lat,ta.lastFix.lon]:null),m=RT.map=L.map(el.querySelector('.rp-map'),{attributionControl:false,preferCanvas:true,zoomSnap:.5}).setView(at||[-14.2,-51.9],at?15:4);
+  L.tileLayer(TILE_URL,{maxZoom:19,keepBuffer:2,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(m);
+  RT.line=L.polyline([],{color:'#e0329b',weight:6}).addTo(m);m.on('click',e=>rtAdd([e.latlng.lat,e.latlng.lng]));
+  el.addEventListener('click',e=>{
+    if(e.target.closest('[data-rt-close]'))rtClose();
+    else if(e.target.closest('[data-rt-undo]')){if(RT.busy)return;RT.pts.pop();RT.legs.pop();rtDraw()}
+    else if(e.target.closest('[data-rt-save]'))rtSave();
+  });
+  rtDraw();if(at)rtAdd(at);
+}
+function rtClose(){if(!RT.el)return;RT.map.remove();RT.el.remove();RT.el=RT.map=null;RT.graph=null;document.body.classList.remove('rp-open')}
+function rtSave(){
+  if(!RT.legs.length||RT.busy)return;const name=RT.el.querySelector('[data-rt-name]').value.trim(),addr=RT.el.querySelector('[data-rt-addr]').value.trim();
+  if(!name){notify('Informe um nome para a rota.');RT.el.querySelector('[data-rt-name]').focus();return}
+  const line=rtLine().map(p=>[Math.round(p[0]*1e5)/1e5,Math.round(p[1]*1e5)/1e5]).filter((p,i,a)=>!i||p[0]!==a[i-1][0]||p[1]!==a[i-1][1]);
+  const r={id:uid(),name,addr,km:Math.round(rtKm(line)*10)/10,line,at:new Date().toISOString()};
+  rtList().push(r);persist('Rota salva',name);rtClose();navSet(r);
+}
+function openRouteSheet(){
+  if(ta.state!=='idle')return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e avisa se você sair do caminho. Não há instruções de curva por voz.</p>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
+}
+async function onRouteClick(e){
+  if(e.target.closest('[data-rt-new]'))return rtOpen();
+  if(e.target.closest('[data-rt-stop]')){navSet(null);return openRouteSheet()}
+  const u=e.target.closest('[data-rt-use]'),d=e.target.closest('[data-rt-del]');
+  if(u){const r=rtList().find(x=>x.id===u.dataset.rtUse);if(r){navSet(r);$('#taBoardSheet').classList.remove('open')}}
+  else if(d){if(!await askConfirm('Apagar esta rota?'))return;data.routes=rtList().filter(x=>x.id!==d.dataset.rtDel);persist('Rota apagada','');if(NAV.r&&NAV.r.id===d.dataset.rtDel)navSet(null);openRouteSheet()}
+}
+function navSet(r){
+  NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();
+  if(NAV.r&&ta.lastFix)navFix(ta.lastFix);else navUi();
+  if(NAV.r&&ta.map&&ta.state==='idle'){ta.follow=false;$('#taRecenter').hidden=false;ta.map.fitBounds(window.L.latLngBounds(NAV.r.line),{padding:[40,40],maxZoom:16,animate:false})}
+}
+function navDraw(){
+  if(NAV.line){NAV.line.remove();NAV.end.remove();NAV.line=NAV.end=null}
+  if(!ta.map||!NAV.r)return;const L=window.L;
+  NAV.line=L.polyline(NAV.r.line,{color:'#e0329b',weight:7,opacity:.85,dashArray:'12 8',interactive:false}).addTo(ta.map);
+  NAV.end=L.circleMarker(NAV.r.line[NAV.r.line.length-1],{radius:10,color:'#fff',weight:4,fillColor:'#ff2d55',fillOpacity:1,interactive:false}).addTo(ta.map);
+}
+function navFix(fix){
+  const r=NAV.r;if(!r)return;const l=r.line,p=[fix.lat,fix.lon],kx=111320*Math.cos(p[0]*Math.PI/180),ky=110540;
+  let best=1e12,at=0,f=0;
+  for(let i=1;i<l.length;i++){const ax=(l[i-1][1]-p[1])*kx,ay=(l[i-1][0]-p[0])*ky,bx=(l[i][1]-p[1])*kx,by=(l[i][0]-p[0])*ky,dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,-(ax*dx+ay*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(ax+dx*t,ay+dy*t);if(d<best){best=d;at=i;f=t}}
+  let left=rtM(l[at-1],l[at])*(1-f);for(let i=at+1;i<l.length;i++)left+=rtM(l[i-1],l[i]);
+  NAV.left=left;
+  if(rtM(p,l[l.length-1])<40)NAV.state='arrived';
+  else if(best>Math.max(60,(fix.acc||0)*1.5)){if(++NAV.off>=3&&NAV.state!=='off'){NAV.state='off';try{navigator.vibrate&&navigator.vibrate([250,120,250])}catch(e){}}}
+  else{NAV.off=0;NAV.state=''}
+  navUi();
+}
+function navUi(){
+  const el=$('#taNav');if(!el)return;el.hidden=!NAV.r;if(!NAV.r)return;
+  el.classList.toggle('off',NAV.state==='off');
+  el.querySelector('b').textContent=NAV.state==='off'?'Fora da rota':NAV.state==='arrived'?'Você chegou':NAV.left>=1000?`${fmtKm(Math.round(NAV.left/100)/10)} km`:`${Math.round(NAV.left/10)*10} m`;
+  el.querySelector('small').textContent=NAV.r.name;
+}
+
 // --- tocador: rádio de games, YouTube e arquivos do aparelho ---
 const RADIOS=[['game','Trilhas de jogos'],['ocremix','OverClocked ReMix'],['covers','Covers e bandas'],['all','Tudo misturado']];
 const YT='https://www.youtube-nocookie.com';
@@ -1880,6 +2038,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
   else if(c.kind==='link'){const m=musicLinks().find(x=>x.id===c.id);if(m){MU.cur={kind:'link',id:m.id};MU.title=m.title}}
 }
 function installV38(){
+  $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick()});
   $('#taGhostToggle').addEventListener('click',()=>{if(ta.state!=='idle')return;ta.ghostsOn=!ta.ghostsOn;setPref('garagemTaGhosts',ta.ghostsOn);taOptionsUi();if(ta.ghostsOn){if(ta.lastFix)evalGhosts(ta.lastFix);else idlePosition()}else setGhosts(null,[])});
   $('#taBeepTest').addEventListener('click',()=>{speedVoice(true);notify('Se não ouviu a voz, aumente o volume de mídia do celular.')});

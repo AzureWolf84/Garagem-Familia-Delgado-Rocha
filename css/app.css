@@ -1208,3 +1208,15 @@ body.rp-open{overflow:hidden}
 .tf-say{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);width:max-content;max-width:160px;padding:4px 8px;border-radius:10px;background:#fff;color:#0a1a33;font-size:12px;line-height:15px;text-align:center}
 .tf-say[hidden]{display:none}
 .tf-say.angry{background:#ff3b30;color:#fff;font-weight:700}
+
+/* 4.9.0: rota definida */
+.rt-bar{display:grid;gap:6px;padding:8px 12px 10px}
+.rt-bar input{width:100%;min-width:0}
+.rt-list{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px;max-height:40vh;overflow:auto}
+.rt-list li{display:flex;gap:8px;align-items:center}.rt-list li div{flex:1;min-width:0}.rt-list small{display:block;opacity:.75}
+.ta-nav{position:absolute;right:10px;top:calc(env(safe-area-inset-top) + 150px);z-index:6;max-width:140px;padding:6px 12px;border-radius:14px;background:rgba(2,12,24,.92);border:2px solid #e0329b;color:#fff;text-align:center;pointer-events:none}
+.ta-nav b{display:block;font-size:17px}.ta-nav small{display:block;font-size:11px;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ta-nav.off{background:#b3261e;border-color:#fff}
+.ta-nav[hidden]{display:none}
+@media (orientation:landscape) and (max-height:520px){.ta-nav{top:calc(env(safe-area-inset-top) + 52px);right:50%;transform:translateX(50%);max-width:180px;padding:3px 12px}.rt-bar{grid-template-columns:1fr 1fr auto;align-items:center;padding:4px 12px}}
+.tf-say i{display:block;font-size:10px;opacity:.75;margin-top:2px}

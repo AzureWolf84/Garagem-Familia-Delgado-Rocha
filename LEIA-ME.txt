@@ -11,3 +11,10 @@ Musicas do cronometro (audio/tema-menu.mp3 e audio/tema-fim.mp3): criadas com Su
 
 Radares (pasta radares/): base.json traz os radares ativos do Brasil, derivada do conjunto Pardal (ODbL 1.0, ver radares/LICENCA.txt).
 Para atualizar: baixe o Pardal e rode python3 radares/gerar.py <pasta do pardal>. O app tambem usa pontos marcados e arquivos importados (CSV, GeoJSON, GPX ou KML).
+
+Novidades da 4.9.0
+- Replay das corridas em 1x a 4x (Viagens).
+- Tela de Pistas em tela cheia.
+- Radar mostra so a velocidade do proprio radar.
+- Transito de enfeite no mapa, com carrinhos falando em seis linguas (precisa da voz instalada no aparelho).
+- Rotas definidas (botao Rotas no cronometro).
