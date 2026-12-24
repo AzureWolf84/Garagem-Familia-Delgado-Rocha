@@ -2055,7 +2055,7 @@ function shCfg(){try{const c=JSON.parse(localStorage.getItem('garagemShare'));if
 const shSave=c=>{try{localStorage.setItem('garagemShare',JSON.stringify(c))}catch(e){}};
 async function shNew(old={}){
   const k=await crypto.subtle.generateKey(EC,true,['sign','verify']);
-  return {on:!!old.on,name:old.name||'A Caren',room:[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join(''),
+  return {on:!!old.on,name:old.name||'A Caren',calls:!!old.calls,auto:old.auto!==false,room:[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join(''),
     enc:b64u(crypto.getRandomValues(new Uint8Array(32))),priv:await crypto.subtle.exportKey('jwk',k.privateKey),pub:b64u(await crypto.subtle.exportKey('raw',k.publicKey))};
 }
 const shLink=c=>`${new URL('ver.html',location.href).href}#${c.room}.${c.enc}.${c.pub}`;
@@ -2069,16 +2069,20 @@ async function shSend(end){
   if(!SH.joined||!SH.key||!SH.sign)return;
   const c=shCfg();if(!c)return;
   const f=ta.lastFix,fresh=f&&ta.speedAt&&Date.now()-ta.speedAt<6000;
-  const look=myCar(),p={n:Date.now(),s0:SH.start,t:Math.round((Date.now()-ta.startAt)/1000),m:look.m,c:look.c,h:Math.round(ta.head||0)};
+  const look=myCar(),p={n:Date.now(),s0:SH.start,t:Math.round((Date.now()-ta.startAt)/1000),m:look.m,c:look.c,h:Math.round(ta.head||0),l:c.calls?1:0};
   if(end)p.end=1;else if(f&&ta.gps&&ta.gps.fixes){p.a=Math.round(f.lat*1e5)/1e5;p.o=Math.round(f.lon*1e5)/1e5;if(fresh&&Number.isFinite(ta.speed))p.v=Math.round(ta.speed)}
+  await shCast(c,'pos',p);
+}
+async function shCast(c,event,p){ // criptografa com a chave do link e assina
+  if(!SH.key||!SH.sign)return;
   const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},SH.key,new TextEncoder().encode(JSON.stringify(p)))),out=new Uint8Array(12+ct.length);
   out.set(iv);out.set(ct,12);
   const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},SH.sign,out);
-  shPush(`realtime:garagem-${c.room}`,'broadcast',{type:'broadcast',event:'pos',payload:{d:b64u(out),s:b64u(sig)}});
+  shPush(`realtime:garagem-${c.room}`,'broadcast',{type:'broadcast',event,payload:{d:b64u(out),s:b64u(sig)}});
 }
 async function shConnect(){
   const c=shCfg(),base=shBase();if(!c||!c.on||!base||ta.state!=='running'||SH.ws)return;
-  SH.key=await crypto.subtle.importKey('raw',unb64u(c.enc),'AES-GCM',false,['encrypt']);
+  SH.key=await crypto.subtle.importKey('raw',unb64u(c.enc),'AES-GCM',false,['encrypt','decrypt']);
   SH.sign=await crypto.subtle.importKey('jwk',c.priv,EC,false,['sign']);
   if(ta.state!=='running'||SH.ws)return;
   const ws=SH.ws=new WebSocket(base),topic=`realtime:garagem-${c.room}`;SH.joined=false;
@@ -2088,10 +2092,12 @@ async function shConnect(){
     if(m.event==='phx_reply'&&m.payload.status==='ok'&&!SH.joined){SH.joined=true;SH.wait=1000;shSend()}
     else if(m.event==='phx_error'||m.event==='phx_close')ws.close();
     else if(m.event==='broadcast'&&m.payload.event==='eye'){const v=m.payload.payload||{},id=String(v.id).slice(0,40),known=SH.eyes.has(id);
-      if(known||SH.eyes.size<20){SH.eyes.set(id,{v:!!v.v,at:Date.now()});shEye();if(!known)shSend()}}};
+      if(known||SH.eyes.size<20){SH.eyes.set(id,{v:!!v.v,at:Date.now()});shEye();if(!known)shSend()}}
+    else if(m.event==='broadcast'&&m.payload.event==='call')callMsg(m.payload.payload||{})};
   ws.onclose=()=>{if(SH.ws!==ws)return;SH.ws=null;SH.joined=false;shEye();if(ta.state==='running'){setTimeout(shConnect,SH.wait);SH.wait=Math.min(30000,SH.wait*2)}};
 }
 async function shStop(end){
+  if(CALL.st)callEnd('race');
   clearInterval(SH.timer);clearInterval(SH.beat);SH.timer=SH.beat=0;const ws=SH.ws;if(!ws)return;
   if(end)await shSend(true);SH.ws=null;SH.joined=false;SH.eyes.clear();shEye();ws.close(1000);
 }
@@ -2102,12 +2108,82 @@ function shState(state){
     clearInterval(SH.beat);SH.beat=setInterval(()=>shPush('phoenix','heartbeat',{}),25000);shConnect();
   }else shStop(state==='finished'||state==='idle');
 }
+// --- ligação de voz (4.11.0): quem assiste liga, o app toca, e a conversa vai direto de um celular ao outro (WebRTC, criptografada).
+// O canal do Supabase só leva o "alô" criptografado com a chave do link; a voz não passa por ele. O STUN do Google só diz a cada aparelho o próprio endereço.
+const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}],CALL_AUTO=5000,CALL_RING=30000,CALL_JOIN=20000;
+const CALL={id:'',st:'',offer:'',answer:'',pc:null,mic:null,out:null,done:new Set(),t:0,auto:0,ring:0,tick:0,lost:0,since:0,quiet:false,music:false};
+const callSend=(k,o={})=>{const c=shCfg();if(c)shCast(c,'call',{n:Date.now(),k,id:CALL.id,...o}).catch(()=>{})};
+async function callMsg(x){
+  let p;try{const b=unb64u(x.d);p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},SH.key,b.slice(12))))}catch(e){return}
+  if(!p||typeof p.id!=='string'||!/^[0-9a-f]{16,40}$/.test(p.id)||ta.state!=='running')return;
+  const c=shCfg();if(!c)return;
+  if(p.k==='ring'){
+    if(p.id===CALL.id&&CALL.st){if(CALL.answer)callSend('answer',{sdp:CALL.answer});else callSend('ringing');return} // repetiu porque a resposta se perdeu
+    if(!c.calls||CALL.done.has(p.id)||CALL.st||typeof p.sdp!=='string'||p.sdp.length>20000){callSend('end',{id:p.id,why:!c.calls?'off':CALL.st?'busy':'end'});return}
+    callRing(p.id,p.sdp,c);
+  }else if(p.k==='end'&&p.id===CALL.id&&CALL.st)callEnd('peer');
+}
+function callQuiet(on,resume=true){ // cala música e efeitos; na volta, só retoma a música que estava tocando
+  if(on===CALL.quiet)return;
+  if(on){CALL.music=MU.playing;CALL.quiet=true;voiceStop();sfxStop();cureSet(false,true);try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}musicPause()}
+  else{CALL.quiet=false;if(resume&&CALL.music&&MU.cur&&!MU.playing)musicToggle();CALL.music=false}
+}
+function callTone(){ // toque de telefone: dois trinados
+  taAudioUnlock();const x=taAudio;if(!x)return;
+  [0,.55].forEach(d=>[880,1108].forEach(f=>{const o=x.createOscillator(),g=x.createGain(),t=x.currentTime+d+.02;o.frequency.value=f;g.gain.setValueAtTime(0,t);for(let i=0;i<8;i++){g.gain.setValueAtTime(.35,t+i*.05);g.gain.setValueAtTime(.08,t+i*.05+.025)}g.gain.setValueAtTime(0,t+.4);o.connect(g);g.connect(x.destination);o.start(t);o.stop(t+.42)}));
+  try{navigator.vibrate&&navigator.vibrate([400,150,400])}catch(e){}
+}
+function callRing(id,sdp,c){
+  Object.assign(CALL,{id,offer:sdp,answer:'',st:'ring',since:Date.now()});callQuiet(true);callSend('ringing');callTone();
+  CALL.ring=setInterval(callTone,2500);CALL.t=setTimeout(()=>callEnd('miss'),CALL_RING);
+  if(c.auto)CALL.auto=setTimeout(callAnswer,CALL_AUTO);
+  CALL.tick=setInterval(callUi,500);callUi();
+}
+const callGather=pc=>new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})});
+async function callAnswer(){
+  if(CALL.st!=='ring')return;const id=CALL.id,mine=()=>CALL.id===id&&CALL.st==='join';
+  CALL.st='join';clearInterval(CALL.ring);clearTimeout(CALL.t);clearTimeout(CALL.auto);callUi();CALL.t=setTimeout(()=>{if(mine())callEnd('net')},CALL_JOIN);
+  let mic;try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){if(mine())callEnd('mic');return}
+  if(!mine()){mic.getTracks().forEach(t=>t.stop());return}
+  try{
+    const pc=CALL.pc=new RTCPeerConnection({iceServers:ICE});CALL.mic=mic;
+    pc.ontrack=e=>{const o=CALL.out=CALL.out||new Audio();o.srcObject=e.streams[0]||new MediaStream([e.track]);o.play().catch(()=>{})};
+    pc.onconnectionstatechange=()=>{if(CALL.pc!==pc)return;const s=pc.connectionState;clearTimeout(CALL.lost);
+      if(s==='connected'){clearTimeout(CALL.t);if(CALL.st==='join'){CALL.st='talk';CALL.since=Date.now()}callUi()}
+      else if(s==='failed')callEnd('net');else if(s==='disconnected')CALL.lost=setTimeout(()=>callEnd('net'),8000)};
+    await pc.setRemoteDescription({type:'offer',sdp:CALL.offer});mic.getTracks().forEach(t=>pc.addTrack(t,mic));
+    await pc.setLocalDescription(await pc.createAnswer());await callGather(pc);
+    if(CALL.pc!==pc)return;CALL.answer=pc.localDescription.sdp;callSend('answer',{sdp:CALL.answer});
+  }catch(e){if(CALL.id===id&&CALL.st)callEnd('net')}
+}
+function callEnd(why){
+  if(!CALL.st)return;const talked=CALL.st==='talk',c=shCfg();
+  if(why!=='peer')callSend('end',{why});
+  CALL.done.add(CALL.id);[CALL.ring,CALL.tick].forEach(clearInterval);[CALL.t,CALL.auto,CALL.lost].forEach(clearTimeout);
+  if(CALL.pc){CALL.pc.onconnectionstatechange=null;CALL.pc.close()}if(CALL.mic)CALL.mic.getTracks().forEach(t=>t.stop());if(CALL.out){CALL.out.pause();CALL.out.srcObject=null}
+  Object.assign(CALL,{st:'',id:'',offer:'',answer:'',pc:null,mic:null,out:null});callUi();callQuiet(false,why!=='race');
+  const m={miss:'Ligação perdida.',mic:'Ligação não atendida: o microfone não foi liberado. Libere em Ao vivo, com o carro parado.',net:talked?'A ligação caiu.':'A ligação não conectou: a rede de um dos celulares não permitiu.'}[why];if(m)notify(c&&why==='miss'?`Ligação perdida: ${c.name}.`:m);
+}
+function callUi(){
+  const el=$('#taCall');if(!el)return;const s=CALL.st;el.hidden=!s;if(!s)return;el.dataset.st=s;
+  const c=shCfg()||{},n=Math.floor((Date.now()-CALL.since)/1000);
+  el.querySelector('b').textContent=s==='ring'?`${c.name} está ligando`:s==='join'?'Conectando…':`Em ligação · ${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`;
+  el.querySelector('small').textContent=s==='ring'?(c.auto?`Atende sozinho em ${Math.max(0,Math.ceil((CALL_AUTO-(Date.now()-CALL.since))/1000))} s`:'Toque para atender'):s==='talk'?`${c.name} · música e efeitos desligados`:c.name;
+  el.querySelector('[data-call-yes]').hidden=s!=='ring';el.querySelector('[data-call-no]').textContent=s==='ring'?'Recusar':'Encerrar';
+}
+async function callAllow(){ // pede o microfone com o carro parado, para não aparecer pergunta na hora da ligação
+  try{const m=await navigator.mediaDevices.getUserMedia({audio:true});m.getTracks().forEach(t=>t.stop());return true}
+  catch(e){notify('Microfone não liberado. Permita o microfone para este site nas configurações do navegador e tente de novo.');return false}
+}
 async function openShareSheet(){
   if(ta.state!=='idle')return;const b=$('#taBoardSheet');let c=shCfg();if(!c){c=await shNew();shSave(c)}
   const link=shLink(c);
   b.innerHTML=`<div class="sheet mu-sheet"><h2>Corrida ao vivo</h2><p class="lp-note">Com o compartilhamento ligado, a sua posição e velocidade saem do aparelho enquanto o cronômetro roda, criptografadas, pelo serviço de mensagens do Supabase, sem gravação em banco de dados. Quem tiver o link vê a corrida.</p>
   <label class="sh-row"><input type="checkbox" data-sh-on ${c.on?'checked':''}> Compartilhar minhas corridas</label>
   <label class="sh-row">Quem assiste <input type="text" maxlength="20" data-sh-name value="${esc(c.name)}"></label>
+  <label class="sh-row"><input type="checkbox" data-sh-calls ${c.calls?'checked':''}> Receber ligações durante a corrida</label>
+  <label class="sh-row"><input type="checkbox" data-sh-auto ${c.auto!==false?'checked':''}> Atender sozinho após 5 s, sem tocar no celular</label>
+  <p class="lp-note">Quem tem o link pode ligar. A voz vai direto de um celular ao outro, criptografada e sem gravação; um servidor do Google informa o endereço de rede de cada um. Música e efeitos se calam durante a ligação.</p>
   <input type="text" readonly data-sh-link aria-label="Link para assistir" value="${esc(link)}">
   <div class="lp-actions"><button type="button" class="btn" data-sh-send>Enviar link</button><button type="button" class="btn" data-sh-new>Gerar novo link</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
@@ -2120,8 +2196,11 @@ async function onShareClick(e){
     try{if(navigator.share)await navigator.share({title:'Corrida ao vivo',url});else{await navigator.clipboard.writeText(url);notify('Link copiado.')}}catch(x){if(x.name!=='AbortError'){$('[data-sh-link]').select();notify('Não foi possível enviar: copie o link do campo.')}}
   }else if(e.target.closest('[data-sh-new]')){if(!await askConfirm('Gerar um link novo? O link atual deixa de funcionar.'))return;shSave(await shNew(c));shareUi();openShareSheet()}
 }
-function onShareInput(e){
+async function onShareInput(e){
+  if(e.target.matches('[data-sh-calls]')&&e.target.checked&&!await callAllow()){e.target.checked=false;return}
   const c=shCfg();if(!c)return;
+  if(e.target.matches('[data-sh-calls]')){c.calls=e.target.checked;shSave(c);return}
+  if(e.target.matches('[data-sh-auto]')){c.auto=e.target.checked;shSave(c);return}
   if(e.target.matches('[data-sh-on]'))c.on=e.target.checked;else if(e.target.matches('[data-sh-name]'))c.name=e.target.value.trim()||'A Caren';else return;
   shSave(c);shareUi();
 }
@@ -2255,6 +2334,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
 }
 function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
+  $('#taCall').addEventListener('click',e=>{if(e.target.closest('[data-call-yes]'))callAnswer();else if(e.target.closest('[data-call-no]'))callEnd('no')});
   $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick();
     if(!ta.trafficOn)tfHush();else if(ta.sound){const who=TF_CHARS[Math.random()*TF_CHARS.length|0];tfPlay(tfClip(who.id||who.lang,'passed',Math.random()*who.passed.length|0))}});
@@ -2784,6 +2864,7 @@ function openTimeAttack(){
   // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
   ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);ta.trafficOn=prefOn('garagemTaTraffic',true);
   ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
+  let snd=true;Object.defineProperty(ta,'sound',{configurable:true,get:()=>snd&&!CALL.quiet,set:v=>{snd=v}}); // na ligação, todo efeito do app se cala
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
   buildGauge();taOptionsUi();loadVoices();radarLoad();sfxLoad();
   try{ta.gaugeMini=localStorage.getItem('garagemTaGaugeMini')==='1'}catch(e){ta.gaugeMini=false}

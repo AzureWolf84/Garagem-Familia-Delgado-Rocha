@@ -27,7 +27,7 @@ async function show(m){
     if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},verify,bytes(m.s),b))return;
     p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))))}catch(e){return}
   if(!(p.n>lastN))return;lastN=p.n; // mensagem repetida ou antiga
-  if(p.end){live=false;if(carEl)carEl.classList.remove('run','brake');say(`Corrida encerrada em ${fmt(p.t||0)}`);return}
+  if(p.end){live=false;canCall=false;if(cs)hang('race');callUi();if(carEl)carEl.classList.remove('run','brake');say(`Corrida encerrada em ${fmt(p.t||0)}`);return}
   if(p.s0!==started){started=p.s0;trail.setLatLngs([])}
   live=true;last=Date.now();$('hud').hidden=false;$('sp').textContent=Number.isFinite(p.v)?Math.round(p.v):'--';$('tm').textContent=fmt(p.t||0);
   if(Number.isFinite(p.a)&&Number.isFinite(p.o)){
@@ -36,7 +36,7 @@ async function show(m){
       car=L.marker(ll,{icon:L.divIcon({className:'',html:carEl,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false}).addTo(map);map.setView(ll,16)}
     else{car.setLatLng(ll);if(!map.getBounds().pad(-.25).contains(ll))map.panTo(ll)}
   }
-  drawCar(p);say('Ao vivo');
+  drawCar(p);say('Ao vivo');canCall=!!p.l;callUi();
 }
 function connect(){
   ws=new WebSocket(base);joined=false;
@@ -46,12 +46,66 @@ function connect(){
     if(m.event==='phx_reply'&&m.payload.status==='ok'&&!joined){joined=true;wait=1000;see();clearInterval(eye);eye=setInterval(see,5000);if(!live&&!lastN)say('Aguardando a corrida começar')}
     else if(m.event==='phx_error'||m.event==='phx_close')ws.close();
     else if(m.event==='broadcast'&&m.payload.event==='pos')show(m.payload.payload||{});
+    else if(m.event==='broadcast'&&m.payload.event==='call')onCall(m.payload.payload||{});
   };
   ws.onclose=()=>{joined=false;clearInterval(beat);clearInterval(eye);say('Reconectando…');setTimeout(connect,wait);wait=Math.min(15000,wait*2)};
 }
+// --- ligação: o microfone fica desligado até a pessoa apertar Ligar. A voz vai direto ao celular de quem dirige; aqui só passa o pedido criptografado
+const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}],hex=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
+let canCall=false,cs='',cid='',pc=null,mic=null,snd=null,ringT=0,endT=0,lostT=0,since=0,note='',noteT=0,rang=false;
+const tell=t=>{note=t;clearTimeout(noteT);noteT=setTimeout(()=>{note='';callUi()},7000);callUi()};
+function callUi(){
+  const b=$('call'),s=$('callst');b.hidden=!canCall&&!cs;b.classList.toggle('on',!!cs);
+  const n=Math.floor((Date.now()-since)/1000);
+  b.textContent=!cs?'Ligar':cs==='talk'?`Encerrar ligação · ${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`:'Cancelar ligação';
+  s.textContent=note||(cs==='talk'?'Microfone ligado':cs==='join'?'Conectando…':cs==='ring'?(rang?'Tocando no carro…':'Chamando…'):canCall?'Microfone desligado':'');
+}
+async function cast(k,o={}){
+  const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify({k,id:cid,...o})))),out=new Uint8Array(12+ct.length);
+  out.set(iv);out.set(ct,12);push(topic,'broadcast',{type:'broadcast',event:'call',payload:{d:btoa(String.fromCharCode(...out)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}});
+}
+async function dial(){
+  if(cs||!canCall)return;const id=cid=hex(12);cs='ring';rang=false;note='';callUi();const mine=()=>cid===id&&!!cs;
+  try{
+    if(!navigator.mediaDevices||!window.RTCPeerConnection)throw 0;
+    const m=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    if(!mine()){m.getTracks().forEach(t=>t.stop());return}mic=m;
+  }catch(e){if(mine()){clean();tell('Libere o microfone para ligar')}return}
+  try{
+    const c=pc=new RTCPeerConnection({iceServers:ICE});mic.getTracks().forEach(t=>c.addTrack(t,mic));
+    c.ontrack=e=>{snd=snd||new Audio();snd.srcObject=e.streams[0]||new MediaStream([e.track]);snd.play().catch(()=>{})};
+    c.onconnectionstatechange=()=>{if(pc!==c)return;const s=c.connectionState;clearTimeout(lostT);
+      if(s==='connected'){clearTimeout(endT);if(cs!=='talk'){cs='talk';since=Date.now()}callUi()}
+      else if(s==='failed')hang('net');else if(s==='disconnected')lostT=setTimeout(()=>hang('net'),8000)};
+    await c.setLocalDescription(await c.createOffer());
+    await new Promise(r=>{if(c.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);c.addEventListener('icegatheringstatechange',()=>{if(c.iceGatheringState==='complete'){clearTimeout(t);r()}})});
+    if(!mine())return;const sdp=c.localDescription.sdp,ring=()=>cast('ring',{sdp});
+    ring();ringT=setInterval(ring,3000);endT=setTimeout(()=>hang('miss'),35000);
+  }catch(e){if(mine())hang('net')}
+}
+function clean(){
+  clearInterval(ringT);clearTimeout(endT);clearTimeout(lostT);if(pc){pc.onconnectionstatechange=null;pc.close()}if(mic)mic.getTracks().forEach(t=>t.stop());if(snd){snd.pause();snd.srcObject=null}
+  pc=mic=snd=null;cs='';callUi();
+}
+const WHY={miss:'Não atendeu',net:'A ligação não conectou: a rede não permitiu',no:'Ligação encerrada',peer:'Ligação encerrada',end:'Ligação encerrada',race:'A corrida terminou',busy:'Já está em outra ligação',off:'Quem dirige não está recebendo ligações',mic:'O microfone do carro não está liberado'};
+function hang(why,remote){if(!cs)return;if(!remote)cast('end',{why});const talked=cs==='talk';clean();tell(why==='net'&&talked?'A ligação caiu':WHY[why]||WHY.end)}
+async function onCall(m){
+  if(!cs)return;let p;try{const b=bytes(m.d);
+    if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},verify,bytes(m.s),b))return; // só vale o que quem dirige assinou
+    p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))))}catch(e){return}
+  if(!cs||p.id!==cid)return;
+  if(p.k==='ringing'){rang=true;callUi()}
+  else if(p.k==='end')hang(p.why,true);
+  else if(p.k==='answer'&&cs==='ring'&&pc&&pc.signalingState==='have-local-offer'){
+    cs='join';clearInterval(ringT);clearTimeout(endT);endT=setTimeout(()=>hang('net'),20000);callUi();
+    try{await pc.setRemoteDescription({type:'answer',sdp:p.sdp})}catch(e){hang('net')}
+  }
+}
+$('call').addEventListener('click',()=>{if(cs)hang('no');else dial()});
+setInterval(()=>{if(cs)callUi()},500);
 document.addEventListener('visibilitychange',see);
 setInterval(()=>{if(live&&Date.now()-last>8000)say(`Sem sinal há ${Math.round((Date.now()-last)/1000)} s`)},2000);
-Promise.all([crypto.subtle.importKey('raw',bytes(k),'AES-GCM',false,['decrypt']),crypto.subtle.importKey('raw',bytes(pk),{name:'ECDSA',namedCurve:'P-256'},false,['verify'])])
+Promise.all([crypto.subtle.importKey('raw',bytes(k),'AES-GCM',false,['encrypt','decrypt']),crypto.subtle.importKey('raw',bytes(pk),{name:'ECDSA',namedCurve:'P-256'},false,['verify'])])
   .then(([a,b])=>{key=a;verify=b;connect()},()=>say('Link inválido'));
 window.addEventListener('hashchange',()=>location.reload());
 })();

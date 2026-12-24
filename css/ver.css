@@ -9,3 +9,8 @@ header{display:flex;gap:10px;justify-content:space-between;align-items:center;pa
 .attr{align-self:flex-end;font-size:10px;color:#8cc4ff;padding:2px 6px}
 .gh{display:grid;place-items:center;width:60px;height:60px}
 .gh-car{display:grid;place-items:center}
+#callbar{display:flex;flex-direction:column;align-items:center;gap:4px;padding:0 14px 10px}
+#callbar:not(:has(button:not([hidden]))):has(span:empty){display:none}
+#call{width:100%;max-width:420px;min-height:56px;border:0;border-radius:16px;background:#0b7a3b;color:#fff;font:800 18px system-ui,Roboto,sans-serif}
+#call.on{background:#c4161d}#call[hidden]{display:none}
+#callst{font-size:14px;color:#cfe6ff}

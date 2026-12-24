@@ -1271,3 +1271,19 @@ path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPul
 .eg-fx{pointer-events:none}
 .gh.me.curando::after{content:'';position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px 0 0 -55px;background:url(../fx/cura-carro.png) center/contain no-repeat;pointer-events:none}
 #taGauge.charge{filter:drop-shadow(0 0 14px #39ff88)}
+
+/* ===== 4.11.0: ligação de voz ===== */
+.ta-call{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);z-index:12;width:min(340px,88vw);padding:16px;border-radius:20px;background:rgba(2,12,24,.96);border:3px solid #39ff88;color:#fff;text-align:center;box-shadow:0 0 26px rgba(57,255,136,.55)}
+.ta-call[hidden],.ta-call [hidden]{display:none}
+.ta-call b{display:block;font-size:22px;line-height:1.2}.ta-call small{display:block;margin-top:4px;font-size:14px;color:#cfe6ff}
+.ta-call-b{display:flex;gap:12px;margin-top:14px}
+.ta-call button{flex:1;min-height:64px;border:0;border-radius:16px;font-size:19px;font-weight:800;color:#fff}
+.ta-call .yes{background:#0b7a3b}.ta-call .no{background:#c4161d}
+.ta-call[data-st="ring"]{animation:callRing 1s ease-in-out infinite alternate}
+@keyframes callRing{to{box-shadow:0 0 46px rgba(57,255,136,.95)}}
+.ta-call[data-st="talk"],.ta-call[data-st="join"]{display:flex;align-items:center;gap:12px;text-align:left;padding:10px 12px;top:calc(env(safe-area-inset-top) + 250px);transform:translateX(-50%)}
+.ta-call[data-st="talk"]>div:first-child,.ta-call[data-st="join"]>div:first-child{flex:1;min-width:0}
+.ta-call[data-st="talk"] b,.ta-call[data-st="join"] b{font-size:17px}.ta-call[data-st="talk"] small{font-size:12px}
+.ta-call[data-st="talk"] .ta-call-b,.ta-call[data-st="join"] .ta-call-b{margin:0}.ta-call[data-st="talk"] button,.ta-call[data-st="join"] button{min-height:52px;padding:0 14px;font-size:16px}
+@media (orientation:landscape){.ta-call[data-st="talk"],.ta-call[data-st="join"]{top:calc(env(safe-area-inset-top) + 96px)}.ta-call{top:46%}}
+@media (prefers-reduced-motion:reduce){.ta-call{animation:none!important}}
