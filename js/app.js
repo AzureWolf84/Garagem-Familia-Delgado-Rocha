@@ -769,7 +769,7 @@ function loadVector(){
   return js('js/vendor/maplibre-gl-csp.js?v=5.24.2').then(()=>window.maplibregl?js('js/vendor/leaflet-maplibre-gl.js?v=0.1.4'):null);
 }
 // dia e noite: automático pela posição do sol, ou fixo pela escolha. À noite o mapa escurece e os carros acendem os faróis
-const LIGHTS=[['auto','Automático'],['day','Dia'],['night','Noite']];
+const LIGHTS=[['auto','Auto'],['day','Dia'],['night','Noite']];
 const lightPref=()=>{let v;try{v=localStorage.getItem('garagemTaLight')}catch(e){}return LIGHTS.some(x=>x[0]===v)?v:'auto'};
 function nightNow(){const v=lightPref();if(v!=='auto')return v==='night';const p=ta.mapCenter||(ta.lastFix?[ta.lastFix.lat,ta.lastFix.lon]:[]);return window.GFMap.isNight(p[0],p[1])}
 function applyLight(){
@@ -2382,10 +2382,15 @@ function installV38(){
 
 // ===== 4.0.0: tolerância, carro do motorista, vozes e campeonatos =====
 function spendTol(x){
-  if(ta.tol>=1)return;const antes=tolStage(ta.tol||0);ta.tol=Math.min(1,(ta.tol||0)+x);
-  const agora=tolStage(ta.tol);if(agora>antes){sfxStop();if(agora<3)sfxPlay(agora===1?'w25':'w5')} // se pular um estágio, só o mais grave toca
-  if(ta.tol>=1)say('empty',4);
-  if(ta.tol>=1)notify(ta.champ?`Tolerância esgotada: −${CUP_PEN} pontos nesta etapa.`:'Tolerância esgotada: este tempo ficará em vermelho no ranking.');
+  if(ta.tol>=1)return;const antes=tolStage(ta.tol||0);
+  let novo=Math.min(1,(ta.tol||0)+x);if(antes<2&&novo>.95)novo=.95; // a faixa de 5% dura menos que um intervalo do GPS: a barra para nela uma vez, para o aviso tocar
+  ta.tol=novo;
+  const agora=tolStage(ta.tol);if(agora>antes&&agora<3){sfxStop();sfxPlay(agora===1?'w25':'w5')}
+  if(ta.tol>=1){
+    const a=sfxAudio('w5'),vazia=()=>{if(ta.tol>=1&&ta.state==='running'){sfxStop();say('empty',4)}};
+    if(a&&!a.paused&&!a.ended)a.addEventListener('ended',vazia,{once:true});else vazia(); // a fala de barra vazia espera o aviso de 5% terminar
+    notify(ta.champ?`Tolerância esgotada: −${CUP_PEN} pontos nesta etapa.`:'Tolerância esgotada: este tempo ficará em vermelho no ranking.');
+  }
 }
 
 // --- carro do motorista ---

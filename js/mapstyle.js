@@ -63,7 +63,8 @@ function add(L,map,{night=false,onError,onLoad}={}){
   let noite=!!night,gl=null,plano=null,ok=false,erros=0;
   const api={setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
   el.classList.toggle('noite',noite);map.options.maxZoom=19;
-  const cair=()=>{if(plano)return;if(gl){try{gl.remove()}catch(e){}gl=null}plano=raster()};
+  const vivo=()=>!!map._mapPane&&el.isConnected; // o mapa pode ter sido fechado antes de a falha chegar
+  const cair=()=>{if(plano||!vivo())return;if(gl){try{gl.remove()}catch(e){}gl=null}plano=raster()};
   const ml=window.maplibregl;
   if(!ml||!L.maplibreGL||!temGL()){cair();return api}
   try{

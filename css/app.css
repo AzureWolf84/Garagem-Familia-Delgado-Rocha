@@ -1301,3 +1301,23 @@ path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPul
 #taLightBtn small{margin-left:4px;opacity:.85}
 .ta-map .maplibregl-canvas,.track-map .maplibregl-canvas,.rp-map .maplibregl-canvas{outline:0}
 #timeAttack[data-map="on"] .ta-attrib,#timeAttack[data-state="running"] .ta-attrib{width:auto;white-space:nowrap;padding-right:8px}
+
+/* ===== 4.11.0: celular deitado em primeiro lugar. O que não couber rola, com a barra à vista ===== */
+@media (orientation:landscape){
+  #timeAttack[data-state="idle"] .ta-stage.ta-land .ta-options{min-height:0;max-height:100%;overflow-y:auto;overscroll-behavior:contain;justify-content:flex-start;scrollbar-width:thin;scrollbar-color:#38d6ff rgba(2,12,24,.6);touch-action:pan-y}
+  #timeAttack[data-state="idle"] .ta-stage.ta-land .ta-options>*{flex:0 0 auto}
+  #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-options{top:calc(112px + env(safe-area-inset-top,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px));max-height:none;align-self:stretch;height:auto;padding-right:8px;width:min(350px,46cqw)}
+  #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid{gap:4px}
+  #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid>*{min-height:34px}
+  #timeAttack .sheet{max-height:calc(100dvh - 10px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+}
+@media (orientation:landscape) and (max-height:520px){
+  #taLimitSheet .lp-grid{grid-template-columns:repeat(10,minmax(0,1fr))}
+  #timeAttack .sheet{padding-block:10px}
+}
+@media (orientation:landscape) and (max-width:760px){
+  #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid>*{font-size:10.5px;padding-inline:6px;gap:4px}
+  #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid .ic{display:none}
+  #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid .knob{flex:0 0 26px;width:26px;height:16px}
+  #timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid .knob::after{width:10px;height:10px}
+}
