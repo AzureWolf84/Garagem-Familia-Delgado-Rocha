@@ -3,9 +3,9 @@
 //  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
 //    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
 //  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
-const CACHE = 'garagem-v4-9-4';
+const CACHE = 'garagem-v4-9-5';
 const SHELL = [
-  './', './index.html', './ver.html', './css/ver.css?v=4.9.4', './js/ver.js?v=4.9.4', './css/app.css?v=4.9.4', './js/app.js?v=4.9.4', './js/cars.js?v=4.9.4', './css/cars.css?v=4.9.4', './js/theme-boot.js?v=4.9.4', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
+  './', './index.html', './ver.html', './css/ver.css?v=4.9.5', './js/ver.js?v=4.9.5', './css/app.css?v=4.9.5', './js/app.js?v=4.9.5', './js/cars.js?v=4.9.5', './css/cars.css?v=4.9.5', './js/theme-boot.js?v=4.9.5', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
   './audio/acima-1.mp3', './audio/acima-2.mp3', './audio/acima-3.mp3', './audio/acima-4.mp3', './audio/acima-5.mp3', './audio/atras-1.mp3', './audio/atras-2.mp3', './audio/pos-1.mp3', './audio/pos-2.mp3', './audio/pos-3.mp3', './audio/voando-1.mp3', './audio/voando-2.mp3', './audio/voando-3.mp3', './audio/tolerancia-vazia.mp3', './audio/final-bom.mp3', './audio/final-ruim.mp3', './audio/corrida-cancelada.mp3', './pistas/fundo.jpg', './pistas/c1.webp', './pistas/c2.webp', './pistas/c3.webp'
 ];
@@ -18,10 +18,11 @@ self.addEventListener('install', event => {
     .then(() => Promise.all(['./audio/tema-menu.mp3', './audio/tema-fim.mp3', './radares/base.json', './audio/largada.mp3', ...TF_AUDIO].map(u => cache.add(u).catch(() => {}))))).then(() => self.skipWaiting()));
 });
 
+// Só apaga caches da própria Garagem: outros apps do mesmo endereço (ex.: Registro de Ponto) dividem o mesmo armazenamento.
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE && !k.startsWith('garagem-vias')).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('garagem-') && k !== CACHE && !k.startsWith('garagem-vias')).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
