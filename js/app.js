@@ -637,7 +637,7 @@ function psMap(tr,w,h){
 function psCard(pi,slot,all){
   const L=PS_SLOTS[slot],st=pistaStats(pi),b=st.best,words=pi.name.trim().split(/\s+/),last=words.length>1?words.pop():'';
   const best=b?`<i>1º lugar ${fmtDur(b.durationMs)}${b.player?' –':''}</i>${b.player?`<i>${esc(b.player)}</i>`:''}`:'<i>Sem tempos</i>';
-  return `<div class="ps-card" data-pista="${esc(pi.id)}" data-ps-front="${slot}"><img src="pistas/${L.img}.webp" alt="" style="${psBox(...L.card)}">
+  return `<div class="ps-card" data-pista="${esc(pi.id)}" data-ps-front="${slot}" style="transform-origin:${L.card[0]+L.card[2]/2}px ${L.card[1]+L.card[3]/2}px"><img src="pistas/${L.img}.webp" alt="" style="${psBox(...L.card)}">
   <div class="ps-name ps-fit" style="${psBox(L.name[0]-190,L.name[1]-32,380)}"><span>${esc(words.join(' '))}${last?` <em>${esc(last)}</em>`:''}</span></div>
   <div class="ps-rib" style="${psBox(L.rib[0]-130,L.rib[1]-21,260)}">${isReverse(pi,all)?'Reverso':'Completa'}</div>
   <div class="ps-map" style="${psBox(...L.map)}">${psMap(runTrack(pi),L.map[2],L.map[3])}</div>
@@ -655,8 +655,12 @@ function renderPistaScreen(){
   $$('#psCards .ps-fit').forEach(d=>{const items=d.querySelector('i')?[...d.querySelectorAll('i')]:[d.firstElementChild];items.forEach(x=>{const w=x.offsetWidth,max=d.clientWidth-4;if(w>max)x.style.transform=`scaleX(${(max/w).toFixed(3)})`})});
 }
 function fitPistaScreen(){ // a arte é horizontal: com o aparelho em pé, a tela inteira gira para ocupar o espaço
-  const r=$('#pistaScreen');if(r.hidden)return;const W=r.clientWidth,H=r.clientHeight,turn=H>W,s=turn?Math.min(H/1600,W/900):Math.min(W/1600,H/900);
-  $('#psStage').style.transform=`translate(-50%,-50%) ${turn?'rotate(90deg) ':''}scale(${s})`;
+  const r=$('#pistaScreen');if(r.hidden)return;const W=r.clientWidth,H=r.clientHeight,turn=H>W,long=turn?H:W,short=turn?W:H;
+  // ocupa a tela toda: corta no máximo 25 px da arte em cima e embaixo (título e botões ficam) e estica o fundo até 30%
+  let sx,sy;
+  if(long/short>16/9){sy=Math.min(short/850,long/1600);sx=Math.min(long/1600,sy*1.3)}else{sx=long/1600;sy=Math.min(short/900,sx*1.25)}
+  const st=$('#psStage');st.style.transform=`translate(-50%,-50%) ${turn?'rotate(90deg) ':''}scale(${sx},${sy})`;
+  st.style.setProperty('--ux',(Math.min(sx,sy)/sx).toFixed(4));st.style.setProperty('--uy',(Math.min(sx,sy)/sy).toFixed(4)); // os cartões não deformam
 }
 function closePistaScreen(){const r=$('#pistaScreen');if(r)r.hidden=true}
 function openPistaPicker(){
