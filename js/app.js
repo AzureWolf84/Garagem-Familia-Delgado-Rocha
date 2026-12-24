@@ -483,11 +483,10 @@ const placeNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 const runDate=r=>isoDate(new Date(r.startAt));
 // --- recordes: os 10 melhores tempos de cada trajeto, com nome; os 3 primeiros com percurso gravado viram fantasmas ---
 const TOP_N=10,PLAYER_KEY='garagemTaPlayer';
-// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +5 km/h esvazia em 20 s, +20 km/h em 5 s
-const TOL_BUDGET=100;
-// 4.5.0: margem de 30% acima do limite da via antes de contar como excedido (voz, barra, marcação em vermelho e fantasmas).
-// Os avisos de radar não usam a margem: o radar fiscaliza o limite real.
-const OVER_MARGIN=.3,overAt=lim=>lim*(1+OVER_MARGIN);
+// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +5 km/h esvazia em 26 s, +20 km/h em 6,5 s
+const TOL_BUDGET=130; // 4.9.4: os 30% de margem são na lentidão do esvaziamento, não no limite
+// 4.9.4: o limite não tem tolerância. Passou do limite (pelo número que o velocímetro mostra, já arredondado), a barra começa a gastar.
+const overAt=lim=>lim+.5;
 // campeonatos: cada um abre quando o anterior termina; o Bronze, quando uma pista tem 10 fantasmas
 const CUPS=[{id:'bronze',name:'Bronze',n:3},{id:'prata',name:'Prata',n:4},{id:'ouro',name:'Ouro',n:5},{id:'platina',name:'Platina',n:10}];
 const CUP_PTS=[10,8,7,6,5],CUP_PEN=2,CUP_GHOSTS=10,CAR_KEY='garagemTaCar';
@@ -582,7 +581,7 @@ function pistaStats(pi){
 }
 function pistaCard(pi,picker){
   const st=pistaStats(pi),b=st.best;
-  const info=b?`1º lugar ${fmtDur(b.durationMs)}${b.player?' · '+esc(b.player):''}${isOver(b)?' <b class="over-txt">✖ acima do limite</b>':isClean(b)?` <b class="clean-txt">★ dentro ${wasFast(b)?'da tolerância':'da margem'}</b>`:''}`:'Sem tempos';
+  const info=b?`1º lugar ${fmtDur(b.durationMs)}${b.player?' · '+esc(b.player):''}${isOver(b)?' <b class="over-txt">✖ acima do limite</b>':isClean(b)?` <b class="clean-txt">★ dentro ${wasFast(b)?'da tolerância':'do limite'}</b>`:''}`:'Sem tempos';
   const acts=picker?`<button type="button" class="btn small primary" data-pista-arm="${esc(pi.id)}">${ta.pistaId===pi.id?'Selecionada':'Correr'}</button>`
     :`<button type="button" class="btn small primary" data-pista-run="${esc(pi.id)}">Correr</button><button type="button" class="btn small" data-pista-top="${esc(pi.id)}">Top 10</button><button type="button" class="btn small" data-pista-name="${esc(pi.id)}">Renomear</button><button type="button" class="btn small danger" data-pista-del="${esc(pi.id)}">Excluir</button>`;
   return `<div class="pista" data-pista="${esc(pi.id)}">${shapeSvg(runTrack(pi))}<div class="pista-info"><strong>${esc(pi.name)}</strong><small>${esc(pi.from)} → ${esc(pi.to)}${pi.km?` · ${fmtKm(pi.km)} km`:''}</small><small>${info}</small><small>${st.n} tempo(s) · ${st.clean} dentro do limite · ${st.over} acima</small></div><div class="pista-actions">${acts}</div></div>`;
@@ -1142,8 +1141,7 @@ async function abortTa(){
 function setGaugeMini(on){ta.gaugeMini=!!on;try{localStorage.setItem('garagemTaGaugeMini',on?'1':'0')}catch(e){}const r=$('#timeAttack');if(r)r.dataset.gauge=on?'mini':'full';updateGauge()}
 function updateGauge(force){
   if(!$('#taGauge')||!$('#gSpeed'))return;
-  const sp=ta.speed,lim=currentLimit(),over=lim&&Number.isFinite(sp)&&sp>overAt(lim.value),warn=lim&&Number.isFinite(sp)&&!over&&sp>lim.value+1;
-  $('#taGauge').classList.toggle('warn',!!warn);
+  const sp=ta.speed,lim=currentLimit(),over=lim&&Number.isFinite(sp)&&sp>overAt(lim.value);
   const v=Number.isFinite(sp)?sp:0;
   $('#gNeedle').style.transform=`rotate(${-gAng(v)}deg)`;
   const spTxt=Number.isFinite(sp)?String(Math.round(sp)):'--';$('#gSpeed').textContent=spTxt;$('#gSpeed').style.fontSize=spTxt.length>=3?'32px':'40px';
@@ -1183,7 +1181,7 @@ function speedOnFix(fix,c){
   // com a velocidade medida pelo próprio GPS (Doppler) não há suavização: ela atrasaria o aviso
   const own=Number.isFinite(c.speed)&&c.speed>=0;ta.speed=!own&&Number.isFinite(ta.speed)?ta.speed*0.4+kmh*0.6:kmh;
   if(kmh>=5){if(Number.isFinite(c.heading))ta.head=c.heading;else if(prev&&haversine(prev,fix)>4){const k=Math.PI/180,dl=(fix.lon-prev.lon)*k,y1=Math.sin(dl)*Math.cos(fix.lat*k),x1=Math.cos(prev.lat*k)*Math.sin(fix.lat*k)-Math.sin(prev.lat*k)*Math.cos(fix.lat*k)*Math.cos(dl);ta.head=(Math.atan2(y1,x1)/k+360)%360}}
-  const lm=currentLimit();if(lm&&ta.speedAt&&ta.speed>overAt(lm.value)){const dtO=Math.min(5,(Date.now()-ta.speedAt)/1000);ta.overSec+=dtO;spendTol((ta.speed-overAt(lm.value))*dtO/TOL_BUDGET);ta.overMax=Math.max(ta.overMax,ta.speed-lm.value);if(ta.speed>(ta.overPeak||0)){ta.overPeak=ta.speed;ta.overLim=lm.value}}
+  const lm=currentLimit();if(lm&&ta.speedAt&&ta.speed>overAt(lm.value)){const dtO=Math.min(5,(Date.now()-ta.speedAt)/1000);ta.overSec+=dtO;spendTol((Math.round(ta.speed)-lm.value)*dtO/TOL_BUDGET);ta.overMax=Math.max(ta.overMax,ta.speed-lm.value);if(ta.speed>(ta.overPeak||0)){ta.overPeak=ta.speed;ta.overLim=lm.value}}
   ta.speedAt=Date.now();
   if(c.accuracy<=25&&ta.speed>(ta.maxSpeed||0))ta.maxSpeed=ta.speed;
   checkSpeedAlert();
@@ -1240,7 +1238,7 @@ function limitSource(){
 function openLimitPicker(){
   const lim=currentLimit();
   const box=$('#taLimitSheet');
-  box.innerHTML=`<div class="sheet"><h2>Limite da via</h2><p class="lp-note" id="lpSource">${esc(limitSource())}</p><p class="lp-note">A placa da via sempre prevalece. A voz toca quando a velocidade passa 30% acima do limite escolhido; radar avisa no limite real.</p><div class="lp-grid">${LIMIT_VALUES.map(v=>`<button type="button" data-limit="${v}" class="${lim&&lim.src==='manual'&&lim.value===v?'sel':''}"><span>${v}</span></button>`).join('')}</div><div class="lp-actions"><button type="button" class="btn" data-limit="sound" id="lpSound">Vozes: ${ta.sound?'ligado':'desligado'}</button>${ta.useMap?`<button type="button" class="btn" data-limit="gauge" id="lpGauge">${ta.gaugeMini?'Velocímetro completo':'Minimizar velocímetro'}</button>`:''}<button type="button" class="btn" data-limit="download">Gravar limites da região (≈6 MB)</button>${ta.limitOnline?'<button type="button" class="btn" data-limit="auto">Automático (OpenStreetMap)</button>':''}<button type="button" class="btn" data-limit="none">Sem limite</button></div></div>`;
+  box.innerHTML=`<div class="sheet"><h2>Limite da via</h2><p class="lp-note" id="lpSource">${esc(limitSource())}</p><p class="lp-note">A placa da via sempre prevalece. Passou do limite escolhido, a voz toca e a barra de tolerância começa a gastar.</p><div class="lp-grid">${LIMIT_VALUES.map(v=>`<button type="button" data-limit="${v}" class="${lim&&lim.src==='manual'&&lim.value===v?'sel':''}"><span>${v}</span></button>`).join('')}</div><div class="lp-actions"><button type="button" class="btn" data-limit="sound" id="lpSound">Vozes: ${ta.sound?'ligado':'desligado'}</button>${ta.useMap?`<button type="button" class="btn" data-limit="gauge" id="lpGauge">${ta.gaugeMini?'Velocímetro completo':'Minimizar velocímetro'}</button>`:''}<button type="button" class="btn" data-limit="download">Gravar limites da região (≈6 MB)</button>${ta.limitOnline?'<button type="button" class="btn" data-limit="auto">Automático (OpenStreetMap)</button>':''}<button type="button" class="btn" data-limit="none">Sem limite</button></div></div>`;
   box.classList.add('open');
   setTimeout(()=>{const b=box.querySelector('button');b&&b.focus()},30);
 }
@@ -2854,7 +2852,7 @@ async function saveTaRun(){
 const isOver=r=>!!r&&(Number.isFinite(r.tol)?r.tol>=1:r.overSec>=3);
 const wasFast=r=>!!r&&!isOver(r)&&r.overSec>=3; // passou do limite, mas a barra não esvaziou
 const isClean=r=>!!r&&!isOver(r)&&r.limPct>=80; // selo positivo só com limite conhecido em 80% do tempo ou mais
-const overBadge=r=>isOver(r)?`<em class="hs-flag over">✖ ULTRAPASSOU O LIMITE · ${fmtDur(r.overSec*1000)}${r.overMax?` · até +${Math.round(r.overMax)} km/h`:''}</em>`:isClean(r)?`<em class="hs-flag ok">★ DENTRO ${wasFast(r)?`DA TOLERÂNCIA · ${Math.round(r.tol*100)}% usada`:'DA MARGEM'}</em>`:'<em class="hs-flag nd">Limite não verificado</em>';
+const overBadge=r=>isOver(r)?`<em class="hs-flag over">✖ ULTRAPASSOU O LIMITE · ${fmtDur(r.overSec*1000)}${r.overMax?` · até +${Math.round(r.overMax)} km/h`:''}</em>`:isClean(r)?`<em class="hs-flag ok">★ DENTRO ${wasFast(r)?`DA TOLERÂNCIA · ${Math.round(r.tol*100)}% usada`:'DO LIMITE'}</em>`:'<em class="hs-flag nd">Limite não verificado</em>';
 const trackOpts=r=>({from:r.from,to:r.to,over:isOver(r)||wasFast(r),startAt:Date.parse(r.startAt)});
 function overStretches(tr){
   const out=[];let c=null;

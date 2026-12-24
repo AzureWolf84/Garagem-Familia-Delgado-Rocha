@@ -23,3 +23,4 @@ Novidades da 4.9.0
 - Falas dos carrinhos: geradas com Kokoro-82M (Apache 2.0) e, no alemao, Piper thorsten (dados CC0).
 - Playlists do YouTube tocam em ordem aleatoria, a partir de uma faixa sorteada.
 - Largada: audio/largada.mp3 (voz gerada com Kokoro-82M) toca ao iniciar quando nenhum audio proprio foi escolhido em Efeitos.
+- Limite de velocidade sem tolerancia: passou do limite, a barra comeca a gastar; ela esvazia 30% mais devagar (5 km/h acima: 26 s; 20 km/h acima: 6,5 s).
