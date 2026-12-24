@@ -13,9 +13,10 @@ function art(m,c,kind='r'){
   const h=LEN[kind][m],top=36-h/2,end=36+h/2,src=`cars/${kind}${m}-${c}.webp`,img=`<image href="${src}" x="0" y="0" width="40" height="72"/>`;
   const smoke=`<g class="gc-smoke"><circle cx="13" cy="${end+8}" r="2.6"/><circle cx="27" cy="${end+8}" r="2.6"/></g>`;
   const lights=`<rect class="gc-tail" x="9" y="${end-3.6}" width="6" height="2.4" rx="1"/><rect class="gc-tail" x="25" y="${end-3.6}" width="6" height="2.4" rx="1"/><circle class="gc-blink l" cx="7" cy="${top+6}" r="2.6"/><circle class="gc-blink l" cx="7" cy="${end-4}" r="2.6"/><circle class="gc-blink r" cx="33" cy="${top+6}" r="2.6"/><circle class="gc-blink r" cx="33" cy="${end-4}" r="2.6"/>`;
-  if(kind==='t')return `<ellipse class="gc-shadow" cx="21.5" cy="38" rx="15" ry="${h/2}"/>${smoke}${img}${lights}`;
+  const beam=`<g class="gc-beam"><path d="M11 ${top+6}L-12 ${top-44}Q4 ${top-50} 19 ${top-44}zM29 ${top+6}L21 ${top-44}Q36 ${top-50} 52 ${top-44}z"/></g>`;
+  if(kind==='t')return `${beam}<ellipse class="gc-shadow" cx="21.5" cy="38" rx="15" ry="${h/2}"/>${smoke}${img}${lights}`;
   const id=`gcm${++uid}`,fire=x=>`<image class="gc-fire" href="fx/fogo.png" x="${x-7}" y="${end-5}" width="14" height="28"/>`;
-  return `<ellipse class="gc-neon" cx="20" cy="36" rx="22" ry="${h/2+4}"/><g class="gc-beam"><path d="M11 ${top+5}L-3 ${top-30}H16zM29 ${top+5}L24 ${top-30}H43z"/></g>${smoke}${fire(13.5)}${fire(26.5)}<ellipse class="gc-shadow" cx="21.5" cy="38" rx="15" ry="${h/2-2}"/>${img}<mask id="${id}" style="mask-type:alpha">${img}</mask><g mask="url(#${id})"><g class="gc-sweep"><path d="M-6 0h9L-7 14h-9z"/><path d="M6 0h3L-1 14h-3z"/></g></g>${lights}`;
+  return `<ellipse class="gc-neon" cx="20" cy="36" rx="22" ry="${h/2+4}"/>${beam}${smoke}${fire(13.5)}${fire(26.5)}<ellipse class="gc-shadow" cx="21.5" cy="38" rx="15" ry="${h/2-2}"/>${img}<mask id="${id}" style="mask-type:alpha">${img}</mask><g mask="url(#${id})"><g class="gc-sweep"><path d="M-6 0h9L-7 14h-9z"/><path d="M6 0h3L-1 14h-3z"/></g></g>${lights}`;
 }
 window.GFCars={COLORS:CAR_COLORS,CARS,art};
 })();

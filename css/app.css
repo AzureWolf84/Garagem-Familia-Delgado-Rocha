@@ -421,7 +421,7 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta[data-state]:not([data-state="idle"]) .ta-note,.ta[data-map="on"] .ta-note{display:none}
 .ta-map{position:absolute;inset:0;z-index:0;display:none;background:#0b1622}
 .ta[data-map="on"] .ta-map{display:block}
-.ta-map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.8)}
+.ta-map.noite:not(.mv) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.8)}
 .ta-map .leaflet-container{background:#0b1622;font:inherit}
 .ta-top,.ta-main,.ta-actions{position:relative;z-index:2}
 .ta-switch{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:6px 8px 6px 14px;border-radius:999px;border:1px solid rgba(150,210,255,.4);background:rgba(255,255,255,.08);color:#eaf6ff;font-weight:800;font-size:14px}
@@ -675,7 +675,7 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .track-map{position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--line);margin-top:12px}
 .track-map[hidden]{display:none}
 .track-map-el{height:300px;z-index:0;background:var(--surface-3)}
-[data-theme="dark"] .track-map .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.92) saturate(.8)}
+.noite:not(.mv) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.92) saturate(.8)}
 .track-map-c{position:absolute;right:0;bottom:0;z-index:2;padding:1px 6px;font-size:10px;background:rgba(255,255,255,.85);color:#123}
 .track-map-c a{color:#0a5ad0}
 .track-view.with-map .track-svg{display:none}
@@ -1296,3 +1296,8 @@ path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPul
 #timeAttack[data-state="running"] .ta-btn.stop small{font-size:calc(var(--u)*10);letter-spacing:0}
 /* com música escolhida, antes da largada, o título cabe em uma linha ao lado do tocador */
 #timeAttack:not([data-state="running"])[data-music="on"] .ta-stage:not(.ta-land) .ta-head strong{font-size:clamp(10px,2.65vw,14px);white-space:nowrap;letter-spacing:0;padding-left:10px}
+
+/* 4.11.0: mapa vetorial dia e noite */
+#taLightBtn small{margin-left:4px;opacity:.85}
+.ta-map .maplibregl-canvas,.track-map .maplibregl-canvas,.rp-map .maplibregl-canvas{outline:0}
+#timeAttack[data-map="on"] .ta-attrib,#timeAttack[data-state="running"] .ta-attrib{width:auto;white-space:nowrap;padding-right:8px}

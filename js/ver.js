@@ -1,12 +1,14 @@
 // Página de quem assiste: recebe a posição criptografada, confere a assinatura, abre com a chave do link e desenha no mapa. Não grava nada.
 (()=>{'use strict';
-const $=id=>document.getElementById(id),base=document.querySelector('meta[name="aovivo"]').content;
+const $=id=>document.getElementById(id),wsBase=document.querySelector('meta[name="aovivo"]').content;
 const say=t=>{$('st').textContent=t};
 const [room,k,pk]=location.hash.slice(1).split('.');
-if(!base||!/^[0-9a-f]{32}$/.test(room||'')||!k||!pk){say('Link inválido ou incompleto');return}
+if(!wsBase||!/^[0-9a-f]{32}$/.test(room||'')||!k||!pk){say('Link inválido ou incompleto');return}
 const bytes=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const map=L.map('map',{attributionControl:false}).setView([-14.2,-51.9],4);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(map);
+// dia ou noite pela posição de quem dirige (sem ela, pelo relógio): à noite o mapa escurece e o carro acende os faróis
+let spot=[];const night=()=>window.GFMap.isNight(spot[0],spot[1]),base=window.GFMap.add(L,map,{night:night()});
+const light=()=>{const n=night();base.setNight(n);document.body.dataset.light=n?'night':'day'};light();setInterval(light,30000);
 const trail=L.polyline([],{color:'#38d6ff',weight:6}).addTo(map);
 const topic=`realtime:garagem-${room}`,me=[...crypto.getRandomValues(new Uint8Array(8))].map(b=>b.toString(16)).join('');
 let key,verify,ws,car=null,last=0,lastN=0,live=false,wait=1000,beat=0,eye=0,started=0,ref=1,joined=false;
@@ -31,7 +33,7 @@ async function show(m){
   if(p.s0!==started){started=p.s0;trail.setLatLngs([])}
   live=true;last=Date.now();$('hud').hidden=false;$('sp').textContent=Number.isFinite(p.v)?Math.round(p.v):'--';$('tm').textContent=fmt(p.t||0);
   if(Number.isFinite(p.a)&&Number.isFinite(p.o)){
-    const ll=[p.a,p.o];trail.addLatLng(ll);
+    const ll=[p.a,p.o];trail.addLatLng(ll);const primeira=!spot.length;spot=ll;if(primeira)light();
     if(!car){carEl=document.createElement('div');carEl.className='gh';carEl.innerHTML='<div class="gh-car"></div>';
       car=L.marker(ll,{icon:L.divIcon({className:'',html:carEl,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false}).addTo(map);map.setView(ll,16)}
     else{car.setLatLng(ll);if(!map.getBounds().pad(-.25).contains(ll))map.panTo(ll)}
@@ -39,7 +41,7 @@ async function show(m){
   drawCar(p);say('Ao vivo');canCall=!!p.l;callUi();
 }
 function connect(){
-  ws=new WebSocket(base);joined=false;
+  ws=new WebSocket(wsBase);joined=false;
   ws.onopen=()=>{push(topic,'phx_join',{config:{broadcast:{ack:false,self:false},presence:{enabled:false},private:false}});clearInterval(beat);beat=setInterval(()=>push('phoenix','heartbeat',{}),25000)};
   ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(x){return}
     if(m.topic!==topic)return;

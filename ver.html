@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="robots" content="noindex,nofollow">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' wss://dhtnoavslucsexzhnsud.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; worker-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://tiles.openfreemap.org https://tile.openstreetmap.org wss://dhtnoavslucsexzhnsud.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="aovivo" content="wss://dhtnoavslucsexzhnsud.supabase.co/realtime/v1/websocket?apikey=sb_publishable_fHd0MlvolJ-y_oaim7df8A_pV1ztfQE&amp;vsn=1.0.0">
 <title>Corrida ao vivo</title>
 <link rel="stylesheet" href="css/vendor/leaflet.css?v=1.9.4">
+<link rel="stylesheet" href="css/vendor/maplibre-gl.css?v=5.24.2">
 <link rel="stylesheet" href="css/cars.css?v=4.11.0">
 <link rel="stylesheet" href="css/ver.css?v=4.11.0">
 </head>
@@ -17,8 +18,11 @@
 <div id="map"></div>
 <div id="hud" hidden><span><b id="sp">--</b> km/h</span><span><b id="tm">0:00:00</b></span></div>
 <div id="callbar"><button type="button" id="call" hidden>Ligar</button><span id="callst" role="status"></span></div>
-<a class="attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+<a class="attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap · OpenFreeMap</a>
 <script src="js/vendor/leaflet.js?v=1.9.4"></script>
+<script src="js/vendor/maplibre-gl-csp.js?v=5.24.2"></script>
+<script src="js/vendor/leaflet-maplibre-gl.js?v=0.1.4"></script>
+<script src="js/mapstyle.js?v=4.11.0"></script>
 <script src="js/cars.js?v=4.11.0"></script>
 <script src="js/ver.js?v=4.11.0"></script>
 </body>

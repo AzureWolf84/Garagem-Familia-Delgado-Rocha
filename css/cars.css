@@ -30,11 +30,10 @@
 .gc-neon{fill:var(--gc);opacity:.6;filter:blur(5px);transform-box:fill-box;transform-origin:center;animation:gcNeon .7s ease-in-out infinite alternate}
 .gc-tail{fill:#ff2a2a;stroke:none;opacity:0}
 .brake .gc-tail{opacity:1;filter:drop-shadow(0 0 4px #ff2a2a)}
-.gc-beam{fill:#fff6b0;opacity:0}
+.gc-beam{fill:#fff6b0;opacity:0;pointer-events:none}
 .gc-fire{opacity:0;filter:drop-shadow(0 0 3px #ff9a1f)}
 .gc-sweep{fill:#fff;opacity:.75;animation:gcSweep 1.9s linear infinite}
 .gh.run .gc-fire,.rp-playing .gh .gc-fire,#timeAttack[data-state="running"] .gh:not(.me) .gc-fire{opacity:1}
-.gh.run .gc-beam,.rp-playing .gh .gc-beam,#timeAttack[data-state="running"] .gh:not(.me) .gc-beam{opacity:.28}
 .gh.run .gh-car svg,.rp-playing .gh .gh-car svg,.tf .gh-car svg{animation:gcShake .18s linear infinite alternate}
 .gh .gh-car svg,.tf .gh-car svg{transition:rotate .25s}
 .turn-l .gh-car svg{rotate:-12deg}.turn-r .gh-car svg{rotate:12deg}
@@ -44,3 +43,8 @@
 @keyframes gcSweep{0%{transform:translate(0,-18px)}55%,100%{transform:translate(34px,92px)}}
 @keyframes gcShake{from{translate:-.4px 0}to{translate:.4px 0}}
 @media (prefers-reduced-motion:reduce){.gc-neon,.gc-sweep,.gh-car svg{animation:none!important}.gc-fire,.gc-sweep{display:none}}
+/* faróis: só à noite, parado ou andando; lanternas traseiras acesas fracas */
+[data-light="night"] .gh .gc-beam{fill:#fff6b8;opacity:.8;filter:blur(1.5px) drop-shadow(0 0 4px #ffe96b);mix-blend-mode:screen}
+[data-light="night"] .tf .gc-beam{fill:#fff3a6;opacity:.32;filter:blur(1.5px)}
+[data-light="night"] .gh .gc-tail,[data-light="night"] .tf .gc-tail{opacity:.6}
+[data-light="night"] .brake .gc-tail{opacity:1}

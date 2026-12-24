@@ -758,10 +758,28 @@ function loadLeaflet(){
   TA_MAP.loading=new Promise((res,rej)=>{
     const l=document.createElement('link');l.rel='stylesheet';l.href='css/vendor/leaflet.css?v=1.9.4';document.head.appendChild(l);
     const s=document.createElement('script');s.src='js/vendor/leaflet.js?v=1.9.4';
-    s.onload=()=>window.L&&window.L.map?res():rej(new Error('Leaflet ausente'));s.onerror=()=>rej(new Error('falha ao carregar'));document.head.appendChild(s);
+    s.onload=()=>window.L&&window.L.map?loadVector().then(res):rej(new Error('Leaflet ausente'));s.onerror=()=>rej(new Error('falha ao carregar'));document.head.appendChild(s);
   }).catch(e=>{TA_MAP.loading=null;throw e});
   return TA_MAP.loading;
 }
+// mapa vetorial: se a biblioteca não carregar, GFMap usa a imagem comum
+function loadVector(){
+  const css=document.createElement('link');css.rel='stylesheet';css.href='css/vendor/maplibre-gl.css?v=5.24.2';document.head.appendChild(css);
+  const js=src=>new Promise(r=>{const s=document.createElement('script');s.src=src;s.onload=s.onerror=()=>r();document.head.appendChild(s)});
+  return js('js/vendor/maplibre-gl-csp.js?v=5.24.2').then(()=>window.maplibregl?js('js/vendor/leaflet-maplibre-gl.js?v=0.1.4'):null);
+}
+// dia e noite: automático pela posição do sol, ou fixo pela escolha. À noite o mapa escurece e os carros acendem os faróis
+const LIGHTS=[['auto','Automático'],['day','Dia'],['night','Noite']];
+const lightPref=()=>{let v;try{v=localStorage.getItem('garagemTaLight')}catch(e){}return LIGHTS.some(x=>x[0]===v)?v:'auto'};
+function nightNow(){const v=lightPref();if(v!=='auto')return v==='night';const p=ta.mapCenter||(ta.lastFix?[ta.lastFix.lat,ta.lastFix.lon]:[]);return window.GFMap.isNight(p[0],p[1])}
+function applyLight(){
+  const n=nightNow(),root=$('#timeAttack');if(!root)return;
+  if(root.dataset.light!==(n?'night':'day'))root.dataset.light=n?'night':'day';
+  if(TA_MAP.base)TA_MAP.base.setNight(n);
+  const b=$('#taLightBtn');if(b)b.querySelector('small').textContent=LIGHTS.find(x=>x[0]===lightPref())[1];
+}
+function cycleLight(){const i=LIGHTS.findIndex(x=>x[0]===lightPref());setPref2('garagemTaLight',LIGHTS[(i+1)%LIGHTS.length][0]);applyLight()}
+const setPref2=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 // 3.7.0: verificação de atualização do mapa. O OpenStreetMap informa (cabeçalho Last-Modified) quando desenhou a área;
 // o app mostra essa data e avisa quando ela mudou desde a última vez que você viu a mesma área. Respeita o cache do navegador
 // (que revalida sozinho quando a cópia vence), como pede a política de uso dos servidores do OpenStreetMap.
@@ -1022,9 +1040,7 @@ async function taMapOn(){
   const L=window.L,c=ta.mapCenter;
   const m=L.map($('#taMap'),{zoomControl:false,attributionControl:false,zoomSnap:.5,preferCanvas:true,worldCopyJump:false}).setView(c||[-14.2,-51.9],c?16:4);
   TA_MAP.tileErr=0;
-  const layer=L.tileLayer(TILE_URL,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'});
-  layer.on('tileerror',()=>{TA_MAP.tileErr++;updateTaView()});layer.on('tileload',()=>{if(TA_MAP.tileErr){TA_MAP.tileErr=0;updateTaView()}});
-  layer.addTo(m);
+  TA_MAP.base=window.GFMap.add(L,m,{night:nightNow(),onError:()=>{TA_MAP.tileErr++;updateTaView()},onLoad:()=>{if(TA_MAP.tileErr){TA_MAP.tileErr=0;updateTaView()}}});
   m.on('moveend',()=>{clearTimeout(TA_MAP.freshT);TA_MAP.freshT=setTimeout(checkMapFreshness,1500)});
   ta.map=m;ta.follow=true;
   ta.mapOutline=L.polyline([],{color:'#02111f',weight:11,opacity:.6,lineCap:'round',lineJoin:'round'}).addTo(m);
@@ -1037,7 +1053,7 @@ async function taMapOn(){
 function taMapOff(){
   tfStop();clearGhostMarkers();
   if(ta.map){try{ta.map.remove()}catch(e){}}
-  RAD.mk=[];RAD.drawn=null;NAV.line=NAV.end=null;ta.map=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
+  RAD.mk=[];RAD.drawn=null;NAV.line=NAV.end=null;ta.map=null;TA_MAP.base=null;ta.mapLine=ta.mapOutline=ta.mapMe=ta.meEl=null;TA_MAP.startMk=null;TA_MAP.tileErr=0;ta.follow=true;TA_MAP.fresh=null;TA_MAP.freshKey=null;TA_MAP.freshNotified=false;updateMapFresh();
   const r=$('#taRecenter');if(r)r.hidden=true;
 }
 function taMapFix(fix){
@@ -1347,6 +1363,7 @@ function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaS
 function taOptionsUi(){
   const b=$('#taLimitToggle');if(b){b.setAttribute('aria-checked',ta.limitOnline?'true':'false');b.classList.toggle('on',!!ta.limitOnline)}
   const gt=$('#taGhostToggle');if(gt){gt.setAttribute('aria-checked',ta.ghostsOn?'true':'false');gt.classList.toggle('on',!!ta.ghostsOn)}
+  applyLight();
   const tr=$('#taTrafficToggle');if(tr){tr.setAttribute('aria-checked',ta.trafficOn?'true':'false');tr.classList.toggle('on',!!ta.trafficOn)}
   const cb=$('#taCarBtn');if(cb){cb.hidden=!!ta.champ;const c=myCar();cb.querySelector('.car-mini').innerHTML=carSvg(c,14,25);cb.querySelector('.car-mini').style.setProperty('--gc',carColor(c));cb.querySelector('.car-name').textContent='Carro: '+CARS[c.m][0]}
   const cp=$('#taCupBtn');if(cp){cp.hidden=!!ta.champ;const st=champ().cur?'Em andamento':cupOpen('bronze')?'Liberado':'Bloqueado';cp.querySelector('small').textContent=st;cp.classList.toggle('locked',st==='Bloqueado')}
@@ -1759,7 +1776,7 @@ function trackSpeeds(pts){
   const v=sp.filter(Number.isFinite).sort((a,b)=>a-b),lo=v.length?v[Math.floor(v.length*.05)]:0,hi=v.length?v[Math.max(0,Math.ceil(v.length*.95)-1)]:0;
   return {sp,lo,hi,col:x=>(!Number.isFinite(x)||hi-lo<3)?'hsl(210,85%,48%)':`hsl(${Math.round(215-Math.max(0,Math.min(1,(x-lo)/(hi-lo)))*85)},85%,40%)`};
 }
-const trackView=(track,o)=>track.length>1?`<div class="track-view"><div class="track-map" hidden><div class="track-map-el" role="img" aria-label="Mapa da trilha"></div><div class="track-map-c">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div></div>${trackSvg(track,o)}${overList(track,o)}<p class="muted track-note" role="status">Carregando o mapa…</p></div>`:'';
+const trackView=(track,o)=>track.length>1?`<div class="track-view"><div class="track-map" hidden><div class="track-map-el" role="img" aria-label="Mapa da trilha"></div><div class="track-map-c">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · OpenFreeMap</div></div>${trackSvg(track,o)}${overList(track,o)}<p class="muted track-note" role="status">Carregando o mapa…</p></div>`:'';
 async function mountTrackMap(root,track,o={}){
   const box=root&&root.querySelector('.track-map'),note=root&&root.querySelector('.track-note');if(!box||track.length<2)return;
   const off=msg=>{note.textContent=msg};
@@ -1770,7 +1787,7 @@ async function mountTrackMap(root,track,o={}){
   const m=L.map(el,{zoomControl:true,attributionControl:false,preferCanvas:true,scrollWheelZoom:false,zoomSnap:.5}),ll=track.map(p=>[p[0],p[1]]);
   m.fitBounds(L.latLngBounds(ll),{padding:[28,28],maxZoom:17,animate:false});
   let okN=0,bad=0;
-  L.tileLayer(TILE_URL,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'}).on('tileload',()=>{if(!okN++){root.classList.add('with-map');off('')}}).on('tileerror',()=>{if(++bad>=3&&!okN){box.hidden=true;off('Sem imagens do mapa agora: mostrando só a trilha.');setTimeout(purgeTrackMaps,0)}}).addTo(m);
+  window.GFMap.add(L,m,{night:nightNow(),onLoad:()=>{if(!okN++){root.classList.add('with-map');off('')}},onError:()=>{if(++bad>=3&&!okN){box.hidden=true;off('Sem imagens do mapa agora: mostrando só a trilha.');setTimeout(purgeTrackMaps,0)}}});
   L.polyline(ll,{color:'#fff',weight:10,opacity:.9}).addTo(m);
   const s=trackSpeeds(track);s.sp.forEach((v,i)=>L.polyline([ll[i],ll[i+1]],{color:s.col(v),weight:6,opacity:1,interactive:false}).addTo(m));
   if(o.over){
@@ -1801,7 +1818,7 @@ async function openReplay(id){
   el.id='replay';el.className='rp';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Replay da corrida');
   const others=topRuns(k).filter(r=>r.id!==run.id&&canReplay(r)).slice(0,TOP_N-1);
   el.innerHTML=`<header class="rp-head"><div><b>Replay</b> ${esc(run.from)} → ${esc(run.to)}<small>${esc(run.player||'SEM NOME')} · ${fmtDate(runDate(run))} · ${fmtDur(run.durationMs)}</small></div><button type="button" class="btn small" data-rp-close>Fechar</button></header>
-  <div class="rp-mapbox"><div class="rp-map" role="img" aria-label="Mapa do replay"></div><div class="rp-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><div class="rp-hud"><span class="rp-time"></span><span class="rp-speed"></span></div></div>
+  <div class="rp-mapbox"><div class="rp-map" role="img" aria-label="Mapa do replay"></div><div class="rp-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · OpenFreeMap</div><div class="rp-hud"><span class="rp-time"></span><span class="rp-speed"></span></div></div>
   <div class="rp-bar"><input type="range" class="rp-seek" min="0" max="1000" value="0" step="1" aria-label="Posição do replay">
   <div class="rp-row"><button type="button" class="btn small primary" data-rp-play></button><button type="button" class="btn small" data-rp-restart>Do início</button><span class="rp-rates" role="group" aria-label="Velocidade do replay">${RP_SPEEDS.map(v=>`<button type="button" class="btn small" data-rp-rate="${v}" aria-pressed="${v===1}">${v}x</button>`).join('')}</span></div>
   ${others.length?`<label class="rp-others"><input type="checkbox" data-rp-others checked> Mostrar os outros ${others.length} tempo(s) deste trajeto</label>`:''}</div>`;
@@ -1820,7 +1837,7 @@ async function openReplay(id){
   if(RP.el!==el)return; // fechado enquanto o mapa carregava
   const L=window.L,ll=track.map(p=>[p[0],p[1]]),m=L.map(el.querySelector('.rp-map'),{zoomControl:true,attributionControl:false,preferCanvas:true,zoomSnap:.5});
   RP.map=m;m.fitBounds(L.latLngBounds(ll),{padding:[30,30],maxZoom:17,animate:false});
-  L.tileLayer(TILE_URL,{maxZoom:19,keepBuffer:2,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(m);
+  window.GFMap.add(L,m,{night:nightNow()});el.dataset.light=nightNow()?'night':'day';
   L.polyline(ll,{color:'#fff',weight:9,opacity:.75,interactive:false}).addTo(m);
   RP.done=L.polyline([],{color:'#1570ef',weight:6,interactive:false}).addTo(m);RP.over=L.polyline([],{color:OVER_RED,weight:6,interactive:false}).addTo(m);
   [[ll[0],'#12b76a'],[ll[ll.length-1],'#111827']].forEach(([p,c])=>L.circleMarker(p,{radius:7,color:'#fff',weight:3,fillColor:c,fillOpacity:1,interactive:false}).addTo(m));
@@ -1979,12 +1996,12 @@ async function rtOpen(preset){
   $('#taBoardSheet').classList.remove('open');RT.pts=[];RT.legs=[];RT.marks=[];RT.graph=null;RT.busy=false;
   const el=RT.el=document.createElement('div');el.className='rp rt';el.setAttribute('role','dialog');el.setAttribute('aria-label','Nova rota');
   el.innerHTML=`<header class="rp-head"><div><b>Nova rota</b><small data-rt-status></small></div><button type="button" class="btn small" data-rt-close>Fechar</button></header>
-  <div class="rp-mapbox"><div class="rp-map"></div><div class="rp-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div></div>
+  <div class="rp-mapbox"><div class="rp-map"></div><div class="rp-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · OpenFreeMap</div></div>
   <div class="rt-bar"><input type="text" maxlength="30" placeholder="Nome (ex.: Casa da mãe)" aria-label="Nome da rota" data-rt-name><input type="text" maxlength="80" placeholder="Endereço do destino (anotação)" aria-label="Endereço do destino" data-rt-addr>
   <div class="rp-row"><button type="button" class="btn small" data-rt-undo>Desfazer</button><button type="button" class="btn small primary" data-rt-save>Salvar rota</button></div></div>`;
   document.body.appendChild(el);document.body.classList.add('rp-open');
   const L=window.L,at=ta.mapCenter||(ta.lastFix?[ta.lastFix.lat,ta.lastFix.lon]:null),m=RT.map=L.map(el.querySelector('.rp-map'),{attributionControl:false,preferCanvas:true,zoomSnap:.5}).setView(at||[-14.2,-51.9],at?15:4);
-  L.tileLayer(TILE_URL,{maxZoom:19,keepBuffer:2,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(m);
+  window.GFMap.add(L,m,{night:nightNow()});el.dataset.light=nightNow()?'night':'day';
   RT.line=L.polyline([],{color:'#e0329b',weight:6}).addTo(m);m.on('click',e=>rtAdd([e.latlng.lat,e.latlng.lng]));
   el.addEventListener('click',e=>{
     if(e.target.closest('[data-rt-close]'))rtClose();
@@ -2347,6 +2364,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
 function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taCall').addEventListener('click',e=>{if(e.target.closest('[data-call-yes]'))callAnswer();else if(e.target.closest('[data-call-no]'))callEnd('no')});
+  $('#taLightBtn').addEventListener('click',cycleLight);setInterval(()=>{if(!document.hidden)applyLight()},30000);
   $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick();
     if(!ta.trafficOn)tfHush();else if(ta.sound){const who=TF_CHARS[Math.random()*TF_CHARS.length|0];tfPlay(tfClip(who.id||who.lang,'passed',Math.random()*who.passed.length|0))}});

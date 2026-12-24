@@ -1,0 +1,80 @@
+// Mapa vetorial (OpenFreeMap, dados © OpenStreetMap) com dois desenhos próprios: dia e noite. Usado pelo app e pela página de quem assiste.
+// Se o mapa vetorial não abrir (sem WebGL, sem a biblioteca ou servidor fora), cai para a imagem comum do OpenStreetMap.
+(()=>{'use strict';
+const SRC='https://tiles.openfreemap.org/planet',GLYPHS='https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+const OSM='https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const PAL={
+ day:{bg:'#eee9dc',land:'#e6e0d0',grass:'#b9e09a',wood:'#8fcb80',sand:'#f6e3a6',water:'#58bdf2',waterLine:'#2f9fe0',school:'#f3e3c8',hosp:'#f8d6d6',
+  bld:'#d9ccb8',bldTop:'#f1e8da',bldLine:'#b5a48a',shadow:'rgba(90,70,40,.28)',rail:'#8d8d95',path:'#c9b48d',
+  casing:'#a79a83',motor:'#ff8c2b',primary:'#ffc43d',secondary:'#ffe57a',minor:'#ffffff',mark:'#ffffff',text:'#2b2f3a',halo:'#ffffff',place:'#161a24',waterText:'#08508a'},
+ night:{bg:'#0a1020',land:'#0d1428',grass:'#0f2a25',wood:'#0c231f',sand:'#2a2618',water:'#06224a',waterLine:'#1a5aa8',school:'#171a33',hosp:'#24162b',
+  bld:'#182545',bldTop:'#22335c',bldLine:'#3d5a99',shadow:'rgba(0,0,0,.55)',rail:'#46507a',path:'#2c3a5c',
+  casing:'#04070f',motor:'#ff5fa8',primary:'#ffb02e',secondary:'#38d6ff',minor:'#3a4f7d',mark:'#dfe9ff',text:'#e8f2ff',halo:'#060b18',place:'#ffffff',waterText:'#6fb4ff'}};
+const zw=(...s)=>['interpolate',['exponential',1.5],['zoom'],...s];
+function style(night){
+  const c=PAL[night?'night':'day'],v='v';
+  const L=(id,type,sl,o={})=>({id,type,source:v,'source-layer':sl,...o});
+  const cls=(...x)=>['match',['get','class'],x,true,false];
+  const ln={'line-cap':'round','line-join':'round'};
+  const roads=[['menor',['minor','service'],c.minor,[11,.6,14,4,16,11,19,34]],['terciaria',['tertiary'],c.minor,[10,.8,14,6,16,14,19,42]],
+    ['secundaria',['secondary'],c.secondary,[9,1,14,7,16,16,19,46]],['primaria',['primary','trunk'],c.primary,[8,1.2,14,8,16,18,19,52]],['rodovia',['motorway'],c.motor,[7,1.5,14,9,16,20,19,58]]];
+  const wid=(s,extra)=>zw(...s.map((x,i)=>i%2?x+extra(s[i-1]):x));
+  const layers=[{id:'fundo',type:'background',paint:{'background-color':c.bg}},
+    L('terreno','fill','landuse',{filter:cls('residential','commercial','industrial','retail'),paint:{'fill-color':c.land}}),
+    L('escola','fill','landuse',{filter:cls('school','university','college'),paint:{'fill-color':c.school}}),
+    L('hospital','fill','landuse',{filter:cls('hospital'),paint:{'fill-color':c.hosp}}),
+    L('grama','fill','landcover',{filter:cls('grass','farmland'),paint:{'fill-color':c.grass}}),
+    L('mata','fill','landcover',{filter:cls('wood','wetland'),paint:{'fill-color':c.wood}}),
+    L('areia','fill','landcover',{filter:cls('sand'),paint:{'fill-color':c.sand}}),
+    L('parque','fill','park',{paint:{'fill-color':c.grass,'fill-opacity':.75}}),
+    L('agua','fill','water',{paint:{'fill-color':c.water}}),
+    L('margem','line','water',{paint:{'line-color':c.waterLine,'line-width':1.4}}),
+    L('rio','line','waterway',{layout:ln,paint:{'line-color':c.water,'line-width':zw(11,1,16,5)}}),
+    L('sombra','fill','building',{minzoom:14,paint:{'fill-color':c.shadow,'fill-translate':[3,4]}}),
+    L('predio','fill','building',{minzoom:14,paint:{'fill-color':c.bld,'fill-outline-color':c.bldLine}}),
+    L('telhado','fill','building',{minzoom:15,paint:{'fill-color':c.bldTop,'fill-translate':[-1.5,-2],'fill-outline-color':c.bldLine}}),
+    L('caminho','line','transportation',{minzoom:15,filter:cls('path','track'),paint:{'line-color':c.path,'line-width':1.5,'line-dasharray':[2,2]}}),
+    L('trilho','line','transportation',{filter:cls('rail','transit'),paint:{'line-color':c.rail,'line-width':2,'line-dasharray':[4,2]}})];
+  for(const [id,k,,w] of roads)layers.push(L(`borda-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':c.casing,'line-width':wid(w,z=>z<12?.6:z<15?1.6:3.5)}}));
+  if(night)for(const [id,k,cor,w] of roads.slice(2))layers.push(L(`brilho-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':cor,'line-opacity':.45,'line-blur':zw(10,4,16,14),'line-width':wid(w,z=>z<12?2:10)}}));
+  for(const [id,k,cor,w] of roads)layers.push(L(`via-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':cor,'line-width':zw(...w)}}));
+  layers.push(L('faixa','line','transportation',{minzoom:16,filter:cls('motorway','trunk','primary','secondary'),paint:{'line-color':night?c.mark:c.casing,'line-opacity':.65,'line-width':1.4,'line-dasharray':[6,6]}}));
+  const txt=(size,font='Noto Sans Regular')=>({'text-field':['coalesce',['get','name:pt'],['get','name']],'text-font':[font],'text-size':size});
+  const tp=(cor,w=1.8)=>({'text-color':cor,'text-halo-color':c.halo,'text-halo-width':w});
+  layers.push(L('nome-agua','symbol','water_name',{layout:txt(13),paint:tp(c.waterText,1.2)}),
+    L('nome-rua','symbol','transportation_name',{minzoom:13,layout:{...txt(zw(13,10,16,13,19,18),'Noto Sans Bold'),'symbol-placement':'line'},paint:tp(c.text,2)}),
+    L('nome-bairro','symbol','place',{filter:cls('suburb','neighbourhood','village'),layout:{...txt(13,'Noto Sans Bold'),'text-transform':'uppercase','text-letter-spacing':.08},paint:{...tp(c.place),'text-opacity':.75}}),
+    L('nome-cidade','symbol','place',{maxzoom:14,filter:cls('city','town'),layout:txt(16,'Noto Sans Bold'),paint:tp(c.place)}),
+    L('ponto','symbol','poi',{minzoom:16.5,filter:cls('fuel','hospital','school','police','shop','restaurant','attraction'),layout:{...txt(11),'text-max-width':8},paint:{...tp(c.text,1.4),'text-opacity':.85}}));
+  return {version:8,glyphs:GLYPHS,sources:{v:{type:'vector',url:SRC}},layers};
+}
+// dia ou noite pela altura do sol no lugar (sem lugar ainda, pelo relógio)
+function isNight(lat,lon,when=new Date()){
+  if(!Number.isFinite(lat)||!Number.isFinite(lon)){const h=when.getHours();return h<6||h>=18}
+  const r=Math.PI/180,d=(when.getTime()/86400000)-10957.5,g=(357.529+.98560028*d)*r,q=280.459+.98564736*d,l=(q+1.915*Math.sin(g)+.02*Math.sin(2*g))*r,e=23.439*r;
+  const dec=Math.asin(Math.sin(e)*Math.sin(l)),ra=Math.atan2(Math.cos(e)*Math.sin(l),Math.cos(l)),ha=(((18.697374558+24.06570982441908*d)%24)*15+lon)*r-ra;
+  return Math.sin(lat*r)*Math.sin(dec)+Math.cos(lat*r)*Math.cos(dec)*Math.cos(ha)<Math.sin(-2*r);
+}
+let webgl=null;
+const temGL=()=>{if(webgl===null)try{webgl=!!document.createElement('canvas').getContext('webgl2')}catch(e){webgl=false}return webgl};
+// põe o mapa de fundo em um mapa Leaflet. Devolve {setNight,vetorial}
+function add(L,map,{night=false,onError,onLoad}={}){
+  const el=map.getContainer(),raster=()=>{el.classList.remove('mv');const t=L.tileLayer(OSM,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'});if(onError)t.on('tileerror',onError);if(onLoad)t.on('tileload',onLoad);return t.addTo(map)};
+  let noite=!!night,gl=null,plano=null,ok=false,erros=0;
+  const api={setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
+  el.classList.toggle('noite',noite);map.options.maxZoom=19;
+  const cair=()=>{if(plano)return;if(gl){try{gl.remove()}catch(e){}gl=null}plano=raster()};
+  const ml=window.maplibregl;
+  if(!ml||!L.maplibreGL||!temGL()){cair();return api}
+  try{
+    ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
+    el.classList.add('mv');gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false}).addTo(map);
+    const m=gl.getMaplibreMap();
+    m.on('error',()=>{if(onError)onError();if(!ok&&++erros>=2)setTimeout(cair,0)});
+    m.on('sourcedata',e=>{if(e.tile&&!ok){ok=true}if(e.tile&&onLoad)onLoad()});
+    setTimeout(()=>{if(!ok&&gl&&!(gl.getMaplibreMap()||{loaded:()=>false}).loaded())cair()},12000);
+  }catch(e){cair()}
+  return api;
+}
+window.GFMap={style,isNight,add};
+})();
