@@ -794,27 +794,27 @@ function updateMapFresh(){
 // cada carrinho é um personagem caricato. pass: você o ultrapassa; passed: ele passa você; angry: você o passa acima do limite
 // cada fala é [texto na língua, tradução para o balão]
 const TF_CHARS=[
-  {lang:'pt-BR',flag:'🇧🇷',pitch:1.2,rate:1.15,
+  {lang:'pt-BR',flag:'🇧🇷',
     pass:[['Ô Você, meu consagrado! Vai tirar o pai da forca?',''],['Eita, Você! Deixou o feijão no fogo?','']],
     passed:[['Licença aí, Você! Tô indo pro churrasco!',''],['Falou, Você! É nóis!','']],
     angry:[['Ô Você! Tá doido, sô? Tira o pé!',''],['Aí não, Você! Depois a multa chega e chora!','']]},
-  {lang:'en-GB',flag:'🇬🇧',pitch:1,rate:1,
+  {lang:'en-GB',flag:'🇬🇧',
     pass:[['Oh, jolly good overtake, Você!','Que ultrapassagem esplêndida, Você!'],['In a hurry for tea, Você?','Com pressa para o chá, Você?']],
     passed:[['Pardon me, Você. Terribly sorry!','Com licença, Você. Mil desculpas!'],['Cheerio, Você!','Até logo, Você!']],
     angry:[['Excuse me! That is rather too fast, Você!','Com licença! Está um tanto rápido demais, Você!'],['Good heavens, Você! Slow down!','Céus, Você! Devagar!']]},
-  {lang:'de-DE',flag:'🇩🇪',pitch:.7,rate:1,
+  {lang:'de-DE',flag:'🇩🇪',
     pass:[['Sehr effizient, Você!','Muito eficiente, Você!'],['Sie sind drei Sekunden zu früh, Você!','Você está três segundos adiantado!']],
     passed:[['Pünktlich wie immer. Tschüss, Você!','Pontual como sempre. Tchau, Você!'],['Achtung, Você! Ich komme!','Atenção, Você! Lá vou eu!']],
     angry:[['Halt, Você! Das ist verboten!','Pare, Você! Isso é proibido!'],['Die Regeln, Você! Langsamer!','As regras, Você! Mais devagar!']]},
-  {lang:'fr-FR',flag:'🇫🇷',pitch:1.3,rate:1,
+  {lang:'fr-FR',flag:'🇫🇷',
     pass:[['Oh là là, Você! Quelle élégance!','Uau, Você! Que elegância!'],['Vous êtes pressé, Você? Et le fromage?','Com pressa, Você? E o queijo?']],
     passed:[['Pardon, Você! Ma baguette refroidit!','Desculpe, Você! Minha baguete está esfriando!'],['Au revoir, mon cher Você!','Até mais, meu caro Você!']],
     angry:[['Mon Dieu, Você! Trop vite!','Meu Deus, Você! Rápido demais!'],['C’est un scandale, Você! Ralentissez!','É um escândalo, Você! Devagar!']]},
-  {lang:'ja-JP',flag:'🇯🇵',pitch:1.5,rate:1.1,
+  {lang:'ja-JP',flag:'🇯🇵',
     pass:[['すごいですね、Vocêさん！','Que incrível, Você-san!'],['お先にどうぞ、Vocêさん。','Pode ir na frente, Você-san.']],
     passed:[['すみません、Vocêさん！失礼します！','Desculpe, Você-san! Com sua licença!'],['がんばって、Vocêさん！','Força, Você-san!']],
     angry:[['危ないですよ、Vocêさん！','Isso é perigoso, Você-san!'],['スピードを落としてください！','Por favor, reduza a velocidade!']]},
-  {lang:'pt-PT',flag:'🇵🇹',pitch:.95,rate:1,
+  {lang:'pt-PT',flag:'🇵🇹',
     pass:[['Ó Você, ultrapassou-me, ora pois!',''],['Vai com os azeites, ó Você?','']],
     passed:[['Com licença, ó Você, que o pastel de nata não espera!',''],['Adeusinho, Você! Vemo-nos na rotunda!','']],
     angry:[['Ó pá, Você! Abrande lá, que isto não é o autódromo!',''],['Ai Jesus, Você! Olhe o radar!','']]}
@@ -883,18 +883,27 @@ function tfPass(c,at,lat,lon){ // compara o lado em que o carrinho está: à sua
   if(pos<0){if(ta.speed<10)return;const lim=currentLimit();tfSpeak(c,lim&&ta.speed>lim.value+1?'angry':'pass')}
   else tfSpeak(c,'passed');
 }
+// as falas vêm gravadas no app (audio/tf), geradas com vozes abertas: não dependem das vozes instaladas no celular
+const TFV={buf:new Map(),stop:null};
+const tfClip=(lang,kind,i)=>`audio/tf/${lang}-${kind}-${i+1}.mp3`;
+function tfHush(){if(TFV.stop){try{TFV.stop()}catch(e){}}TFV.stop=null}
+async function tfPlay(url){
+  tfHush();
+  try{
+    if(taAudio){
+      let b=TFV.buf.get(url);
+      if(!b){const r=await fetch(url);if(!r.ok)throw new Error(r.status);b=await taAudio.decodeAudioData(await r.arrayBuffer());TFV.buf.set(url,b)}
+      const src=taAudio.createBufferSource();src.buffer=b;src.connect(taAudio.destination);TFV.stop=()=>src.stop();src.start();
+    }else{const x=new Audio(url);TFV.stop=()=>x.pause();await x.play()}
+  }catch(e){}
+}
 function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem atropela outra voz
   const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
-  const who=c.who,id=who.lang+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=[...who[kind]].sort(()=>Math.random()-.5);
-  const [text,pt]=bag.pop(),b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
-  if(pt){const i=document.createElement('i');i.textContent=pt;b.appendChild(i)}
+  const who=c.who,id=who.lang+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=who[kind].map((x,i)=>i).sort(()=>Math.random()-.5);
+  const i=bag.pop(),[text,pt]=who[kind][i],b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
+  if(pt){const t=document.createElement('i');t.textContent=pt;b.appendChild(t)}
   b.classList.toggle('angry',kind==='angry');b.hidden=false;setTimeout(()=>{b.hidden=true},4500);
-  // só vozes instaladas no aparelho (nada vai para a internet) e sem abaixar a música; sem voz daquela língua, fica só o balão
-  const S=window.speechSynthesis;if(!ta.sound||!S)return;
-  const list=S.getVoices().filter(v=>v.localService),of=re=>list.find(v=>re.test(v.lang.replace('_','-')));
-  const v=of(new RegExp('^'+who.lang,'i'))||of(who.lang==='pt-PT'?/^pt/i:new RegExp('^'+who.lang.slice(0,2)+(who.lang==='pt-BR'?'-BR':''),'i'));
-  if(!v)return;
-  const u=new SpeechSynthesisUtterance(text);u.voice=v;u.lang=v.lang;u.rate=who.rate;u.pitch=who.pitch;S.speak(u);
+  if(ta.sound)tfPlay(tfClip(who.lang,kind,i));
 }
 function tfSpawn(ways,at){
   for(let k=0;k<12;k++){
@@ -2084,7 +2093,7 @@ function musicFrame(src,title){
   const f=document.createElement('iframe');f.title=title;f.setAttribute('allow','autoplay; encrypted-media');f.referrerPolicy='strict-origin-when-cross-origin';f.src=src;b.appendChild(f);MU.frame=f;return f;
 }
 async function musicPlay(cur,idx=0){themeStop();
-  musicDrop();MU.cur=cur;MU.idx=idx;MU.title='';
+  musicDrop();MU.cur=cur;MU.idx=idx;MU.title='';MU.mixed=false;
   try{localStorage.setItem('garagemTaMusic',JSON.stringify({kind:cur.kind,id:cur.id}))}catch(e){}
   if(cur.kind==='radio'){const a=musicAudio();a.src=`https://relay.rainwave.cc/${cur.id}.mp3`;a.volume=.8;MU.title='Rainwave · '+RADIOS.find(r=>r[0]===cur.id)[1];a.play().catch(()=>{})}
   else if(cur.kind==='files'){
@@ -2121,6 +2130,8 @@ function musicDuck(on){TH.duck=on;if(TH.audio)TH.audio.volume=on?TH_DUCK:TH_VOL;
 function onYtMessage(e){
   if(e.origin!==YT||!MU.frame||e.source!==MU.frame.contentWindow)return;let m;try{m=JSON.parse(e.data)}catch(x){return}
   const i=m&&m.info;
+  // playlist do YouTube: assim que a lista chega, liga o modo aleatório e começa numa faixa sorteada
+  if(!MU.mixed&&i&&Array.isArray(i.playlist)&&i.playlist.length>1){MU.mixed=true;ytCmd('setLoop',[true]);ytCmd('setShuffle',[true]);ytCmd('playVideoAt',[Math.random()*i.playlist.length|0])}
   if(m.event==='infoDelivery'&&i){if(i.videoData&&i.videoData.title)MU.title=String(i.videoData.title).slice(0,120);if(typeof i.playerState==='number'&&[0,1,2].includes(i.playerState))MU.playing=i.playerState===1;musicUi()}
   if(m.event==='onError'){notify('O dono deste vídeo não permite tocar fora do YouTube. Pulando.');ytCmd('nextVideo')}
 }
@@ -2167,7 +2178,8 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
 function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
-  $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick()});
+  $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick();
+    if(!ta.trafficOn)tfHush();else if(ta.sound){const who=TF_CHARS[Math.random()*TF_CHARS.length|0];tfPlay(tfClip(who.lang,'passed',Math.random()*who.passed.length|0))}});
   $('#taGhostToggle').addEventListener('click',()=>{if(ta.state!=='idle')return;ta.ghostsOn=!ta.ghostsOn;setPref('garagemTaGhosts',ta.ghostsOn);taOptionsUi();if(ta.ghostsOn){if(ta.lastFix)evalGhosts(ta.lastFix);else idlePosition()}else setGhosts(null,[])});
   $('#taBeepTest').addEventListener('click',()=>{speedVoice(true);notify('Se não ouviu a voz, aumente o volume de mídia do celular.')});
   $('#taMusicBtn').addEventListener('click',openMusic);$('#taMusicTitle').addEventListener('click',openMusic);
@@ -2230,7 +2242,7 @@ function nextVoice(kind){ // sorteio sem repetir até tocar todas
   let g=VO.bag[kind];if(!g||!g.length){g=VOICES[kind].slice();for(let i=g.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[g[i],g[j]]=[g[j],g[i]]}if(g.length>1&&g[g.length-1]===VO.last)g.unshift(g.pop());VO.bag[kind]=g}
   return VO.last=g.pop();
 }
-function voiceStop(){VO.seq++;if(VO.stop){try{VO.stop()}catch(e){}}VO.stop=null;VO.until=0;VO.prio=0;if(VO.ducked){VO.ducked=false;musicDuck(false)}}
+function voiceStop(){tfHush();VO.seq++;if(VO.stop){try{VO.stop()}catch(e){}}VO.stop=null;VO.until=0;VO.prio=0;if(VO.ducked){VO.ducked=false;musicDuck(false)}}
 function voiceEnd(seq){if(seq===VO.seq)voiceStop()}
 // prio: 5 chegada, 4 barra vazia, 3 velocidade, 2 posição, 1.5 voando, 1 atrás. Uma fala só interrompe outra de prioridade menor. Devolve false se não pôde falar agora
 function say(kind,prio,{force,duck,fallback}={}){

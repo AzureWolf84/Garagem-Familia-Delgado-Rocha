@@ -3,18 +3,19 @@
 //  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
 //    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
 //  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
-const CACHE = 'garagem-v4-9-2';
+const CACHE = 'garagem-v4-9-3';
 const SHELL = [
-  './', './index.html', './ver.html', './css/ver.css?v=4.9.2', './js/ver.js?v=4.9.2', './css/app.css?v=4.9.2', './js/app.js?v=4.9.2', './js/cars.js?v=4.9.2', './css/cars.css?v=4.9.2', './js/theme-boot.js?v=4.9.2', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
+  './', './index.html', './ver.html', './css/ver.css?v=4.9.3', './js/ver.js?v=4.9.3', './css/app.css?v=4.9.3', './js/app.js?v=4.9.3', './js/cars.js?v=4.9.3', './css/cars.css?v=4.9.3', './js/theme-boot.js?v=4.9.3', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
   './audio/acima-1.mp3', './audio/acima-2.mp3', './audio/acima-3.mp3', './audio/acima-4.mp3', './audio/acima-5.mp3', './audio/atras-1.mp3', './audio/atras-2.mp3', './audio/pos-1.mp3', './audio/pos-2.mp3', './audio/pos-3.mp3', './audio/voando-1.mp3', './audio/voando-2.mp3', './audio/voando-3.mp3', './audio/tolerancia-vazia.mp3', './audio/final-bom.mp3', './audio/final-ruim.mp3', './audio/corrida-cancelada.mp3', './pistas/fundo.jpg', './pistas/c1.webp', './pistas/c2.webp', './pistas/c3.webp'
 ];
+const TF_AUDIO = ['./audio/tf/pt-BR-pass-1.mp3','./audio/tf/pt-BR-pass-2.mp3','./audio/tf/pt-BR-passed-1.mp3','./audio/tf/pt-BR-passed-2.mp3','./audio/tf/pt-BR-angry-1.mp3','./audio/tf/pt-BR-angry-2.mp3','./audio/tf/en-GB-pass-1.mp3','./audio/tf/en-GB-pass-2.mp3','./audio/tf/en-GB-passed-1.mp3','./audio/tf/en-GB-passed-2.mp3','./audio/tf/en-GB-angry-1.mp3','./audio/tf/en-GB-angry-2.mp3','./audio/tf/de-DE-pass-1.mp3','./audio/tf/de-DE-pass-2.mp3','./audio/tf/de-DE-passed-1.mp3','./audio/tf/de-DE-passed-2.mp3','./audio/tf/de-DE-angry-1.mp3','./audio/tf/de-DE-angry-2.mp3','./audio/tf/fr-FR-pass-1.mp3','./audio/tf/fr-FR-pass-2.mp3','./audio/tf/fr-FR-passed-1.mp3','./audio/tf/fr-FR-passed-2.mp3','./audio/tf/fr-FR-angry-1.mp3','./audio/tf/fr-FR-angry-2.mp3','./audio/tf/ja-JP-pass-1.mp3','./audio/tf/ja-JP-pass-2.mp3','./audio/tf/ja-JP-passed-1.mp3','./audio/tf/ja-JP-passed-2.mp3','./audio/tf/ja-JP-angry-1.mp3','./audio/tf/ja-JP-angry-2.mp3','./audio/tf/pt-PT-pass-1.mp3','./audio/tf/pt-PT-pass-2.mp3','./audio/tf/pt-PT-passed-1.mp3','./audio/tf/pt-PT-passed-2.mp3','./audio/tf/pt-PT-angry-1.mp3','./audio/tf/pt-PT-angry-2.mp3']; // falas dos carrinhos
 const NETWORK_TIMEOUT_MS = 3000;
 
 self.addEventListener('install', event => {
   // músicas e base de radares são grandes: ficam guardadas para uso sem internet, mas uma falha nelas não impede a instalação
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)
-    .then(() => Promise.all(['./audio/tema-menu.mp3', './audio/tema-fim.mp3', './radares/base.json'].map(u => cache.add(u).catch(() => {}))))).then(() => self.skipWaiting()));
+    .then(() => Promise.all(['./audio/tema-menu.mp3', './audio/tema-fim.mp3', './radares/base.json', ...TF_AUDIO].map(u => cache.add(u).catch(() => {}))))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {

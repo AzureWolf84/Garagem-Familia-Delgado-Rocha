@@ -16,7 +16,9 @@ Novidades da 4.9.0
 - Replay das corridas em 1x a 4x (Viagens).
 - Tela de Pistas em tela cheia.
 - Radar mostra so a velocidade do proprio radar.
-- Transito de enfeite no mapa, com carrinhos falando em seis linguas (precisa da voz instalada no aparelho).
+- Transito de enfeite no mapa, com carrinhos falando em seis linguas (audios gravados em audio/tf, nao dependem de voz instalada).
 - Rotas definidas (botao Rotas no cronometro). A rota pode ser gerada pelo nome da rua: a busca usa vias/nomes.json (gerado por vias/nomes.py), no aparelho, sem numero de casa.
 - Carrinhos mais detalhados (pneus, retrovisores, lanternas, placa) e animados: rodas girando, fumaca, luz de freio e seta nas curvas do transito.
 - Corrida ao vivo (botao Ao vivo, desligado por padrao): quem recebe o link acompanha posicao, velocidade e tempo pela pagina ver.html, vendo o seu carrinho (modelo e cor) no mapa. Usa o canal de mensagens do projeto Supabase garagem-familia-rocha, sem gravar em banco. Projeto gratuito pausa apos um periodo sem uso: se o Ao vivo parar, reative no painel do Supabase.
+- Falas dos carrinhos: geradas com Kokoro-82M (Apache 2.0) e, no alemao, Piper thorsten (dados CC0).
+- Playlists do YouTube tocam em ordem aleatoria, a partir de uma faixa sorteada.
