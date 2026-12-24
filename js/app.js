@@ -1565,6 +1565,85 @@ function toggleRunTrack(btn){
   mountTrackMap(row.nextElementSibling.querySelector('.track-view'),runTrack(r),trackOpts(r));
 }
 
+// --- replay (4.9.0): assiste corridas gravadas em 1x a 4x. Só lê os dados salvos; não mexe no cronômetro nem grava nada ---
+const RP_SPEEDS=[1,2,3,4];
+const RP={id:null};
+const canReplay=r=>!!(r&&r.trk&&runTrack(r).length>1);
+const rpClock=s=>fmtDur(Math.floor(s)*1000);
+async function openReplay(id){
+  const run=timedRuns().find(r=>r.id===id);if(!canReplay(run))return;
+  closeReplay();
+  const track=runTrack(run),k=routeKey(run.from,run.to),el=document.createElement('div');
+  el.id='replay';el.className='rp';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Replay da corrida');
+  const others=topRuns(k).filter(r=>r.id!==run.id&&canReplay(r)).slice(0,TOP_N-1);
+  el.innerHTML=`<header class="rp-head"><div><b>Replay</b> ${esc(run.from)} → ${esc(run.to)}<small>${esc(run.player||'SEM NOME')} · ${fmtDate(runDate(run))} · ${fmtDur(run.durationMs)}</small></div><button type="button" class="btn small" data-rp-close>Fechar</button></header>
+  <div class="rp-mapbox"><div class="rp-map" role="img" aria-label="Mapa do replay"></div><div class="rp-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><div class="rp-hud"><span class="rp-time"></span><span class="rp-speed"></span></div></div>
+  <div class="rp-bar"><input type="range" class="rp-seek" min="0" max="1000" value="0" step="1" aria-label="Posição do replay">
+  <div class="rp-row"><button type="button" class="btn small primary" data-rp-play></button><button type="button" class="btn small" data-rp-restart>Do início</button><span class="rp-rates" role="group" aria-label="Velocidade do replay">${RP_SPEEDS.map(v=>`<button type="button" class="btn small" data-rp-rate="${v}" aria-pressed="${v===1}">${v}x</button>`).join('')}</span></div>
+  ${others.length?`<label class="rp-others"><input type="checkbox" data-rp-others checked> Mostrar os outros ${others.length} tempo(s) deste trajeto</label>`:''}</div>`;
+  document.body.appendChild(el);document.body.classList.add('rp-open');
+  Object.assign(RP,{id,el,run,track,t:0,rate:1,playing:false,last:0,raf:0,map:null,cars:[],total:Math.max(run.durationMs/1000,track[track.length-1][2])});
+  el.addEventListener('click',e=>{
+    if(e.target.closest('[data-rp-close]'))return closeReplay();
+    if(e.target.closest('[data-rp-play]'))return rpPlay(!RP.playing);
+    if(e.target.closest('[data-rp-restart]')){rpSeek(0);return rpPlay(true)}
+    const b=e.target.closest('[data-rp-rate]');if(b){RP.rate=Number(b.dataset.rpRate);el.querySelectorAll('[data-rp-rate]').forEach(x=>x.setAttribute('aria-pressed',x===b))}
+  });
+  el.querySelector('.rp-seek').addEventListener('input',e=>rpSeek(e.target.value/1000*RP.total));
+  el.querySelector('[data-rp-others]')?.addEventListener('change',e=>{RP.cars.forEach(c=>{if(!c.main){e.target.checked?c.mk.addTo(RP.map):c.mk.remove()}});rpDraw()});
+  rpButtons();el.querySelector('[data-rp-play]').focus({preventScroll:true});
+  try{await loadLeaflet()}catch(e){if(RP.el===el){closeReplay();notify('Não foi possível abrir o mapa do replay.')}return}
+  if(RP.el!==el)return; // fechado enquanto o mapa carregava
+  const L=window.L,ll=track.map(p=>[p[0],p[1]]),m=L.map(el.querySelector('.rp-map'),{zoomControl:true,attributionControl:false,preferCanvas:true,zoomSnap:.5});
+  RP.map=m;m.fitBounds(L.latLngBounds(ll),{padding:[30,30],maxZoom:17,animate:false});
+  L.tileLayer(TILE_URL,{maxZoom:19,keepBuffer:2,referrerPolicy:'strict-origin-when-cross-origin'}).addTo(m);
+  L.polyline(ll,{color:'#fff',weight:9,opacity:.75,interactive:false}).addTo(m);
+  RP.done=L.polyline([],{color:'#1570ef',weight:6,interactive:false}).addTo(m);RP.over=L.polyline([],{color:OVER_RED,weight:6,interactive:false}).addTo(m);
+  [[ll[0],'#12b76a'],[ll[ll.length-1],'#111827']].forEach(([p,c])=>L.circleMarker(p,{radius:7,color:'#fff',weight:3,fillColor:c,fillOpacity:1,interactive:false}).addTo(m));
+  const car=(tr,color,tag,main,z)=>{const d=document.createElement('div');d.className='gh'+(main?' me':'');d.style.setProperty('--gc',color);d.innerHTML=`<div class="gh-car">${main?carSvg(prefCar()):CAR_SVG}</div><div class="gh-tag"></div>`;d.querySelector('.gh-tag').textContent=tag;
+    const mk=L.marker([tr[0][0],tr[0][1]],{icon:L.divIcon({className:'gh-icon',html:d,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:z}).addTo(m);return {tr,d,mk,main}};
+  RP.cars=others.map((r,i)=>car(runTrack(r),GHOST_COLORS[i],r.player||'SEM NOME',false,100+i));
+  RP.cars.push(car(track,carColor(prefCar()),run.player||'ESTE TEMPO',true,1000));
+  if(el.querySelector('[data-rp-others]')&&!el.querySelector('[data-rp-others]').checked)RP.cars.forEach(c=>{if(!c.main)c.mk.remove()});
+  rpDraw();rpPlay(true);
+}
+function rpButtons(){const b=RP.el?.querySelector('[data-rp-play]');if(b)b.textContent=RP.playing?'Pausar':'Tocar'}
+// a tela não apaga enquanto o replay toca
+async function rpAwake(on){try{if(!on){RP.wake?.release();RP.wake=null}else if('wakeLock' in navigator&&!RP.wake){const w=await navigator.wakeLock.request('screen');if(!RP.playing)return w.release();RP.wake=w;w.addEventListener('release',()=>{if(RP.wake===w)RP.wake=null})}}catch(e){}}
+function rpPlay(on){
+  if(!RP.el||!RP.map)return;
+  if(on&&RP.t>=RP.total)RP.t=0;
+  RP.playing=on;cancelAnimationFrame(RP.raf);rpButtons();rpAwake(on);
+  if(on){RP.last=0;RP.raf=requestAnimationFrame(rpFrame)}
+}
+function rpFrame(now){
+  if(!RP.playing)return;
+  // passo limitado: voltar de outra aba não faz o replay saltar
+  if(RP.last)RP.t=Math.min(RP.total,RP.t+Math.min(.1,(now-RP.last)/1000)*RP.rate);
+  RP.last=now;rpDraw();
+  if(RP.t>=RP.total){RP.playing=false;rpButtons();rpAwake(false);return}
+  RP.raf=requestAnimationFrame(rpFrame);
+}
+function rpSeek(t){if(!RP.el)return;RP.t=Math.max(0,Math.min(RP.total,t));rpDraw()}
+function rpDraw(){
+  if(!RP.map)return;const t=RP.t,tr=RP.track;let me=null;
+  for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);if(c.main)me=s}
+  if(!me)return;
+  const k=me.end?tr.length:me.i,pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push([me.lat,me.lon]);
+  const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}
+  RP.done.setLatLngs(pts);RP.over.setLatLngs(over);
+  const kmh=Math.round(me.kmh),bad=!me.end&&!!tr[Math.min(me.i,tr.length-1)][4],sp=RP.el.querySelector('.rp-speed');
+  sp.textContent=`${kmh} km/h${me.lim?` · limite ${me.lim}`:''}${bad?' · ⚠ acima':''}`;sp.classList.toggle('bad',bad);
+  RP.el.querySelector('.rp-time').textContent=`${rpClock(t)} / ${rpClock(RP.total)}`;
+  RP.el.querySelector('.rp-seek').value=Math.round(t/RP.total*1000);
+  // o mapa só se move quando o carro sai do miolo da tela
+  if(RP.playing){const size=RP.map.getSize(),p=RP.map.latLngToContainerPoint([me.lat,me.lon]);if(p.x<size.x*.25||p.x>size.x*.75||p.y<size.y*.25||p.y>size.y*.75)RP.map.panTo([me.lat,me.lon],{animate:false})}
+}
+function closeReplay(){
+  if(!RP.el)return;rpAwake(false);cancelAnimationFrame(RP.raf);if(RP.map){try{RP.map.remove()}catch(e){}}
+  RP.el.remove();document.body.classList.remove('rp-open');Object.assign(RP,{id:null,el:null,map:null,cars:[],playing:false});
+}
+
 // --- tocador: rádio de games, YouTube e arquivos do aparelho ---
 const RADIOS=[['game','Trilhas de jogos'],['ocremix','OverClocked ReMix'],['covers','Covers e bandas'],['all','Tudo misturado']];
 const YT='https://www.youtube-nocookie.com';
@@ -2403,7 +2482,7 @@ function renderTimedRuns(){
   const groups=new Map();runs.forEach(r=>{const k=routeKey(r.from,r.to);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)});
   const list=[...groups.values()].map(rs=>({rs:[...rs].sort((a,b)=>String(b.startAt).localeCompare(String(a.startAt))),s:routeSummary(rs)})).sort((a,b)=>String(b.rs[0].startAt).localeCompare(String(a.rs[0].startAt)));
   el.innerHTML=list.map(({rs,s})=>{const last=rs[0];
-    const items=rs.map(r=>{const dist=r.endKm!==null&&r.endKm!==undefined?r.endKm-r.startKm:r.gpsKm;return `<div class="setting-row"><div><strong>${fmtDur(r.durationMs)}${r.player?` · ${esc(r.player)}`:''}${r.id===s.best.id?' <span class="pill green">Melhor</span>':''}${isOver(r)?' <span class="pill red">✖ Ultrapassou o limite</span>':isClean(r)?` <span class="pill green">★ Dentro ${wasFast(r)?'da tolerância':'do limite'}</span>`:''}</strong><small>${fmtDate(runDate(r))} · ${fmtClock(Date.parse(r.startAt))}–${fmtClock(Date.parse(r.endAt))} · ${esc(vehicleName(r.vehicleId))}${dist?` · ${fmtKm(dist)} km${r.endKm!==null&&r.endKm!==undefined?'':' (GPS)'} · ${Math.round(dist/(r.durationMs/3600000))} km/h`:''}${r.notes?' · '+esc(r.notes):''}${(f=>f&&!f.missing?' · '+esc(fuelLine(f)):'')(runFuel(r))}</small></div><div class="record-actions">${r.trk?`<button class="btn small" type="button" data-run-track="${esc(r.id)}">Ver trilha</button>`:''}<button class="btn small danger" type="button" data-run-del="${esc(r.id)}">Apagar</button></div></div>`}).join('');
+    const items=rs.map(r=>{const dist=r.endKm!==null&&r.endKm!==undefined?r.endKm-r.startKm:r.gpsKm;return `<div class="setting-row"><div><strong>${fmtDur(r.durationMs)}${r.player?` · ${esc(r.player)}`:''}${r.id===s.best.id?' <span class="pill green">Melhor</span>':''}${isOver(r)?' <span class="pill red">✖ Ultrapassou o limite</span>':isClean(r)?` <span class="pill green">★ Dentro ${wasFast(r)?'da tolerância':'do limite'}</span>`:''}</strong><small>${fmtDate(runDate(r))} · ${fmtClock(Date.parse(r.startAt))}–${fmtClock(Date.parse(r.endAt))} · ${esc(vehicleName(r.vehicleId))}${dist?` · ${fmtKm(dist)} km${r.endKm!==null&&r.endKm!==undefined?'':' (GPS)'} · ${Math.round(dist/(r.durationMs/3600000))} km/h`:''}${r.notes?' · '+esc(r.notes):''}${(f=>f&&!f.missing?' · '+esc(fuelLine(f)):'')(runFuel(r))}</small></div><div class="record-actions">${canReplay(r)?`<button class="btn small" type="button" data-run-replay="${esc(r.id)}">▶ Replay</button>`:''}${r.trk?`<button class="btn small" type="button" data-run-track="${esc(r.id)}">Ver trilha</button>`:''}<button class="btn small danger" type="button" data-run-del="${esc(r.id)}">Apagar</button></div></div>`}).join('');
     const first=rs[rs.length-1];const k=routeKey(first.from,first.to);return `<details class="route-group" data-route="${esc(k)}"${opened.has(k)?' open':''}><summary><span class="route-name">${pistaOf(k)?`<b class="pista-tag">${esc(pistaOf(k).name)}</b> `:''}${esc(first.from)} → ${esc(first.to)}</span><span class="route-meta">Melhor ${fmtDur(s.best.durationMs)}${isOver(s.best)?' <b class="over-txt">⚠ acima do limite</b>':''} · média ${fmtDur(s.avg)} · ${s.count} tempo(s) · último ${fmtDur(last.durationMs)}${(l=>l.length?` · ≈ ${dec1(l.reduce((t,f)=>t+f.L,0)/l.length,2)} L${l.some(f=>f.cost)?' / '+money(l.reduce((t,f)=>t+(f.cost||0),0)/l.filter(f=>f.cost).length):''} por viagem`:'')(rs.map(runFuel).filter(f=>f&&!f.missing))}</span></summary>${(b=>!pistaOf(k)&&b?`<p class="pista-line"><button type="button" class="btn small" data-pista-new="${esc(b.id)}">Salvar como pista</button></p>`:'')([...rs].sort(byTime).find(r=>r.trk))}${boardHtml(k,{edit:true})}<h4 class="hs-all">Todas as viagens</h4>${items}</details>`}).join('');
 }
 async function deleteTimedRun(id){
@@ -2430,7 +2509,8 @@ function installTimeAttack(){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ta.state==='running'){wakeOn();updateTaView()}});
   window.addEventListener('beforeunload',e=>{if(ta.state==='running'||ta.pending){e.preventDefault();e.returnValue=''}});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
-  document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk)toggleRunTrack(tk);const nb=e.target.closest('[data-run-name]');if(nb)openNameEdit(nb.dataset.runName);const cb=e.target.closest('[data-cons]');if(cb)openConsumptionForm(cb.dataset.cons);const q=a=>e.target.closest('['+a+']');let x;if(x=q('data-pista-new'))openPistaForm({runId:x.dataset.pistaNew});if(x=q('data-pista-name'))openPistaForm({id:x.dataset.pistaName});if(x=q('data-pista-del'))deletePista(x.dataset.pistaDel);if(x=q('data-pista-top'))openPistaBoard(x.dataset.pistaTop);if(x=q('data-pista-run')){const id=x.dataset.pistaRun;openTimeAttack();if(ta.state==='idle')armPista(id)}if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);if(e.target.closest('#taPistaBtn'))openPistaPicker()});
+  document.addEventListener('click',e=>{const d=e.target.closest('[data-run-del]');if(d)deleteTimedRun(d.dataset.runDel);const tk=e.target.closest('[data-run-track]');if(tk)toggleRunTrack(tk);const rp=e.target.closest('[data-run-replay]');if(rp)openReplay(rp.dataset.runReplay);const nb=e.target.closest('[data-run-name]');if(nb)openNameEdit(nb.dataset.runName);const cb=e.target.closest('[data-cons]');if(cb)openConsumptionForm(cb.dataset.cons);const q=a=>e.target.closest('['+a+']');let x;if(x=q('data-pista-new'))openPistaForm({runId:x.dataset.pistaNew});if(x=q('data-pista-name'))openPistaForm({id:x.dataset.pistaName});if(x=q('data-pista-del'))deletePista(x.dataset.pistaDel);if(x=q('data-pista-top'))openPistaBoard(x.dataset.pistaTop);if(x=q('data-pista-run')){const id=x.dataset.pistaRun;openTimeAttack();if(ta.state==='idle')armPista(id)}if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);if(e.target.closest('#taPistaBtn'))openPistaPicker()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&RP.el){e.stopPropagation();closeReplay()}},true);
   installV38();
   installChamp();installThemes();installPistaScreen();installRadar();
   $('#taMapToggle').addEventListener('click',toggleTaMap);
