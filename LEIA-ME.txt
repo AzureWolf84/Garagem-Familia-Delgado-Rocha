@@ -23,7 +23,7 @@ Novidades da 4.9.0
 - Falas dos carrinhos: geradas com Kokoro-82M (Apache 2.0) e, no alemao, Piper thorsten (dados CC0).
 - Playlists do YouTube tocam em ordem aleatoria, a partir de uma faixa sorteada.
 - Largada: audio/largada.mp3 (voz gerada com Kokoro-82M) toca ao iniciar quando nenhum audio proprio foi escolhido em Efeitos.
-- Limite de velocidade sem tolerancia: passou do limite, a barra comeca a gastar (3 km/h acima: 15 s; 5 km/h: 9 s; 10 km/h: 4,5 s).
+- Limite de velocidade sem tolerancia: passou do limite, a barra comeca a gastar (3 km/h acima: 4 min; 10 km/h: 72 s; 20 km/h: 36 s). Onde o limite e estimado pelo CTB, gasta a metade.
 - Linhas de cura (mapa ligado): surgem ao acaso, so em ruas de carro, de 3 a 20 s de travessia, e devolvem de 10% a 30% da barra dentro do limite. Barra vazia nao volta. Audios Cure (gravacao do dono do app) tocam so enquanto a barra recupera.
 - Vozes da tia, vovo, caminhoneiro, surfista, italiano e argentino: criadas com ElevenLabs (elevenlabs.io), plano gratuito: uso nao comercial com credito. Se o app for vendido, precisam ser refeitas.
 - Avisos da barra de tolerancia: faltam 25% e 5% (gravacoes do dono do app) e barra vazia. Nao tocam na linha de cura.

@@ -483,8 +483,8 @@ const placeNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 const runDate=r=>isoDate(new Date(r.startAt));
 // --- recordes: os 10 melhores tempos de cada trajeto, com nome; os 3 primeiros com percurso gravado viram fantasmas ---
 const TOP_N=10,PLAYER_KEY='garagemTaPlayer';
-// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +3 km/h esvazia em 15 s, +5 km/h em 9 s
-const TOL_BUDGET=45; // 4.9.4: ritmo definido pelo dono do app (3 km/h acima = 15 s)
+// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +3 km/h esvazia em 4 min, +10 km/h em 72 s (no limite estimado, o dobro do tempo)
+const TOL_BUDGET=720,TOL_EST=.5; // 4.11.1: 16x mais lento, a pedido do dono (3 km/h acima = 4 min). Limite estimado pelo CTB gasta a metade
 // 4.9.4: o limite não tem tolerância. Passou do limite (pelo número que o velocímetro mostra, já arredondado), a barra começa a gastar.
 const overAt=lim=>lim+.5;
 // campeonatos: cada um abre quando o anterior termina; o Bronze, quando uma pista tem 10 fantasmas
@@ -1300,7 +1300,7 @@ function speedOnFix(fix,c){
   // com a velocidade medida pelo próprio GPS (Doppler) não há suavização: ela atrasaria o aviso
   const own=Number.isFinite(c.speed)&&c.speed>=0;ta.speed=!own&&Number.isFinite(ta.speed)?ta.speed*0.4+kmh*0.6:kmh;
   if(kmh>=5){if(Number.isFinite(c.heading))ta.head=c.heading;else if(prev&&haversine(prev,fix)>4){const k=Math.PI/180,dl=(fix.lon-prev.lon)*k,y1=Math.sin(dl)*Math.cos(fix.lat*k),x1=Math.cos(prev.lat*k)*Math.sin(fix.lat*k)-Math.sin(prev.lat*k)*Math.cos(fix.lat*k)*Math.cos(dl);ta.head=(Math.atan2(y1,x1)/k+360)%360}}
-  const lm=currentLimit();if(lm&&ta.speedAt&&ta.speed>overAt(lm.value)){const dtO=Math.min(5,(Date.now()-ta.speedAt)/1000);ta.overSec+=dtO;spendTol((Math.round(ta.speed)-lm.value)*dtO/TOL_BUDGET);ta.overMax=Math.max(ta.overMax,ta.speed-lm.value);if(ta.speed>(ta.overPeak||0)){ta.overPeak=ta.speed;ta.overLim=lm.value}}
+  const lm=currentLimit();if(lm&&ta.speedAt&&ta.speed>overAt(lm.value)){const dtO=Math.min(5,(Date.now()-ta.speedAt)/1000);ta.overSec+=dtO;spendTol((Math.round(ta.speed)-lm.value)*dtO/TOL_BUDGET*(lm.src==='ctb'?TOL_EST:1));ta.overMax=Math.max(ta.overMax,ta.speed-lm.value);if(ta.speed>(ta.overPeak||0)){ta.overPeak=ta.speed;ta.overLim=lm.value}}
   ta.speedAt=Date.now();
   if(c.accuracy<=25&&ta.speed>(ta.maxSpeed||0))ta.maxSpeed=ta.speed;
   checkSpeedAlert();
