@@ -816,7 +816,17 @@ const TF_CHARS=[
   {lang:'pt-PT',flag:'🇵🇹',
     pass:[['Ó Você, ultrapassou-me, ora pois!',''],['Vai com os azeites, ó Você?','']],
     passed:[['Com licença, ó Você, que o pastel de nata não espera!',''],['Adeusinho, Você! Vemo-nos na rotunda!','']],
-    angry:[['Ó pá, Você! Abrande lá, que isto não é o autódromo!',''],['Ai Jesus, Você! Olhe o radar!','']]}
+    angry:[['Ó pá, Você! Abrande lá, que isto não é o autódromo!',''],['Ai Jesus, Você! Olhe o radar!','']]},
+  {id:'tia',lang:'pt-BR',flag:'👵',
+    pass:[['Menino, Você! Vai com Deus, mas vai devagar!',''],['Nossa Senhora, Você, que pressa é essa?','']],passed:[['Tchauzinho, Você! Depois me liga!',''],['Olha a tia passando, Você! Segura a marmita!','']],angry:[['Você! Eu vou contar tudo pra tua mãe!',''],['Ai, meu coração! Tira o pé, criatura!','']]},
+  {id:'caminhao',lang:'pt-BR',flag:'🚚',
+    pass:[['Aí sim, Você! Voou baixo, hein, chefia!',''],['Passa, passa, Você, que a carga é pesada!','']],passed:[['Abre o olho, Você, que o bruto chegou!',''],['Fui, Você! Santos me espera!','']],angry:[['Ô loco, Você! Isso aqui não é pista de avião!',''],['Segura a onda, Você! Quer levar meu retrovisor?','']]},
+  {id:'surfista',lang:'pt-BR',flag:'🏄',
+    pass:[['Caraca, Você! Passou voando, irado!',''],['Suave, Você? Qual é a pressa, parceiro?','']],passed:[['Valeu, Você! A onda tá boa, fui!',''],['Na moral, Você, te vejo na praia!','']],angry:[['Ih, Você! Vai com calma, maluco!',''],['Pô, Você! Assim a vibe vai embora!','']]},
+  {id:'italiano',lang:'it-IT',flag:'🇮🇹',
+    pass:[['Mamma mia, Você! Che sorpasso!','Nossa, Você! Que ultrapassagem!'],['Dove vai, Você? A mangiare la pizza?','Aonde vai, Você? Comer pizza?']],passed:[['Ciao, Você! La nonna mi aspetta!','Tchau, Você! A vovó me espera!'],['Permesso, Você! Arrivo!','Licença, Você! Estou chegando!']],angry:[['Ma che fai, Você? Piano, piano!','O que é isso, Você? Devagar!'],['Basta, Você! Sei matto?','Chega, Você! Está louco?']]},
+  {id:'argentino',lang:'es-AR',flag:'🇦🇷',
+    pass:[['¡Golazo de Você! ¡Qué maniobra!','Golaço de Você! Que manobra!'],['¡Che, Você! ¿Adónde vas tan apurado?','Ei, Você! Aonde vai com tanta pressa?']],passed:[['¡Permiso, Você! ¡Que se enfría el asado!','Licença, Você! O churrasco esfria!'],['¡Chau, Você! ¡Nos vemos!','Tchau, Você! Até mais!']],angry:[['¡Pará, Você! ¡Estás loco!','Para, Você! Está louco!'],['¡Tarjeta roja para Você! ¡Más despacio!','Cartão vermelho! Mais devagar!']]}
 ],TF_GAP=12000;
 const TF={cars:[],timer:0,last:0,said:0,bag:{},ahead:0,back:false,next:0},TF_N=8,TF_NEAR=90,TF_FAR=700,TF_GONE=1000;
 const tfDist=(a,b,c,d)=>Math.hypot((c-a)*110540,(d-b)*111320*Math.cos(a*Math.PI/180));
@@ -898,11 +908,11 @@ async function tfPlay(url){
 }
 function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem atropela outra voz
   const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
-  const who=c.who,id=who.lang+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=who[kind].map((x,i)=>i).sort(()=>Math.random()-.5);
+  const who=c.who,key=who.id||who.lang,id=key+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=who[kind].map((x,i)=>i).sort(()=>Math.random()-.5);
   const i=bag.pop(),[text,pt]=who[kind][i],b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
   if(pt){const t=document.createElement('i');t.textContent=pt;b.appendChild(t)}
   b.classList.toggle('angry',kind==='angry');b.hidden=false;setTimeout(()=>{b.hidden=true},4500);
-  if(ta.sound)tfPlay(tfClip(who.lang,kind,i));
+  if(ta.sound)tfPlay(tfClip(key,kind,i));
 }
 function tfSpawn(ways,at){
   for(let k=0;k<12;k++){
@@ -912,10 +922,55 @@ function tfSpawn(ways,at){
   }
 }
 function tfClear(){TF.cars.forEach(c=>c.mk.remove());TF.cars=[]}
+// 4.10.0: traçados de energia. Aparecem ao acaso no mapa (na sua rua ou em ruas vizinhas) e devolvem barra de tolerância a quem passa por cima
+// dentro do limite. Quanto maior o traçado, mais devolve. Barra vazia não volta. Na contramão de rua de mão única não vale.
+const EG={list:[],next:0,MAX:3,NEAR:18};
+function egClear(){EG.list.forEach(e=>e.line.remove());EG.list=[];EG.next=0}
+function egMake(ways,at){
+  const here=nearestRoad(ways,{lat:at[0],lon:at[1]},ta.head),off=!here||Math.random()<.4,len=60+Math.random()*160;
+  for(let t=0;t<25;t++){
+    let w=here,i=0,dir=1,skip=0;
+    if(off){w=ways[Math.random()*ways.length|0];if(w===here)continue;i=Math.random()*(w.g.length/2)|0;const d=tfDist(at[0],at[1],w.g[i*2],w.g[i*2+1]);if(d<60||d>350)continue;dir=Math.random()<.5?1:-1}
+    else{let bd=1e9;for(let k=0;k<w.g.length/2;k++){const d=tfDist(at[0],at[1],w.g[k*2],w.g[k*2+1]);if(d<bd){bd=d;i=k}}
+      const n=w.g.length/2,j=i<n-1?i+1:i-1,c=Math.cos(at[0]*Math.PI/180),h=ta.head*Math.PI/180;
+      dir=j-i;if((w.g[j*2]-w.g[i*2])*Math.cos(h)+(w.g[j*2+1]-w.g[i*2+1])*c*Math.sin(h)<0)dir=-dir;skip=60+Math.random()*240}
+    const c={};tfUse(c,w,i,dir);
+    const pts=[];let p=tfAdvance(c,skip);
+    for(let m=0;p&&m<=len;m+=8){pts.push([p[0],p[1],c.w.t.oneway==='yes'?Math.atan2((p[2].ob-p[2].lo)*c.dir*Math.cos(p[0]*Math.PI/180),(p[2].lb-p[2].la)*c.dir):null,c.dir]);p=tfAdvance(c,8)}
+    if(pts.length<5)continue;
+    const real=(pts.length-1)*8,value=.1+.2*Math.min(1,Math.max(0,(real-60)/160));
+    const line=window.L.polyline(pts.map(x=>[x[0],x[1]]),{renderer:ta.map.egSvg||(ta.map.egSvg=window.L.svg()),className:'eg',color:'#39ff88',weight:18,opacity:.85,interactive:false}).addTo(ta.map);
+    return {pts,len:real,value,left:value,line,born:Date.now()};
+  }
+}
+function egTick(dt,at){
+  if(ta.state!=='running'||!at||(ta.tol||0)>=1){if(EG.list.length)egClear();return}
+  const now=Date.now(),kmh=Number.isFinite(ta.speed)?ta.speed:0;
+  EG.list=EG.list.filter(e=>{const keep=e.left>0&&now-e.born<90000&&tfDist(at[0],at[1],e.pts[0][0],e.pts[0][1])<700;if(!keep)e.line.remove();return keep});
+  if(!EG.next)EG.next=now+6000+Math.random()*10000;
+  if(now>=EG.next&&EG.list.length<EG.MAX&&kmh>=15&&Number.isFinite(ta.head)){
+    const ways=tfWays(at[0],at[1]),e=ways.length&&egMake(ways,at);
+    if(e){EG.list.push(e);EG.next=now+20000+Math.random()*40000}else EG.next=now+3000;
+  }
+  const lim=currentLimit(),ok=!lim||Math.round(kmh)<=lim.value;let on=false;
+  if(ok&&kmh>=5)for(const e of EG.list){
+    const q=e.pts.find(x=>tfDist(at[0],at[1],x[0],x[1])<=EG.NEAR);if(!q)continue;
+    if(q[2]!==null&&Number.isFinite(ta.head)&&angDiff(q[2]*180/Math.PI,ta.head)>100)continue; // contramão
+    const gain=Math.min(e.left,e.value*kmh/3.6*dt/e.len);e.left-=gain;on=true;
+    if(!e.hit){e.hit=true;egSound()}
+    if(gain>0&&ta.tol>0){ta.tol=Math.max(0,ta.tol-gain);updateGauge()}
+  }
+  $('#taGauge').classList.toggle('charge',on);
+}
+function egSound(){ // três notas subindo, sem abaixar a música
+  if(!ta.sound||!taAudio)return;
+  [660,880,1320].forEach((f,i)=>{const o=taAudio.createOscillator(),g=taAudio.createGain(),t=taAudio.currentTime+i*.09;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.22,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g);g.connect(taAudio.destination);o.start(t);o.stop(t+.2)});
+}
 function tfTick(){
   const now=performance.now(),dt=Math.min(.5,(now-TF.last)/1000);TF.last=now;
   if(!ta.map||document.hidden)return;
   const at=ta.mapCenter;
+  egTick(dt,at);
   if(!ta.trafficOn||!at||ta.map.getZoom()<14){tfClear();return}
   TF.cars=TF.cars.filter(c=>{
     const p=tfAdvance(c,c.v*dt);if(!p){c.mk.remove();return false}
@@ -934,7 +989,7 @@ function tfTick(){
     if(!c&&TF.cars.length<TF_N)c=tfSpawn(ways,at);if(c)TF.cars.push(c)}}
 }
 function tfStart(){clearInterval(TF.timer);TF.last=performance.now();TF.timer=setInterval(tfTick,120)}
-function tfStop(){clearInterval(TF.timer);TF.timer=0;tfClear()}
+function tfStop(){clearInterval(TF.timer);TF.timer=0;tfClear();egClear();$('#taGauge').classList.remove('charge')}
 async function taMapOn(){
   if(ta.map)return;
   try{await loadLeaflet()}catch(e){notify('Não foi possível carregar o mapa. Verifique a conexão e tente de novo.');ta.useMap=false;taMapApplyUi();return}
@@ -2177,7 +2232,7 @@ function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick();
-    if(!ta.trafficOn)tfHush();else if(ta.sound){const who=TF_CHARS[Math.random()*TF_CHARS.length|0];tfPlay(tfClip(who.lang,'passed',Math.random()*who.passed.length|0))}});
+    if(!ta.trafficOn)tfHush();else if(ta.sound){const who=TF_CHARS[Math.random()*TF_CHARS.length|0];tfPlay(tfClip(who.id||who.lang,'passed',Math.random()*who.passed.length|0))}});
   $('#taGhostToggle').addEventListener('click',()=>{if(ta.state!=='idle')return;ta.ghostsOn=!ta.ghostsOn;setPref('garagemTaGhosts',ta.ghostsOn);taOptionsUi();if(ta.ghostsOn){if(ta.lastFix)evalGhosts(ta.lastFix);else idlePosition()}else setGhosts(null,[])});
   $('#taBeepTest').addEventListener('click',()=>{speedVoice(true);notify('Se não ouviu a voz, aumente o volume de mídia do celular.')});
   $('#taMusicBtn').addEventListener('click',openMusic);$('#taMusicTitle').addEventListener('click',openMusic);
@@ -2309,7 +2364,7 @@ async function sfxSave(id,key,f){
 async function sfxRemove(id,key){try{await (await caches.open(SS_CACHE)).delete(key)}catch(e){}sfxUse(id,null)}
 function openSfxSheet(){
   if(ta.state!=='idle')return;const b=$('#taBoardSheet');
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Efeitos sonoros</h2><p class="lp-note">Escolha áudios curtos do celular. Ficam só neste aparelho e não entram no backup.</p>${SFX.map(([id,,nome,quando])=>`<h3>${nome}</h3><p class="lp-note">${quando}${SS[id]?'':id==='start'?' Tocando agora: contagem do app (3, 2, 1, valendo).':' Nenhum áudio escolhido.'}</p><div class="mu-row"><label class="btn small">${SS[id]?'Trocar':'Escolher áudio'}<input type="file" data-sfx-file="${id}" accept="audio/*" hidden></label>${!SS[id]&&id==='start'?'<button type="button" class="btn small" data-sfx-test="start">Ouvir</button>':''}${SS[id]?`<button type="button" class="btn small" data-sfx-test="${id}">Ouvir</button><button type="button" class="btn small danger" data-sfx-del="${id}">Remover</button>`:''}</div>`).join('')}<div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Efeitos sonoros</h2><p class="lp-note">Vozes de alguns carrinhos criadas com ElevenLabs (elevenlabs.io).</p><p class="lp-note">Escolha áudios curtos do celular. Ficam só neste aparelho e não entram no backup.</p>${SFX.map(([id,,nome,quando])=>`<h3>${nome}</h3><p class="lp-note">${quando}${SS[id]?'':id==='start'?' Tocando agora: contagem do app (3, 2, 1, valendo).':' Nenhum áudio escolhido.'}</p><div class="mu-row"><label class="btn small">${SS[id]?'Trocar':'Escolher áudio'}<input type="file" data-sfx-file="${id}" accept="audio/*" hidden></label>${!SS[id]&&id==='start'?'<button type="button" class="btn small" data-sfx-test="start">Ouvir</button>':''}${SS[id]?`<button type="button" class="btn small" data-sfx-test="${id}">Ouvir</button><button type="button" class="btn small danger" data-sfx-del="${id}">Remover</button>`:''}</div>`).join('')}<div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');const key=id=>SFX.find(x=>x[0]===id)[1];
   b.querySelectorAll('[data-sfx-file]').forEach(i=>i.onchange=async()=>{if(await sfxSave(i.dataset.sfxFile,key(i.dataset.sfxFile),i.files[0]))openSfxSheet()});
   b.querySelectorAll('[data-sfx-test]').forEach(t=>t.onclick=()=>sfxPlay(t.dataset.sfxTest,true));

@@ -1264,3 +1264,8 @@ body.rp-open{overflow:hidden}
 #timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid [aria-pressed="true"],#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid [aria-checked="true"]{border-color:#27d86f;box-shadow:inset 0 0 0 1px #27d86f}
 /* 4.9.2: busca de endereço nas rotas */
 .rt-find{display:flex;gap:8px}.rt-find input{flex:1;min-width:0}
+
+/* ===== 4.10.0: traçados de energia ===== */
+path.eg{stroke-dasharray:16 22;stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egFlow .8s linear infinite}
+@keyframes egFlow{to{stroke-dashoffset:-38}}
+#taGauge.charge{filter:drop-shadow(0 0 14px #39ff88)}

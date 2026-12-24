@@ -24,3 +24,5 @@ Novidades da 4.9.0
 - Playlists do YouTube tocam em ordem aleatoria, a partir de uma faixa sorteada.
 - Largada: audio/largada.mp3 (voz gerada com Kokoro-82M) toca ao iniciar quando nenhum audio proprio foi escolhido em Efeitos.
 - Limite de velocidade sem tolerancia: passou do limite, a barra comeca a gastar (3 km/h acima: 15 s; 5 km/h: 9 s; 10 km/h: 4,5 s).
+- Tracados de energia (mapa ligado): surgem ao acaso e devolvem de 10% a 30% da barra a quem passa por cima dentro do limite. Barra vazia nao volta.
+- Vozes da tia, caminhoneiro, surfista, italiano e argentino: criadas com ElevenLabs (elevenlabs.io), plano gratuito: uso nao comercial com credito. Se o app for vendido, precisam ser refeitas.
