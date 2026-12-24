@@ -1258,3 +1258,18 @@ body.rp-open{overflow:hidden}
 #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
 #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid>#taPistaBtn{grid-column:span 3}
 .ta-opt-grid #taShareBtn small{margin-left:4px}
+/* 4.9.1: em pé e com o mapa ligado, as opções vão em duas colunas: numa coluna só o velocímetro cobria as últimas */
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-options{width:min(316px,calc(100vw - 78px));max-width:none}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:none}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid>*{grid-column:auto;margin:0;min-height:38px;font-size:12px;padding:3px 6px;gap:5px;justify-content:space-between;white-space:normal;line-height:1.15;text-align:left}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid>.plain{justify-content:flex-start}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid .ta-switch span{white-space:normal;flex:1;text-align:left}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid>#taPistaBtn{grid-column:1/-1}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid .knob{flex:0 0 28px;width:28px;height:18px}
+#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid .knob::after{width:12px;height:12px}
+/* 4.9.1: telas baixas: linhas mais finas para nada ficar fora da tela ou sob o velocímetro */
+@media(max-height:660px){#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid{gap:4px}#timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-opt-grid>*{min-height:32px;font-size:11px;padding-block:1px}}
+@media(max-height:380px){#timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid{gap:3px}#timeAttack[data-map="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid>*{min-height:28px;font-size:11px;padding-block:0}}
+/* 4.9.1: com cinco colunas a chave não cabe ao lado do nome: o estado ligado vira contorno verde */
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .knob{display:none}
+#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid [aria-pressed="true"],#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid [aria-checked="true"]{border-color:#27d86f;box-shadow:inset 0 0 0 1px #27d86f}
