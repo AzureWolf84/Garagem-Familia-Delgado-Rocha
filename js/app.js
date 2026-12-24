@@ -664,7 +664,8 @@ function installPistaScreen(){
     if(q('data-ps-close'))closePistaScreen();else if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);
     else if(x=q('data-ps-step')){if(PS.n>1){PS.i+=Number(x.dataset.psStep);renderPistaScreen()}}
     else if(x=q('data-ps-front')){const k=Number(x.dataset.psFront);if(k){PS.i+=k;renderPistaScreen()}}});
-  addEventListener('resize',fitPistaScreen);document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!r.hidden){e.stopPropagation();closePistaScreen()}},true);
+  addEventListener('resize',fitPistaScreen);if(window.ResizeObserver)new ResizeObserver(fitPistaScreen).observe(r); // no giro do aparelho o tamanho final pode chegar depois do 'resize'
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!r.hidden){e.stopPropagation();closePistaScreen()}},true);
 }
 const startDistance=pi=>{const t=runTrack(pi);return ta.lastFix&&t.length?haversine(ta.lastFix,ptOf(t[0])):null};
 const fmtDist=m=>m>=1000?(m/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' km':Math.round(m)+' m';
@@ -1405,7 +1406,7 @@ async function downloadPacks(){ // região inteira, uma vez (cerca de 6 MB de tr
   if(PACK.downloading)return;PACK.downloading=true;
   try{
     const ix=await packIndex();if(!ix){limitInfo('Limites: sem internet para gravar a região.');return}
-    const list=[...ix];PACK.total=list.length;PACK.done=0;let fail=0,at=0;
+    const list=[...ix,'nomes'];PACK.total=list.length;PACK.done=0;let fail=0,at=0;
     await Promise.all([0,1,2,3].map(async()=>{while(at<list.length){const n=list[at++];try{await (await packFile(n)).arrayBuffer()}catch(e){fail++}PACK.done++;if(PACK.done%5===0)limitInfo(`Limites: gravando no aparelho ${PACK.done}/${PACK.total}`)}}));
     limitInfo(fail?`Limites: ${PACK.total-fail} de ${PACK.total} blocos gravados; o restante será tentado de novo.`:'Limites de SP e Baixada Santista gravados: funcionam sem internet.');
   }finally{PACK.downloading=false}
@@ -1784,12 +1785,12 @@ const NAV={r:null,line:null,end:null,off:0,state:'',left:0};
 const RT_SPEED={motorway:90,trunk:80,primary:60,secondary:50,tertiary:45};
 const rtM=(a,b)=>Math.hypot((b[0]-a[0])*110540,(b[1]-a[1])*111320*Math.cos(a[0]*Math.PI/180));
 const rtList=()=>data.routes=Array.isArray(data.routes)?data.routes:[];
-async function rtGraph(pts){ // junta as ruas dos blocos que cobrem os pontos marcados
+async function rtGraph(pts,max=24){ // junta as ruas dos blocos que cobrem os pontos marcados
   const ix=await packIndex();if(!ix)throw new Error('As ruas do app não estão disponíveis agora.');
   const la=pts.map(p=>p[0]),lo=pts.map(p=>p[1]),[x1,y1]=tileXY(Math.max(...la)+.03,Math.min(...lo)-.03,12),[x2,y2]=tileXY(Math.min(...la)-.03,Math.max(...lo)+.03,12),names=[];
   for(let x=x1;x<=x2;x++)for(let y=y1;y<=y2;y++)if(ix.has(x+'-'+y))names.push(x+'-'+y);
   if(!names.length)throw new Error('Sem ruas gravadas nesta área.');
-  if(names.length>24)throw new Error('Trecho longo demais: marque pontos mais próximos ou divida a rota.');
+  if(names.length>max)throw new Error('Trecho longo demais: marque pontos mais próximos ou divida a rota.');
   const key=names.join();if(RT.graph&&RT.graph.key===key)return RT.graph;
   const nodes=new Map(),seen=new Set();
   const node=(a,b)=>{const k=Math.round(a*1e5)+','+Math.round(b*1e5);let n=nodes.get(k);if(!n)nodes.set(k,n={p:[a,b],e:[]});return n};
@@ -1838,7 +1839,52 @@ async function rtAdd(p){
   }catch(e){if(RT.el===el){rtDraw();rtStatus(e.message||'Não foi possível calcular.')}}
   RT.busy=false;
 }
-async function rtOpen(){
+// rota pelo endereço: a rua é procurada no índice gravado no app (vias/nomes.json); nada é enviado para fora
+const ADDR={ix:null,hits:[],busy:false};
+const addrNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const ADDR_ABBR={r:'rua',av:'avenida',al:'alameda',tv:'travessa',trav:'travessa',pc:'praca',pca:'praca',rod:'rodovia',est:'estrada',dr:'doutor',prof:'professor',eng:'engenheiro',cel:'coronel',sen:'senador',pres:'presidente',pe:'padre',sto:'santo',sta:'santa'};
+function addrWords(q){ // tira número, bairro e cidade: só a rua é procurada
+  return addrNorm(String(q).split(/,|\s[-–]\s|\bn[º°.]/i)[0]).replace(/\s+\d+$/,'').split(' ').filter(Boolean).map((w,i,all)=>ADDR_ABBR[w]&&all.length>1?ADDR_ABBR[w]:w);
+}
+async function addrIndex(){
+  if(!ADDR.ix){const j=await (await packFile('nomes')).json();ADDR.ix={names:j.n,norm:j.n.map(n=>' '+addrNorm(n)+' '),p:j.p}}
+  return ADDR.ix;
+}
+async function addrFind(q,at){
+  const words=addrWords(q);if(!words.length||words.join('').length<3)return [];
+  const ix=await addrIndex(),ok=new Map(),exact=' '+words.join(' ')+' ';
+  ix.norm.forEach((n,i)=>{if(words.every(w=>n.includes(' '+w)))ok.set(i,n===exact?0:1)});
+  return ix.p.filter(p=>ok.has(p[0])).map(p=>{const to=[p[1]/1e5,p[2]/1e5];return {name:ix.names[p[0]],to,rank:ok.get(p[0]),m:at?rtM(at,to):0}})
+    .sort((x,y)=>x.rank-y.rank||x.m-y.m).slice(0,8);
+}
+const myPosition=()=>new Promise(res=>{
+  if(ta.lastFix)return res([ta.lastFix.lat,ta.lastFix.lon]);
+  if(!navigator.geolocation)return res(null);
+  navigator.geolocation.getCurrentPosition(p=>res([p.coords.latitude,p.coords.longitude]),()=>res(ta.mapCenter||null),{enableHighAccuracy:true,timeout:15000,maximumAge:30000});
+});
+function addrStatus(msg){const el=$('#taBoardSheet [data-rt-found]');if(el)el.textContent=msg}
+async function addrSearch(){
+  const q=$('#taBoardSheet [data-rt-q]');if(!q||ADDR.busy)return;ADDR.busy=true;addrStatus('Procurando…');
+  try{
+    const at=await myPosition(),hits=ADDR.hits=await addrFind(q.value,at),el=$('#taBoardSheet [data-rt-found]');
+    if(!el){ADDR.busy=false;return}
+    if(!hits.length)el.textContent='Não achei essa rua em SP e Baixada Santista. Escreva o nome como está na placa.';
+    else el.innerHTML=`<ul class="rt-list">${hits.map((h,i)=>`<li><div><b>${esc(h.name)}</b><small>${at?'a '+fmtDist(h.m)+' em linha reta':'distância desconhecida'}</small></div><button type="button" class="btn small primary" data-rt-go="${i}">Gerar</button></li>`).join('')}</ul>`;
+  }catch(e){addrStatus('Não foi possível abrir a lista de ruas. Conecte à internet uma vez para gravá-la.')}
+  ADDR.busy=false;
+}
+async function addrRoute(hit,typed){
+  if(!hit||ADDR.busy)return;ADDR.busy=true;addrStatus('Calculando a rota…');
+  try{
+    const from=await myPosition();if(!from)throw new Error('Sem a sua posição. Libere a localização e tente de novo.');
+    await new Promise(r=>setTimeout(r,30)); // deixa o aviso aparecer antes da conta
+    const g=await rtGraph([from,hit.to],90),s=rtSnap(g,from),d=rtSnap(g,hit.to);
+    if(!s)throw new Error('Não há rua gravada perto de onde você está.');
+    const path=d&&rtPath(s,d);if(!path)throw new Error('Não achei caminho até essa rua.');
+    ADDR.busy=false;await rtOpen({pts:[s.p,d.p],leg:path,name:hit.name.slice(0,30),addr:String(typed||hit.name).slice(0,80)});
+  }catch(e){ADDR.busy=false;addrStatus(e.message||'Não foi possível calcular.')}
+}
+async function rtOpen(preset){
   if(ta.state!=='idle'||RT.el)return;
   try{await loadLeaflet()}catch(e){notify('Não foi possível carregar o mapa.');return}
   $('#taBoardSheet').classList.remove('open');RT.pts=[];RT.legs=[];RT.marks=[];RT.graph=null;RT.busy=false;
@@ -1856,7 +1902,8 @@ async function rtOpen(){
     else if(e.target.closest('[data-rt-undo]')){if(RT.busy)return;RT.pts.pop();RT.legs.pop();rtDraw()}
     else if(e.target.closest('[data-rt-save]'))rtSave();
   });
-  rtDraw();if(at)rtAdd(at);
+  if(preset){RT.pts=preset.pts;RT.legs=[preset.leg];el.querySelector('[data-rt-name]').value=preset.name;el.querySelector('[data-rt-addr]').value=preset.addr}
+  rtDraw();if(preset)m.fitBounds(L.latLngBounds(preset.leg),{padding:[30,30],animate:false});else if(at)rtAdd(at);
 }
 function rtClose(){if(!RT.el)return;RT.map.remove();RT.el.remove();RT.el=RT.map=null;RT.graph=null;document.body.classList.remove('rp-open')}
 function rtSave(){
@@ -1868,11 +1915,14 @@ function rtSave(){
 }
 function openRouteSheet(){
   if(ta.state!=='idle')return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e avisa se você sair do caminho. Não há instruções de curva por voz.</p>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e avisa se você sair do caminho. Não há instruções de curva por voz.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Endereço ou nome da rua" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho (SP e Baixada Santista) e leva até a rua, sem o número da casa.</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
+  b.querySelector('[data-rt-q]').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addrSearch()}});
 }
 async function onRouteClick(e){
-  if(e.target.closest('[data-rt-new]'))return rtOpen();
+  if(e.target.closest('[data-rt-search]'))return addrSearch();
+  const go=e.target.closest('[data-rt-go]');if(go)return addrRoute(ADDR.hits[Number(go.dataset.rtGo)],$('#taBoardSheet [data-rt-q]').value);
+  if(e.target.closest('[data-rt-new]'))return rtOpen(null);
   if(e.target.closest('[data-rt-stop]')){navSet(null);return openRouteSheet()}
   const u=e.target.closest('[data-rt-use]'),d=e.target.closest('[data-rt-del]');
   if(u){const r=rtList().find(x=>x.id===u.dataset.rtUse);if(r){navSet(r);$('#taBoardSheet').classList.remove('open')}}

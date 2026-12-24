@@ -1247,3 +1247,20 @@ body.rp-open{overflow:hidden}
 /* 4.9.1: com cinco colunas a chave não cabe ao lado do nome: o estado ligado vira contorno verde */
 #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid .knob{display:none}
 #timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid [aria-pressed="true"],#timeAttack[data-map="off"][data-state="idle"]:not([data-media="on"]) .ta-stage.ta-land .ta-opt-grid [aria-checked="true"]{border-color:#27d86f;box-shadow:inset 0 0 0 1px #27d86f}
+/* 4.9.2: Radar e Todos ficam no canto, ao lado do zoom (antes avançavam para o meio da tela) */
+#timeAttack[data-state="running"][data-map="on"] .ta-stage.ta-land .ta-radmark:not([hidden]){top:calc(var(--u)*214);right:calc(var(--u)*63 + env(safe-area-inset-right,0px))}
+#timeAttack[data-state="running"][data-map="on"] .ta-stage.ta-land .ta-overview:not([hidden]){top:calc(var(--u)*264);right:calc(var(--u)*63 + env(safe-area-inset-right,0px))}
+#timeAttack[data-state="running"][data-map="on"][data-media="on"] .ta-stage.ta-land .ta-radmark:not([hidden]){top:calc(var(--u)*56 + 206px);right:calc(var(--u)*100)}
+#timeAttack[data-state="running"][data-map="on"][data-media="on"] .ta-stage.ta-land .ta-overview:not([hidden]){top:calc(var(--u)*56 + 206px);right:calc(var(--u)*156)}
+#timeAttack[data-state="running"][data-map="on"] .ta-stage:not(.ta-land) .ta-radmark:not([hidden]){bottom:calc(var(--u)*146);right:calc(var(--u)*63)}
+#timeAttack[data-state="running"][data-map="on"] .ta-stage:not(.ta-land) .ta-overview:not([hidden]){bottom:calc(var(--u)*196);right:calc(var(--u)*63)}
+/* 4.9.2: deitado, sem mapa e com a música aberta, as opções (inclusive a de pistas) sumiam: antes de largar o velocímetro dá o lugar a elas */
+#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land{grid-template-columns:minmax(0,1fr) minmax(200px,30%);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"top top" "main media" "opts media" "act media"}
+#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-gauge,#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-compass{display:none}
+#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-options{min-height:0;align-self:center;width:100%;max-width:none}
+#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;max-width:none}
+#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid>*{grid-column:auto;margin:0;min-height:32px;font-size:11px;line-height:1.1;padding:1px 4px;white-space:normal}
+#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid .knob{display:none}
+#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid [aria-pressed="true"],#timeAttack[data-map="off"][data-media="on"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid [aria-checked="true"]{border-color:#27d86f;box-shadow:inset 0 0 0 1px #27d86f}
+/* 4.9.2: busca de endereço nas rotas */
+.rt-find{display:flex;gap:8px}.rt-find input{flex:1;min-width:0}
