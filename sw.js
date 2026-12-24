@@ -18,10 +18,11 @@ self.addEventListener('install', event => {
     .then(() => Promise.all(['./audio/tema-menu.mp3', './audio/tema-fim.mp3', './radares/base.json', './audio/largada.mp3','./fx/cura-carro.png','./fx/cura-linha.png','./audio/largada-go.mp3','./audio/tolerancia-25.mp3','./audio/tolerancia-5.mp3','./audio/cura-inicio.mp3','./audio/cura-meio.mp3','./audio/cura-fim.mp3', ...TF_AUDIO].map(u => cache.add(u).catch(() => {}))))).then(() => self.skipWaiting()));
 });
 
+// Só apaga caches da própria Garagem: outros apps do mesmo endereço (ex.: Registro de Ponto) dividem o mesmo armazenamento.
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE && !k.startsWith('garagem-vias')).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('garagem-') && k !== CACHE && !k.startsWith('garagem-vias')).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
