@@ -483,8 +483,8 @@ const placeNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 const runDate=r=>isoDate(new Date(r.startAt));
 // --- recordes: os 10 melhores tempos de cada trajeto, com nome; os 3 primeiros com percurso gravado viram fantasmas ---
 const TOP_N=10,PLAYER_KEY='garagemTaPlayer';
-// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +5 km/h esvazia em 26 s, +20 km/h em 6,5 s
-const TOL_BUDGET=130; // 4.9.4: os 30% de margem são na lentidão do esvaziamento, não no limite
+// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +3 km/h esvazia em 15 s, +5 km/h em 9 s
+const TOL_BUDGET=45; // 4.9.4: ritmo definido pelo dono do app (3 km/h acima = 15 s)
 // 4.9.4: o limite não tem tolerância. Passou do limite (pelo número que o velocímetro mostra, já arredondado), a barra começa a gastar.
 const overAt=lim=>lim+.5;
 // campeonatos: cada um abre quando o anterior termina; o Bronze, quando uma pista tem 10 fantasmas
