@@ -2295,8 +2295,10 @@ async function sfxLoad(){
   for(const [id,key] of SFX)try{const r=await (await caches.open(SS_CACHE)).match(key);if(r)sfxUse(id,await r.blob())}catch(e){}
 }
 function sfxUse(id,blob){const o=SS[id];if(o){o.audio.pause();URL.revokeObjectURL(o.url);delete SS[id]}if(blob){const url=URL.createObjectURL(blob);SS[id]={url,audio:new Audio(url)}}}
-function sfxPlay(id,force){const a=SS[id]?.audio;if(!a||(!ta.sound&&!force))return;try{a.currentTime=0}catch(e){}a.play().catch(()=>{})}
-function sfxStop(){Object.values(SS).forEach(o=>o.audio.pause())}
+// largada: o áudio escolhido pelo motorista vale; sem ele, toca a contagem gravada que vem no app
+let ssStart=null;const sfxAudio=id=>SS[id]?.audio||(id==='start'?ssStart||(ssStart=new Audio('audio/largada.mp3')):null);
+function sfxPlay(id,force){const a=sfxAudio(id);if(!a||(!ta.sound&&!force))return;try{a.currentTime=0}catch(e){}a.play().catch(()=>{})}
+function sfxStop(){Object.values(SS).forEach(o=>o.audio.pause());if(ssStart)ssStart.pause()}
 // no toque em Iniciar: os avisos tocam mais tarde, sem toque, e o navegador só libera o que já tocou dentro de um
 function sfxUnlock(){for(const id of ['w40','w15']){const a=SS[id]?.audio;if(!a)continue;a.muted=true;a.play().then(()=>{if(a.muted){a.pause();a.currentTime=0;a.muted=false}}).catch(()=>{a.muted=false})}}
 async function sfxSave(id,key,f){
@@ -2309,7 +2311,7 @@ async function sfxSave(id,key,f){
 async function sfxRemove(id,key){try{await (await caches.open(SS_CACHE)).delete(key)}catch(e){}sfxUse(id,null)}
 function openSfxSheet(){
   if(ta.state!=='idle')return;const b=$('#taBoardSheet');
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Efeitos sonoros</h2><p class="lp-note">Escolha áudios curtos do celular. Ficam só neste aparelho e não entram no backup.</p>${SFX.map(([id,,nome,quando])=>`<h3>${nome}</h3><p class="lp-note">${quando}${SS[id]?'':' Nenhum áudio escolhido.'}</p><div class="mu-row"><label class="btn small">${SS[id]?'Trocar':'Escolher áudio'}<input type="file" data-sfx-file="${id}" accept="audio/*" hidden></label>${SS[id]?`<button type="button" class="btn small" data-sfx-test="${id}">Ouvir</button><button type="button" class="btn small danger" data-sfx-del="${id}">Remover</button>`:''}</div>`).join('')}<div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Efeitos sonoros</h2><p class="lp-note">Escolha áudios curtos do celular. Ficam só neste aparelho e não entram no backup.</p>${SFX.map(([id,,nome,quando])=>`<h3>${nome}</h3><p class="lp-note">${quando}${SS[id]?'':id==='start'?' Tocando agora: contagem do app (3, 2, 1, valendo).':' Nenhum áudio escolhido.'}</p><div class="mu-row"><label class="btn small">${SS[id]?'Trocar':'Escolher áudio'}<input type="file" data-sfx-file="${id}" accept="audio/*" hidden></label>${!SS[id]&&id==='start'?'<button type="button" class="btn small" data-sfx-test="start">Ouvir</button>':''}${SS[id]?`<button type="button" class="btn small" data-sfx-test="${id}">Ouvir</button><button type="button" class="btn small danger" data-sfx-del="${id}">Remover</button>`:''}</div>`).join('')}<div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');const key=id=>SFX.find(x=>x[0]===id)[1];
   b.querySelectorAll('[data-sfx-file]').forEach(i=>i.onchange=async()=>{if(await sfxSave(i.dataset.sfxFile,key(i.dataset.sfxFile),i.files[0]))openSfxSheet()});
   b.querySelectorAll('[data-sfx-test]').forEach(t=>t.onclick=()=>sfxPlay(t.dataset.sfxTest,true));

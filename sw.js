@@ -15,7 +15,7 @@ const NETWORK_TIMEOUT_MS = 3000;
 self.addEventListener('install', event => {
   // músicas e base de radares são grandes: ficam guardadas para uso sem internet, mas uma falha nelas não impede a instalação
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)
-    .then(() => Promise.all(['./audio/tema-menu.mp3', './audio/tema-fim.mp3', './radares/base.json', ...TF_AUDIO].map(u => cache.add(u).catch(() => {}))))).then(() => self.skipWaiting()));
+    .then(() => Promise.all(['./audio/tema-menu.mp3', './audio/tema-fim.mp3', './radares/base.json', './audio/largada.mp3', ...TF_AUDIO].map(u => cache.add(u).catch(() => {}))))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {

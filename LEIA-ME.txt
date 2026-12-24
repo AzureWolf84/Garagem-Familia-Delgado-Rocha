@@ -22,3 +22,4 @@ Novidades da 4.9.0
 - Corrida ao vivo (botao Ao vivo, desligado por padrao): quem recebe o link acompanha posicao, velocidade e tempo pela pagina ver.html, vendo o seu carrinho (modelo e cor) no mapa. Usa o canal de mensagens do projeto Supabase garagem-familia-rocha, sem gravar em banco. Projeto gratuito pausa apos um periodo sem uso: se o Ao vivo parar, reative no painel do Supabase.
 - Falas dos carrinhos: geradas com Kokoro-82M (Apache 2.0) e, no alemao, Piper thorsten (dados CC0).
 - Playlists do YouTube tocam em ordem aleatoria, a partir de uma faixa sorteada.
+- Largada: audio/largada.mp3 (voz gerada com Kokoro-82M) toca ao iniciar quando nenhum audio proprio foi escolhido em Efeitos.
