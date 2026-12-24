@@ -30,3 +30,4 @@ Novidades da 4.9.0
 - Largada: a cada corrida toca, ao acaso, a contagem de sempre ou o audio Go (gravacao do dono do app).
 - Animacoes da linha de cura e do carro em cura: pasta fx/, feitas no Picsart a partir de formas proprias.
 - Ligacao de voz (4.11.0): quem assiste liga pela pagina ao vivo; o app toca e pode atender sozinho apos 5 s. Voz direta entre os celulares (WebRTC), sem gravacao; usa o STUN publico do Google so para descobrir o endereco de rede. Em algumas redes moveis pode nao conectar.
+- A musica escolhida so comeca na largada; o tema do app continua na tela de espera.

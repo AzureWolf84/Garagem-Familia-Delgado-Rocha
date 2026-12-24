@@ -1287,3 +1287,12 @@ path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPul
 .ta-call[data-st="talk"] .ta-call-b,.ta-call[data-st="join"] .ta-call-b{margin:0}.ta-call[data-st="talk"] button,.ta-call[data-st="join"] button{min-height:52px;padding:0 14px;font-size:16px}
 @media (orientation:landscape){.ta-call[data-st="talk"],.ta-call[data-st="join"]{top:calc(env(safe-area-inset-top) + 96px)}.ta-call{top:46%}}
 @media (prefers-reduced-motion:reduce){.ta-call{animation:none!important}}
+
+/* 4.11.0: texto e bandeira dentro da moldura inclinada de Iniciar e Parar */
+#timeAttack .ta-btn.go{padding-inline:22px 18px;gap:4px;letter-spacing:0}
+#timeAttack .ta-btn.go>span{letter-spacing:0;font-size:.92em}
+#timeAttack .ta-btn.go .ic{font-size:16px;width:16px;height:16px}
+#timeAttack[data-state="running"] .ta-btn.stop{padding:0 calc(var(--u)*24) 0 calc(var(--u)*52)}
+#timeAttack[data-state="running"] .ta-btn.stop small{font-size:calc(var(--u)*10);letter-spacing:0}
+/* com música escolhida, antes da largada, o título cabe em uma linha ao lado do tocador */
+#timeAttack:not([data-state="running"])[data-music="on"] .ta-stage:not(.ta-land) .ta-head strong{font-size:clamp(10px,2.65vw,14px);white-space:nowrap;letter-spacing:0;padding-left:10px}

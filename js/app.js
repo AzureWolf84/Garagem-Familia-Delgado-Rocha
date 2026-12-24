@@ -2269,7 +2269,17 @@ async function musicPlay(cur,idx=0){themeStop();
   musicUi();
 }
 const musicType=()=>MU.cur&&(MU.cur.kind==='link'?(musicLinks().find(x=>x.id===MU.cur.id)||{}).type:MU.cur.kind);
+// a música escolhida só começa na largada: antes dela, a escolha fica guardada na barra, sem tocar
+const MU_WAIT='A música começa junto com a corrida.';
+function musicPick(cur){
+  if(ta.state==='running'){musicPlay(cur);return}
+  musicDrop();MU.cur=cur;MU.idx=0;
+  MU.title=cur.kind==='radio'?'Rainwave · '+RADIOS.find(r=>r[0]===cur.id)[1]:cur.kind==='files'?'Músicas do celular':(musicLinks().find(x=>x.id===cur.id)||{}).title||'';
+  try{localStorage.setItem('garagemTaMusic',JSON.stringify({kind:cur.kind,id:cur.id}))}catch(e){}
+  musicUi();notify(MU_WAIT);
+}
 function musicToggle(){
+  if(MU.cur&&ta.state!=='running'&&!MU.playing){notify(MU_WAIT);return}
   if(!MU.cur){if(ta.state==='running')notify('Escolha a música antes de sair.');else openMusic();return}
   const t=musicType();
   if(t==='radio'){if(MU.playing)MU.audio.pause();else musicPlay(MU.cur)}          // rádio ao vivo: reabre no ponto atual
@@ -2278,7 +2288,7 @@ function musicToggle(){
   else musicPlay(MU.cur);
 }
 function musicNext(){
-  if(!MU.cur)return;const t=musicType();
+  if(!MU.cur)return;if(ta.state!=='running'&&!MU.playing){notify(MU_WAIT);return}const t=musicType();
   if(t==='radio')musicPlay({kind:'radio',id:RADIOS[(RADIOS.findIndex(r=>r[0]===MU.cur.id)+1)%RADIOS.length][0]});
   else if(t==='youtube')ytCmd('nextVideo');else musicPlay(MU.cur,MU.idx+1);
 }
@@ -2304,7 +2314,7 @@ async function openMusic(){
   if(!MU.files)await loadMusicFiles();
   const box=$('#taMusicSheet'),links=musicLinks(),sel=(k,id)=>MU.cur&&MU.cur.kind===k&&MU.cur.id===id?' sel':'';
   const label={youtube:'YouTube'};
-  box.innerHTML=`<div class="sheet mu-sheet"><h2>Música da viagem</h2><p class="lp-note">Escolha antes de sair. Ao dirigir, use só a barra de cima.</p>
+  box.innerHTML=`<div class="sheet mu-sheet"><h2>Música da viagem</h2><p class="lp-note">Escolha antes de sair: a música começa junto com a corrida. Ao dirigir, use só a barra de cima.</p>
   <h3>Rádio de games</h3><div class="mu-row">${RADIOS.map(([id,n])=>`<button type="button" class="btn small${sel('radio',id)}" data-mu-radio="${id}">${n}</button>`).join('')}</div><p class="lp-note">Rainwave, rádio gratuita e ao vivo. <a href="https://rainwave.cc" target="_blank" rel="noopener">rainwave.cc</a></p>
   <h3>Meus links (YouTube)</h3>${links.map(m=>`<div class="mu-item"><button type="button" class="btn small${sel('link',m.id)}" data-mu-link="${esc(m.id)}"><b>${esc(m.title)}</b><small>${label[m.type]}${m.list?' · playlist':''}</small></button><button type="button" class="btn small danger" data-mu-del="${esc(m.id)}" aria-label="Apagar ${esc(m.title)}">✕</button></div>`).join('')||'<p class="lp-note">Nenhum link salvo ainda.</p>'}
   <form id="muForm"><label for="muUrl">Colar link (fica salvo)</label><textarea id="muUrl" rows="2" placeholder="Playlist, álbum ou vídeo do YouTube / YouTube Music" required></textarea><input id="muName" maxlength="80" placeholder="Nome para identificar (ex.: Trilhas de corrida)" aria-label="Nome"><p class="mu-err" id="muErr" role="alert" hidden></p><button type="submit" class="btn primary small">Salvar link</button></form>
@@ -2318,9 +2328,9 @@ async function onMusicClick(e){
   const box=$('#taMusicSheet'),t=q=>e.target.closest(q),close=()=>box.classList.remove('open');
   if(e.target===box||t('[data-mu-close]')){close();return}
   let b;
-  if(b=t('[data-mu-radio]')){musicPlay({kind:'radio',id:b.dataset.muRadio});close()}
-  else if(b=t('[data-mu-link]')){musicPlay({kind:'link',id:b.dataset.muLink});close()}
-  else if(t('[data-mu-files]')){musicPlay({kind:'files',id:'all'});close()}
+  if(b=t('[data-mu-radio]')){musicPick({kind:'radio',id:b.dataset.muRadio});close()}
+  else if(b=t('[data-mu-link]')){musicPick({kind:'link',id:b.dataset.muLink});close()}
+  else if(t('[data-mu-files]')){musicPick({kind:'files',id:'all'});close()}
   else if(b=t('[data-mu-del]')){if(MU.cur&&MU.cur.id===b.dataset.muDel){musicDrop();MU.cur=null;musicUi()}data.settings.music=musicLinks().filter(m=>m.id!==b.dataset.muDel);saveQuiet();openMusic()}
   else if(t('[data-mu-clear]')){if(!await askConfirm('Apagar todas as músicas guardadas neste app? Os arquivos originais do celular não são afetados.'))return;if(MU.cur&&MU.cur.kind==='files'){musicDrop();MU.cur=null;musicUi()}await musicDb(s=>s.clear(),'readwrite').catch(()=>{});await loadMusicFiles();openMusic()}
   else if(t('[data-mu-off]')){musicDrop();MU.cur=null;try{localStorage.removeItem('garagemTaMusic')}catch(x){}musicUi();close()}
@@ -2884,7 +2894,9 @@ function startTa(){
   closePistaScreen();themeStop();taAudioUnlock();loadVoices();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
   largadaPlay();sfxUnlock(); // dentro do toque em Iniciar, para o navegador liberar o áudio
-  setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
+  setTaState('running');
+  if(MU.cur)musicPlay(MU.cur,MU.idx); // a música escolhida entra agora, ainda dentro do toque
+ gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   if(prefOn(OVER_KEY,false)&&ta.useMap&&ta.ghosts.length)setOverview(true,true);else overviewUi();
   clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
   if(ta.orient==='landscape'&&!ta.locked)setTaOrientation('landscape');
