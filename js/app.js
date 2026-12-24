@@ -925,7 +925,9 @@ function tfClear(){TF.cars.forEach(c=>c.mk.remove());TF.cars=[]}
 // 4.10.0: linhas de cura, sempre sobre ruas de carro. Aparecem ao acaso no mapa (na sua rua ou em ruas vizinhas) e devolvem barra de tolerância a quem passa por cima
 // dentro do limite. Quanto maior o traçado, mais devolve. Barra vazia não volta. Na contramão de rua de mão única não vale.
 const EG={list:[],next:0,seen:0,MAX:3,NEAR:18,MAXSEC:20};
-function egClear(){EG.list.forEach(e=>e.line.remove());EG.list=[];EG.next=0;cureSet(false,true)}
+const egDrop=e=>{e.line.remove();(e.fx||[]).forEach(m=>m.remove())};
+function egAura(on){document.querySelectorAll('.gh.me').forEach(e=>e.classList.toggle('curando',on))}
+function egClear(){egAura(false);EG.list.forEach(egDrop);EG.list=[];EG.next=0;cureSet(false,true)}
 function egMake(ways,at){
   const here=nearestRoad(ways,{lat:at[0],lon:at[1]},ta.head),off=!here||Math.random()<.4,v=Math.max(20,ta.speed)/3.6,len=v*(3+Math.random()*17); // travessia de 3 a 20 s na velocidade de agora
   for(let t=0;t<25;t++){
@@ -943,13 +945,14 @@ function egMake(ways,at){
     if((pts.length-1)*3<v*3)continue; // menos de 3 s (rua sem saída): tenta outro lugar
     const real=(pts.length-1)*3,value=.1+.2*Math.min(1,Math.max(0,(real/v-3)/17));
     const line=window.L.polyline(pts.map(x=>[x[0],x[1]]),{renderer:ta.map.egSvg||(ta.map.egSvg=window.L.svg()),className:'eg',color:'#39ff88',weight:18,opacity:.85,interactive:false}).addTo(ta.map);
-    curePreload();return {pts,len:real,value,left:value,used:0,line,born:Date.now()};
+    const fx=[];for(let k=6;k<pts.length-3;k+=15)fx.push(window.L.marker([pts[k][0],pts[k][1]],{icon:window.L.icon({iconUrl:'fx/cura-linha.png',iconSize:[30,30],className:'eg-fx'}),interactive:false,keyboard:false,zIndexOffset:-2500}).addTo(ta.map)); // a cada 45 m
+    curePreload();return {pts,len:real,value,left:value,used:0,line,fx,born:Date.now()};
   }
 }
 function egTick(dt,at){
   if(ta.state!=='running'||!at||(ta.tol||0)>=1){if(EG.list.length)egClear();return}
   const now=Date.now(),kmh=Number.isFinite(ta.speed)?ta.speed:0;
-  EG.list=EG.list.filter(e=>{const keep=e.left>0&&now-e.born<90000&&tfDist(at[0],at[1],e.pts[0][0],e.pts[0][1])<700;if(!keep)e.line.remove();return keep});
+  EG.list=EG.list.filter(e=>{const keep=e.left>0&&now-e.born<90000&&tfDist(at[0],at[1],e.pts[0][0],e.pts[0][1])<700;if(!keep)egDrop(e);return keep});
   if(!EG.next)EG.next=now+6000+Math.random()*10000;
   if(now>=EG.next&&EG.list.length<EG.MAX&&kmh>=15&&Number.isFinite(ta.head)){
     const ways=tfWays(at[0],at[1]),e=ways.length&&egMake(ways,at);
@@ -963,7 +966,8 @@ function egTick(dt,at){
     ta.tol-=gain;if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
   }
   if(on)EG.seen=now;
-  cureSet(on||now-EG.seen<600); // 0,6 s de folga para uma oscilação do GPS não picotar o áudio
+  const vivo=on||now-EG.seen<600; // 0,6 s de folga para uma oscilação do GPS não picotar o áudio
+  cureSet(vivo);egAura(vivo);
   $('#taGauge').classList.toggle('charge',on);
 }
 // áudios da cura: entra com o começo; se continuar na linha passa ao meio, em loop; saindo durante o loop toca o fim

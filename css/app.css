@@ -1266,6 +1266,8 @@ body.rp-open{overflow:hidden}
 .rt-find{display:flex;gap:8px}.rt-find input{flex:1;min-width:0}
 
 /* ===== 4.10.0: traçados de energia ===== */
-path.eg{stroke-dasharray:16 22;stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egFlow .8s linear infinite}
-@keyframes egFlow{to{stroke-dashoffset:-38}}
+path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPulse 1.2s ease-in-out infinite alternate}
+@keyframes egPulse{from{opacity:.65}to{opacity:1}}
+.eg-fx{pointer-events:none}
+.gh.me.curando::after{content:'';position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px 0 0 -55px;background:url(../fx/cura-carro.png) center/contain no-repeat;pointer-events:none}
 #taGauge.charge{filter:drop-shadow(0 0 14px #39ff88)}

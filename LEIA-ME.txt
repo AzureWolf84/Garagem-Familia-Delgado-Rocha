@@ -28,3 +28,4 @@ Novidades da 4.9.0
 - Vozes da tia, caminhoneiro, surfista, italiano e argentino: criadas com ElevenLabs (elevenlabs.io), plano gratuito: uso nao comercial com credito. Se o app for vendido, precisam ser refeitas.
 - Avisos da barra de tolerancia: faltam 25% e 5% (gravacoes do dono do app) e barra vazia. Nao tocam na linha de cura.
 - Largada: a cada corrida toca, ao acaso, a contagem de sempre ou o audio Go (gravacao do dono do app).
+- Animacoes da linha de cura e do carro em cura: pasta fx/, feitas no Picsart a partir de formas proprias.
