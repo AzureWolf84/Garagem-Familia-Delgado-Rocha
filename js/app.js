@@ -922,12 +922,12 @@ function tfSpawn(ways,at){
   }
 }
 function tfClear(){TF.cars.forEach(c=>c.mk.remove());TF.cars=[]}
-// 4.10.0: traçados de energia. Aparecem ao acaso no mapa (na sua rua ou em ruas vizinhas) e devolvem barra de tolerância a quem passa por cima
+// 4.10.0: linhas de cura, sempre sobre ruas de carro. Aparecem ao acaso no mapa (na sua rua ou em ruas vizinhas) e devolvem barra de tolerância a quem passa por cima
 // dentro do limite. Quanto maior o traçado, mais devolve. Barra vazia não volta. Na contramão de rua de mão única não vale.
-const EG={list:[],next:0,MAX:3,NEAR:18};
-function egClear(){EG.list.forEach(e=>e.line.remove());EG.list=[];EG.next=0}
+const EG={list:[],next:0,seen:0,MAX:3,NEAR:18,MAXSEC:20};
+function egClear(){EG.list.forEach(e=>e.line.remove());EG.list=[];EG.next=0;cureSet(false,true)}
 function egMake(ways,at){
-  const here=nearestRoad(ways,{lat:at[0],lon:at[1]},ta.head),off=!here||Math.random()<.4,len=60+Math.random()*160;
+  const here=nearestRoad(ways,{lat:at[0],lon:at[1]},ta.head),off=!here||Math.random()<.4,v=Math.max(20,ta.speed)/3.6,len=v*(3+Math.random()*17); // travessia de 3 a 20 s na velocidade de agora
   for(let t=0;t<25;t++){
     let w=here,i=0,dir=1,skip=0;
     if(off){w=ways[Math.random()*ways.length|0];if(w===here)continue;i=Math.random()*(w.g.length/2)|0;const d=tfDist(at[0],at[1],w.g[i*2],w.g[i*2+1]);if(d<60||d>350)continue;dir=Math.random()<.5?1:-1}
@@ -935,12 +935,15 @@ function egMake(ways,at){
       const n=w.g.length/2,j=i<n-1?i+1:i-1,c=Math.cos(at[0]*Math.PI/180),h=ta.head*Math.PI/180;
       dir=j-i;if((w.g[j*2]-w.g[i*2])*Math.cos(h)+(w.g[j*2+1]-w.g[i*2+1])*c*Math.sin(h)<0)dir=-dir;skip=60+Math.random()*240}
     const c={};tfUse(c,w,i,dir);
-    const pts=[];let p=tfAdvance(c,skip);
-    for(let m=0;p&&m<=len;m+=8){pts.push([p[0],p[1],c.w.t.oneway==='yes'?Math.atan2((p[2].ob-p[2].lo)*c.dir*Math.cos(p[0]*Math.PI/180),(p[2].lb-p[2].la)*c.dir):null,c.dir]);p=tfAdvance(c,8)}
-    if(pts.length<5)continue;
-    const real=(pts.length-1)*8,value=.1+.2*Math.min(1,Math.max(0,(real-60)/160));
+    const pts=[];let p=tfAdvance(c,skip),prev=null;
+    for(let m=0;p&&m<=len;m+=3){
+      if(prev&&prev.w===c.w&&prev.dir!==c.dir)break; // rua sem saída: a linha termina ali, não volta por cima de si
+      prev={w:c.w,dir:c.dir};
+      pts.push([p[0],p[1],c.w.t.oneway==='yes'?Math.atan2((p[2].ob-p[2].lo)*c.dir*Math.cos(p[0]*Math.PI/180),(p[2].lb-p[2].la)*c.dir):null]);p=tfAdvance(c,3)} // passo de 3 m: acompanha as curvas sem cortar esquina por cima de casas
+    if((pts.length-1)*3<v*3)continue; // menos de 3 s (rua sem saída): tenta outro lugar
+    const real=(pts.length-1)*3,value=.1+.2*Math.min(1,Math.max(0,(real/v-3)/17));
     const line=window.L.polyline(pts.map(x=>[x[0],x[1]]),{renderer:ta.map.egSvg||(ta.map.egSvg=window.L.svg()),className:'eg',color:'#39ff88',weight:18,opacity:.85,interactive:false}).addTo(ta.map);
-    return {pts,len:real,value,left:value,line,born:Date.now()};
+    curePreload();return {pts,len:real,value,left:value,used:0,line,born:Date.now()};
   }
 }
 function egTick(dt,at){
@@ -953,22 +956,40 @@ function egTick(dt,at){
     if(e){EG.list.push(e);EG.next=now+20000+Math.random()*40000}else EG.next=now+3000;
   }
   const lim=currentLimit(),ok=!lim||Math.round(kmh)<=lim.value;let on=false;
-  if(ok&&kmh>=5)for(const e of EG.list){
-    const q=e.pts.find(x=>tfDist(at[0],at[1],x[0],x[1])<=EG.NEAR);if(!q)continue;
+  if(ok&&kmh>=5&&ta.tol>0)for(const e of EG.list){
+    const q=e.left>0&&e.pts.find(x=>tfDist(at[0],at[1],x[0],x[1])<=EG.NEAR);if(!q)continue;
     if(q[2]!==null&&Number.isFinite(ta.head)&&angDiff(q[2]*180/Math.PI,ta.head)>100)continue; // contramão
-    const gain=Math.min(e.left,e.value*kmh/3.6*dt/e.len);e.left-=gain;on=true;
-    if(!e.hit){e.hit=true;egSound()}
-    if(gain>0&&ta.tol>0){ta.tol=Math.max(0,ta.tol-gain);updateGauge()}
+    const gain=Math.min(e.left,ta.tol,e.value*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
+    ta.tol-=gain;if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
   }
+  if(on)EG.seen=now;
+  cureSet(on||now-EG.seen<600); // 0,6 s de folga para uma oscilação do GPS não picotar o áudio
   $('#taGauge').classList.toggle('charge',on);
 }
-function egSound(){ // três notas subindo, sem abaixar a música
-  if(!ta.sound||!taAudio)return;
-  [660,880,1320].forEach((f,i)=>{const o=taAudio.createOscillator(),g=taAudio.createGain(),t=taAudio.currentTime+i*.09;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.22,t);g.gain.exponentialRampToValueAtTime(.001,t+.18);o.connect(g);g.connect(taAudio.destination);o.start(t);o.stop(t+.2)});
+// áudios da cura: entra com o começo; se continuar na linha passa ao meio, em loop; saindo durante o loop toca o fim
+const CU={buf:{},src:null,state:'off',load:null};
+function curePreload(){
+  if(CU.load||!taAudio)return;
+  CU.load=Promise.all(['inicio','meio','fim'].map(async n=>{CU.buf[n]=await taAudio.decodeAudioData(await (await fetch(`audio/cura-${n}.mp3`)).arrayBuffer())})).catch(()=>{CU.load=null});
+}
+function cureCut(){const s=CU.src;CU.src=null;if(s){s.onended=null;try{s.stop()}catch(e){}}}
+function curePlay(n,loop){
+  cureCut();const b=CU.buf[n];if(!b)return null;
+  const s=taAudio.createBufferSource();s.buffer=b;s.connect(taAudio.destination);
+  if(loop){const d=b.getChannelData(0),n2=d.length;let i=0,j=n2-1;while(i<n2&&Math.abs(d[i])<.01)i++;while(j>i&&Math.abs(d[j])<.01)j--;s.loop=true;s.loopStart=i/b.sampleRate;s.loopEnd=j/b.sampleRate;s.start(0,s.loopStart)} // sem o silêncio das pontas, o loop não engasga
+  else s.start();
+  return CU.src=s;
+}
+function cureSet(on,mute){
+  if(mute||!ta.sound||!taAudio){cureCut();CU.state='off';return}
+  if(on&&CU.state==='off'){
+    const s=curePlay('inicio');if(!s)return;CU.state='start';sfxStop(); // curando: o aviso de barra acabando se cala
+    s.onended=()=>{if(CU.src===s&&CU.state==='start'){CU.state='mid';curePlay('meio',true)}};
+  }else if(!on&&CU.state!=='off'){const mid=CU.state==='mid';CU.state='off';if(mid)curePlay('fim');else cureCut()}
 }
 function tfTick(){
   const now=performance.now(),dt=Math.min(.5,(now-TF.last)/1000);TF.last=now;
-  if(!ta.map||document.hidden)return;
+  if(!ta.map||document.hidden){cureSet(false,true);return}
   const at=ta.mapCenter;
   egTick(dt,at);
   if(!ta.trafficOn||!at||ta.map.getZoom()<14){tfClear();return}
@@ -2248,7 +2269,7 @@ function installV38(){
 // ===== 4.0.0: tolerância, carro do motorista, vozes e campeonatos =====
 function spendTol(x){
   if(ta.tol>=1)return;const antes=tolStage(ta.tol||0);ta.tol=Math.min(1,(ta.tol||0)+x);
-  const agora=tolStage(ta.tol);if(agora>antes){sfxStop();if(agora<3)sfxPlay(agora===1?'w40':'w15')} // se pular um estágio, só o mais grave toca
+  const agora=tolStage(ta.tol);if(agora>antes){sfxStop();if(agora<3)sfxPlay(agora===1?'w25':'w5')} // se pular um estágio, só o mais grave toca
   if(ta.tol>=1)say('empty',4);
   if(ta.tol>=1)notify(ta.champ?`Tolerância esgotada: −${CUP_PEN} pontos nesta etapa.`:'Tolerância esgotada: este tempo ficará em vermelho no ranking.');
 }
@@ -2341,19 +2362,26 @@ function installThemes(){
 // --- efeitos sonoros (não música) escolhidos pelo motorista: guardados só neste aparelho, não vão para o site nem para o backup ---
 const SS_CACHE='garagem-vias-largada',SS_MAX=2*1024*1024; // o prefixo garagem-vias evita que a atualização do app apague
 const SFX=[['start','./largada-local','Contagem de largada','Toca assim que você toca em Iniciar.'],
-  ['w40','./tolerancia-40-local','Faltam 40% da tolerância','Toca quando a barra fica amarela.'],
-  ['w15','./tolerancia-15-local','Faltam 15% da tolerância','Toca quando a barra fica vermelha e piscando.']];
+  ['w25','./tolerancia-25-local','Faltam 25% da tolerância','Toca quando a barra fica amarela.'],
+  ['w5','./tolerancia-5-local','Faltam 5% da tolerância','Toca quando a barra fica vermelha e piscando.']];
 const SS={}; // id -> {audio,url}
 async function sfxLoad(){
   for(const [id,key] of SFX)try{const r=await (await caches.open(SS_CACHE)).match(key);if(r)sfxUse(id,await r.blob())}catch(e){}
 }
 function sfxUse(id,blob){const o=SS[id];if(o){o.audio.pause();URL.revokeObjectURL(o.url);delete SS[id]}if(blob){const url=URL.createObjectURL(blob);SS[id]={url,audio:new Audio(url)}}}
-// largada: o áudio escolhido pelo motorista vale; sem ele, toca a contagem gravada que vem no app
-let ssStart=null;const sfxAudio=id=>SS[id]?.audio||(id==='start'?ssStart||(ssStart=new Audio('audio/largada.mp3')):null);
+// o áudio escolhido pelo motorista vale; sem ele, toca o que vem gravado no app
+const SFX_DEF={start:'audio/largada.mp3',w25:'audio/tolerancia-25.mp3',w5:'audio/tolerancia-5.mp3'},SD={};
+const sfxAudio=id=>SS[id]?.audio||(SFX_DEF[id]?SD[id]||(SD[id]=new Audio(SFX_DEF[id])):null);
 function sfxPlay(id,force){const a=sfxAudio(id);if(!a||(!ta.sound&&!force))return;try{a.currentTime=0}catch(e){}a.play().catch(()=>{})}
-function sfxStop(){Object.values(SS).forEach(o=>o.audio.pause());if(ssStart)ssStart.pause()}
+function sfxStop(){[...Object.values(SS).map(o=>o.audio),...Object.values(SD),goA].forEach(a=>a&&a.pause())}
+// a cada corrida, ao acaso: a largada de sempre (a escolhida em Efeitos ou a do app) ou o áudio "go"
+let goA=null;
+function largadaPlay(){
+  if(!ta.sound)return;if(Math.random()<.5){sfxPlay('start');return}
+  goA=goA||new Audio('audio/largada-go.mp3');try{goA.currentTime=0}catch(e){}goA.play().catch(()=>{});
+}
 // no toque em Iniciar: os avisos tocam mais tarde, sem toque, e o navegador só libera o que já tocou dentro de um
-function sfxUnlock(){for(const id of ['w40','w15']){const a=SS[id]?.audio;if(!a)continue;a.muted=true;a.play().then(()=>{if(a.muted){a.pause();a.currentTime=0;a.muted=false}}).catch(()=>{a.muted=false})}}
+function sfxUnlock(){for(const id of ['w25','w5']){const a=sfxAudio(id);if(!a)continue;a.muted=true;a.play().then(()=>{if(a.muted){a.pause();a.currentTime=0;a.muted=false}}).catch(()=>{a.muted=false})}}
 async function sfxSave(id,key,f){
   if(!f)return false;
   if(!/^audio\//.test(f.type)&&!/\.(mp3|m4a|aac|ogg|opus|wav)$/i.test(f.name)){notify('Escolha um arquivo de áudio (MP3, por exemplo).');return false}
@@ -2364,15 +2392,15 @@ async function sfxSave(id,key,f){
 async function sfxRemove(id,key){try{await (await caches.open(SS_CACHE)).delete(key)}catch(e){}sfxUse(id,null)}
 function openSfxSheet(){
   if(ta.state!=='idle')return;const b=$('#taBoardSheet');
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Efeitos sonoros</h2><p class="lp-note">Vozes de alguns carrinhos criadas com ElevenLabs (elevenlabs.io).</p><p class="lp-note">Escolha áudios curtos do celular. Ficam só neste aparelho e não entram no backup.</p>${SFX.map(([id,,nome,quando])=>`<h3>${nome}</h3><p class="lp-note">${quando}${SS[id]?'':id==='start'?' Tocando agora: contagem do app (3, 2, 1, valendo).':' Nenhum áudio escolhido.'}</p><div class="mu-row"><label class="btn small">${SS[id]?'Trocar':'Escolher áudio'}<input type="file" data-sfx-file="${id}" accept="audio/*" hidden></label>${!SS[id]&&id==='start'?'<button type="button" class="btn small" data-sfx-test="start">Ouvir</button>':''}${SS[id]?`<button type="button" class="btn small" data-sfx-test="${id}">Ouvir</button><button type="button" class="btn small danger" data-sfx-del="${id}">Remover</button>`:''}</div>`).join('')}<div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Efeitos sonoros</h2><p class="lp-note">Vozes de alguns carrinhos criadas com ElevenLabs (elevenlabs.io).</p><p class="lp-note">Escolha áudios curtos do celular. Ficam só neste aparelho e não entram no backup.</p>${SFX.map(([id,,nome,quando])=>`<h3>${nome}</h3><p class="lp-note">${quando}${id==='start'?' A cada corrida, alterna ao acaso com o áudio Go.':''}${SS[id]?'':id==='start'?' Tocando agora: contagem do app (3, 2, 1, valendo).':' Tocando agora: aviso gravado que vem no app.'}</p><div class="mu-row"><label class="btn small">${SS[id]?'Trocar':'Escolher áudio'}<input type="file" data-sfx-file="${id}" accept="audio/*" hidden></label>${!SS[id]&&id==='start'?'<button type="button" class="btn small" data-sfx-test="start">Ouvir</button>':''}${SS[id]?`<button type="button" class="btn small" data-sfx-test="${id}">Ouvir</button><button type="button" class="btn small danger" data-sfx-del="${id}">Remover</button>`:''}</div>`).join('')}<div class="lp-actions"><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');const key=id=>SFX.find(x=>x[0]===id)[1];
   b.querySelectorAll('[data-sfx-file]').forEach(i=>i.onchange=async()=>{if(await sfxSave(i.dataset.sfxFile,key(i.dataset.sfxFile),i.files[0]))openSfxSheet()});
   b.querySelectorAll('[data-sfx-test]').forEach(t=>t.onclick=()=>sfxPlay(t.dataset.sfxTest,true));
   b.querySelectorAll('[data-sfx-del]').forEach(t=>t.onclick=async()=>{await sfxRemove(t.dataset.sfxDel,key(t.dataset.sfxDel));openSfxSheet()});
   b.querySelector('[data-board-close]').focus({preventScroll:true});
 }
-// estágios da barra pelo quanto já foi gasto: 60% = faltam 40% (amarelo); 85% = faltam 15% (vermelho piscando); 100% = preta, vazia
-const tolStage=t=>t>=1?3:t>=.85-1e-9?2:t>=.6-1e-9?1:0;
+// estágios da barra pelo quanto já foi gasto: 75% = faltam 25% (amarelo); 95% = faltam 5% (vermelho piscando); 100% = preta, vazia
+const tolStage=t=>t>=1?3:t>=.95-1e-9?2:t>=.75-1e-9?1:0;
 
 function speedVoice(force){
   if(!ta.sound&&!force)return;
@@ -2770,7 +2798,7 @@ function startTa(){
   ta.startAt=Date.now();ta.endAt=0;ta.pending=null;ta.head=0;taFullscreen();
   closePistaScreen();themeStop();taAudioUnlock();loadVoices();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
-  sfxPlay('start');sfxUnlock(); // dentro do toque em Iniciar, para o navegador liberar o áudio
+  largadaPlay();sfxUnlock(); // dentro do toque em Iniciar, para o navegador liberar o áudio
   setTaState('running');gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   if(prefOn(OVER_KEY,false)&&ta.useMap&&ta.ghosts.length)setOverview(true,true);else overviewUi();
   clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
