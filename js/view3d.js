@@ -614,6 +614,22 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     r.vol.style.setProperty('--luz',Math.min(1,r.luz*1.5).toFixed(2));
     r.vol.style.setProperty('--lx',(50+Math.sin(rel)*38).toFixed(0)+'%');r.vol.style.setProperty('--ly',(50-Math.cos(rel)*38).toFixed(0)+'%');
   }
+  // 4.16.1: mar animado. Um desenho de ondas repetido, redesenhado 5 vezes por segundo e só quando há mar na tela
+  let mar=null,marEm=0,marVisto=0,temMar=false;
+  function ondas(t){
+    const n=64,c=mar||(mar=Object.assign(document.createElement('canvas'),{width:n,height:n})),g=c.getContext('2d',{willReadFrequently:true});
+    g.fillStyle=noite?'#0d2547':'#5bbdf0';g.fillRect(0,0,n,n);g.lineWidth=2.5;g.lineCap='round';
+    for(const [y0,cor,vel,amp] of [[8,noite?'#1d4a7a':'#9fdcff',1,3],[24,noite?'#163a66':'#7fcdf7',-1.4,2.5],[40,noite?'#2a5f94':'#ffffff',.8,3],[56,noite?'#163a66':'#7fcdf7',-1,2]]){
+      g.strokeStyle=cor;g.beginPath();for(let x=0;x<=n;x+=4){const y=y0+Math.sin((x/n)*4*Math.PI+t*vel*2.2)*amp+Math.sin(t*.9+y0)*2;x?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+    }
+    return g.getImageData(0,0,n,n);
+  }
+  function anima(now){
+    if(!ready||now-marEm<200||!m.getLayer('mar'))return;marEm=now;
+    if(now-marVisto>1500){marVisto=now;temMar=m.queryRenderedFeatures({layers:['mar']}).length>0}
+    if(!m.hasImage('onda')){m.addImage('onda',ondas(0),{pixelRatio:1});m.setPaintProperty('mar','fill-pattern','onda');return}
+    if(temMar)m.updateImage('onda',ondas(now/1000));
+  }
   const CURA={'cura-borda':['#ffffff','#00c853'],'cura-miolo':['#00e676','#eaffd0'],'cura-setas':['#eaffd0','#00a844']};
   let temCura=false,piscaFase=-1;
   function pisca(now){ // 2,5 trocas por segundo: chama atenção sem passar do limite seguro de 3 piscadas por segundo
@@ -765,7 +781,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const detalhes=now-lastCarros>100;if(detalhes)lastCarros=now;
     const {andou,meu}=markers(now,detalhes);
     if(now-lastShapes>180){lastShapes=now;elev.atualiza(noite);shapes();vidro();veste()}
-    camera(dt||.016,meu);pisca(now);euEm=meu?meu.mk.getLngLat():null;
+    camera(dt||.016,meu);pisca(now);anima(now);euEm=meu?meu.mk.getLngLat():null;
     const oclusao=now-oclusaoEm>120&&(movendo||andou||detalhes);if(oclusao)oclusaoEm=now;
     if(movendo||andou||detalhes){ajusta(now,oclusao);traseira()}
     if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}

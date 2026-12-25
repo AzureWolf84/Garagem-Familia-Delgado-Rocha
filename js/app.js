@@ -1395,9 +1395,9 @@ function updateGauge(force){
   if($('#gGpsTxt'))$('#gGpsTxt').textContent=g&&g.status==='denied'?'NEGADO':'';
   if($('#gHeading'))$('#gHeading').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
   $('#gLimitTxt').textContent=lim?String(lim.value):'--';
-  $('#gLimitSrc').textContent=lim?({osm:'OSM',ctb:'ESTIMADO',manual:'MANUAL'}[lim.src]||''):limitStatusText();
+  $('#gLimitSrc').textContent=lim?({osm:'OSM',ctb:'ESTIMADO',manual:'MANUAL',radar:'RADAR'}[lim.src]||''):limitStatusText();
   $('#gLimit').classList.toggle('is-empty',!lim);
-  $('#gLimit').setAttribute('aria-label',lim?`Limite da via ${lim.value} km/h (${({osm:'OpenStreetMap',ctb:'estimado pelo CTB',manual:'definido por você'})[lim.src]}). Toque para mudar.`:'Limite da via não definido. Toque para definir.');
+  $('#gLimit').setAttribute('aria-label',lim?`Limite da via ${lim.value} km/h (${({osm:'OpenStreetMap',ctb:'estimado pelo CTB',manual:'definido por você',radar:'do radar à frente'})[lim.src]}). Toque para mudar.`:'Limite da via não definido. Toque para definir.');
   $('#taGauge').classList.toggle('over',!!over);
   updateRoadSign();
   const mini=$('#taMini');
@@ -1438,6 +1438,8 @@ const HW_RE='motorway|trunk|primary|secondary|tertiary|unclassified|residential|
 function currentLimit(){
   const L=ta.limit;
   if(L.manual)return {value:L.manual,src:'manual'};
+  // 4.16.1: perto de um radar no seu sentido, vale o limite regulamentado cadastrado nele (mais confiável que o do mapa ou o estimado)
+  const rc=ta.state==='running'&&RAD.on&&RAD.cur,rl=rc&&rc.c.t!=='s'&&rc.d<=150&&radarLimit(rc.c);if(rl)return {value:rl,src:'radar'};
   if(ta.limitOnline&&L.auto)return L.auto;
   return null;
 }
@@ -1595,10 +1597,11 @@ async function loadRoad(key){
   }
   ROAD.fails++;ROAD.nextTry=Date.now()+Math.min(60000,5000*2**Math.min(ROAD.fails,4));if(!cached)ta.limit.status='erro';
 }
-// 3.9.0: limites gravados junto do app (pasta vias/, blocos de ~9 km). Cobrem a Grande São Paulo e a Baixada Santista,
-// sem consultar servidor nenhum enquanto você dirige. Fora dessa área, o app ainda tenta o OpenStreetMap (Overpass).
+// 3.9.0: limites gravados junto do app (pasta vias/, blocos de ~9 km). 4.16.1: cobrem o estado de São Paulo inteiro,
+// sem consultar servidor nenhum enquanto você dirige. Grande São Paulo e Baixada vão para o aparelho de uma vez;
+// o resto do estado é gravado conforme você passa. Fora do estado, o app ainda tenta o OpenStreetMap (Overpass).
 const PACK_CACHE='garagem-vias-pack',PACK_CLS=['motorway','trunk','primary','secondary','tertiary','unclassified','residential','living_street','road'];
-const PACK={index:null,indexP:null,data:'',mem:new Map(),loading:new Map(),fail:new Map(),downloading:false,done:0,total:0};
+const PACK={core:[],index:null,indexP:null,data:'',mem:new Map(),loading:new Map(),fail:new Map(),downloading:false,done:0,total:0};
 const packUrl=n=>new URL('./vias/'+n+'.json',location.href).href;
 const packStore=async()=>{try{return await caches.open(PACK_CACHE)}catch(e){return null}};
 function packIndex(){
@@ -1609,7 +1612,7 @@ function packIndex(){
     const hit=c&&await c.match(url);if(hit)old=await hit.json().catch(()=>null);
     try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),6000);const r=await fetch(url,{cache:'no-cache',credentials:'omit',signal:ctl.signal});clearTimeout(tm);if(r.ok){j=await r.clone().json();if(c){if(old&&old.data!==j.data)await Promise.all((await c.keys()).map(k=>c.delete(k)));await c.put(url,r)}}}catch(e){}
     j=j||old;if(!j||!Array.isArray(j.tiles))return null;
-    PACK.data=String(j.data||'');PACK.index=new Set(j.tiles);return PACK.index;
+    PACK.data=String(j.data||'');PACK.core=Array.isArray(j.core)?j.core:j.tiles;PACK.index=new Set(j.tiles);return PACK.index;
   })().catch(()=>null).then(v=>{PACK.indexP=null;return v});
   return PACK.indexP;
 }
@@ -1643,14 +1646,14 @@ async function prefetchPacks(lat,lon){ // grava no aparelho o bloco atual e os 8
   const ix=await packIndex();if(!ix)return;const [x,y]=tileXY(lat,lon,12);
   for(let i=-1;i<=1;i++)for(let k=-1;k<=1;k++){const n=(x+i)+'-'+(y+k);if(ix.has(n))await packFile(n).catch(()=>{})}
 }
-async function packStatus(){const ix=await packIndex(),c=await packStore();if(!ix||!c)return {total:ix?ix.size:0,have:0};const ks=await c.keys();return {total:ix.size,have:ks.filter(k=>/\/vias\/\d+-\d+\.json$/.test(k.url)).length}}
-async function downloadPacks(){ // região inteira, uma vez (cerca de 6 MB de transferência)
+async function packStatus(){const ix=await packIndex(),c=await packStore();if(!ix||!c)return {total:ix?ix.size:0,have:0};const ks=await c.keys();const core=new Set(PACK.core.map(packUrl));return {total:core.size,have:ks.filter(k=>core.has(k.url)).length}}
+async function downloadPacks(){ // Grande SP e Baixada, uma vez (cerca de 12 MB de transferência)
   if(PACK.downloading)return;PACK.downloading=true;
   try{
     const ix=await packIndex();if(!ix){limitInfo('Limites: sem internet para gravar a região.');return}
-    const list=[...ix,'nomes'];PACK.total=list.length;PACK.done=0;let fail=0,at=0;
+    const list=[...PACK.core,'nomes'];PACK.total=list.length;PACK.done=0;let fail=0,at=0;
     await Promise.all([0,1,2,3].map(async()=>{while(at<list.length){const n=list[at++];try{await (await packFile(n)).arrayBuffer()}catch(e){fail++}PACK.done++;if(PACK.done%5===0)limitInfo(`Limites: gravando no aparelho ${PACK.done}/${PACK.total}`)}}));
-    limitInfo(fail?`Limites: ${PACK.total-fail} de ${PACK.total} blocos gravados; o restante será tentado de novo.`:'Limites de SP e Baixada Santista gravados: funcionam sem internet.');
+    limitInfo(fail?`Limites: ${PACK.total-fail} de ${PACK.total} blocos gravados; o restante será tentado de novo.`:'Limites da Grande SP e Baixada gravados; o resto do estado é gravado conforme você passa.');
   }finally{PACK.downloading=false}
 }
 function limitInfo(msg){const e=$('#taLimitInfo');if(e)e.textContent=msg}
@@ -1898,7 +1901,7 @@ function idlePosition(){ // posição antes da largada: centraliza o mapa, mostr
 function updateRoadSign(){
   const el=$('#taRoad');if(!el)return;const lim=currentLimit();
   el.querySelector('b').textContent=lim?String(lim.value):'--';el.classList.toggle('none',!lim);
-  el.querySelector('small').textContent=lim?((ta.limit.auto&&lim.src!=='manual'&&ta.limit.auto.name)||({manual:'definido por você'}[lim.src]||'')):(ta.limitOnline&&ta.limit.status==='erro'&&ROAD.err)||limitStatusText().toLowerCase();
+  el.querySelector('small').textContent=lim?((ta.limit.auto&&lim.src!=='manual'&&ta.limit.auto.name)||({manual:'definido por você',radar:'limite do radar'}[lim.src]||'')):(ta.limitOnline&&ta.limit.status==='erro'&&ROAD.err)||limitStatusText().toLowerCase();
   el.querySelector('em').hidden=!(lim&&lim.src==='ctb');
   el.classList.toggle('over',$('#taGauge').classList.contains('over'));
   // sem o mapa não há placa no canto: o nome da via vai para o cabeçalho antes da largada
@@ -2112,7 +2115,7 @@ async function addrSearch(){
   try{
     const at=await myPosition(),hits=ADDR.hits=await addrFind(q.value,at),el=$('#taBoardSheet [data-rt-found]');
     if(!el){ADDR.busy=false;return}
-    if(!hits.length)el.textContent='Não achei essa rua em SP e Baixada Santista. Escreva o nome como está na placa.';
+    if(!hits.length)el.textContent='Não achei essa rua no estado de São Paulo. Escreva o nome como está na placa.';
     else el.innerHTML=`<ul class="rt-list">${hits.map((h,i)=>`<li><div><b>${esc(h.name)}</b><small>${at?'a '+fmtDist(h.m)+' em linha reta':'distância desconhecida'}</small></div><button type="button" class="btn small primary" data-rt-go="${i}">Gerar</button></li>`).join('')}</ul>`;
   }catch(e){addrStatus('Não foi possível abrir a lista de ruas. Conecte à internet uma vez para gravá-la.')}
   ADDR.busy=false;
@@ -2159,7 +2162,7 @@ function rtSave(){
 }
 function openRouteSheet(){
   if(ta.state!=='idle')return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e avisa se você sair do caminho. Não há instruções de curva por voz.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Endereço ou nome da rua" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho (SP e Baixada Santista) e leva até a rua, sem o número da casa.</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e, se você sair do caminho, calcula outra rota até o destino, sem internet. Não há instruções de curva por voz.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Endereço ou nome da rua" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho (SP e Baixada Santista) e leva até a rua, sem o número da casa.</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
   b.querySelector('[data-rt-q]').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addrSearch()}});
 }
@@ -2172,7 +2175,36 @@ async function onRouteClick(e){
   if(u){const r=rtList().find(x=>x.id===u.dataset.rtUse);if(r){navSet(r);$('#taBoardSheet').classList.remove('open')}}
   else if(d){if(!await askConfirm('Apagar esta rota?'))return;data.routes=rtList().filter(x=>x.id!==d.dataset.rtDel);persist('Rota apagada','');if(NAV.r&&NAV.r.id===d.dataset.rtDel)navSet(null);openRouteSheet()}
 }
+// 4.16.1: saiu do caminho, o app calcula outra rota até o mesmo destino, com as ruas gravadas (sem internet).
+// A rota salva não muda.
+async function navRecalc(fix){
+  const r=NAV.r;if(!r||NAV.busy||Date.now()-(NAV.recalc||0)<10000)return;NAV.busy=true;NAV.recalc=Date.now();
+  try{
+    const from=[fix.lat,fix.lon],fim=r.line[r.line.length-1];let to=fim,resto=[];
+    // destino longe: recalcula até um ponto do caminho original uns 8 km à frente e mantém o restante
+    if(rtM(from,fim)>35000){let j=0;r.line.forEach((q,i)=>{if(rtM(from,q)<rtM(from,r.line[j]))j=i});for(let m=0;j<r.line.length-1&&m<8000;j++)m+=rtM(r.line[j],r.line[j+1]);to=r.line[j];resto=r.line.slice(j+1)}
+    const h=Number.isFinite(ta.head)?ta.head*Math.PI/180:null;
+    // parte de um ponto um pouco à frente, para não mandar você voltar de ré
+    const ahead=h===null?from:[from[0]+Math.cos(h)*40/110540,from[1]+Math.sin(h)*40/(111320*Math.cos(from[0]*Math.PI/180))];
+    const g=await rtGraph([from,to],90),d=rtSnap(g,to);if(!d)throw new Error('não há rua gravada no destino.');
+    // o ponto mais próximo pode ser um trecho sem saída para o destino: tenta os seguintes, até 400 m
+    const perto=g.nodes.filter(n=>Math.abs(n.p[0]-from[0])<.004&&rtM(from,n.p)<400).sort((a,b)=>rtM(ahead,a.p)-rtM(ahead,b.p));
+    let path=null,usados=[];
+    for(const s of perto){
+      if(usados.length>=6)break;if(usados.some(u=>rtM(u.p,s.p)<60))continue;usados.push(s);
+      const todas=s.e,frente=h===null?todas:todas.filter(([n])=>Math.cos(Math.atan2((n.p[1]-s.p[1])*Math.cos(s.p[0]*Math.PI/180),n.p[0]-s.p[0])-h)>=-.5);
+      if(frente.length){s.e=frente;path=rtPath(s,d);s.e=todas}
+      if(!path)path=rtPath(s,d);
+      if(path)break;
+    }
+    if(NAV.r!==r)return;if(!path)throw new Error('não achei caminho a partir daqui.');
+    const line=[from,...path,...resto];NAV.r={...r,line,km:Math.round(rtKm(line)*10)/10};NAV.off=0;NAV.state='';NAV.left=NAV.r.km*1000;navDraw();navUi();
+    notify('Rota recalculada até o destino.');
+  }catch(e){if(!NAV.avisou){NAV.avisou=true;notify('Não foi possível recalcular a rota: '+(e.message||'sem ruas gravadas aqui.'))}}
+  finally{NAV.busy=false}
+}
 function navSet(r){
+  NAV.avisou=false;NAV.recalc=0;
   NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();
   if(NAV.r&&ta.lastFix)navFix(ta.lastFix);else navUi();
   if(NAV.r&&ta.map&&ta.state==='idle'){ta.follow=false;$('#taRecenter').hidden=false;ta.map.fitBounds(window.L.latLngBounds(NAV.r.line),{padding:[40,40],maxZoom:16,animate:false})}
@@ -2193,6 +2225,7 @@ function navFix(fix){
   else if(best>Math.max(60,(fix.acc||0)*1.5)){if(++NAV.off>=3&&NAV.state!=='off'){NAV.state='off';try{navigator.vibrate&&navigator.vibrate([250,120,250])}catch(e){}}}
   else{NAV.off=0;NAV.state=''}
   navUi();
+  if(NAV.state==='off'&&ta.state==='running'&&!(ta.speed<8))navRecalc(fix);
 }
 function navUi(){
   const el=$('#taNav');if(!el)return;el.hidden=!NAV.r;if(!NAV.r)return;

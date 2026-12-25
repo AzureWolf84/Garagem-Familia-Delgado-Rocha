@@ -28,6 +28,7 @@ function style(night,d3){
     L('areia','fill','landcover',{filter:cls('sand'),paint:{'fill-color':c.sand}}),
     L('parque','fill','park',{paint:{'fill-color':c.grass,'fill-opacity':.75}}),
     L('agua','fill','water',{paint:{'fill-color':c.water}}),
+    ...(d3?[L('mar','fill','water',{filter:cls('ocean'),paint:{'fill-color':c.water}})]:[]),
     L('margem','line','water',{paint:{'line-color':c.waterLine,'line-width':1.4}}),
     L('rio','line','waterway',{layout:ln,paint:{'line-color':c.water,'line-width':zw(11,1,16,5)}}),
     L('sombra','fill','building',{minzoom:14,paint:{'fill-color':c.shadow,'fill-translate':[3,4]}}),
