@@ -13,7 +13,7 @@ const TF_AUDIO = ['./audio/tf/pt-BR-pass-1.mp3','./audio/tf/pt-BR-pass-2.mp3','.
 const NETWORK_TIMEOUT_MS = 3000;
 
 // imagens dos carros (10 corredores e 10 de passeio × 8 cores) e o fogo, para funcionar sem internet
-const CAR_IMG = ['r', 't'].flatMap(k => [...Array(10).keys()].flatMap(m => [...Array(8).keys()].map(c => `./cars/${k}${m}-${c}.webp`))).concat('./cars/v/r0.webp', './cars/v/r1.webp', './cars/v/r2.webp', './fx/fogo.png');
+const CAR_IMG = ['r', 't'].flatMap(k => [...Array(10).keys()].flatMap(m => [...Array(8).keys()].map(c => `./cars/${k}${m}-${c}.webp`))).concat('./cars/v/r0.webp', './cars/v/r1.webp', './cars/v/r2.webp', './cars/v/r3.webp', './cars/v/r4.webp', './cars/v/r5.webp', './cars/v/r6.webp', './cars/v/r7.webp', './cars/v/r8.webp', './tex/fachada.webp', './tex/vidro.webp', './tex/casas.webp', './tex/asfalto.webp', './fx/fogo.png');
 self.addEventListener('install', event => {
   // músicas e base de radares são grandes: ficam guardadas para uso sem internet, mas uma falha nelas não impede a instalação
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)
