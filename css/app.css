@@ -1334,3 +1334,10 @@ path.eg{stroke-linecap:round;filter:drop-shadow(0 0 6px #39ff88);animation:egPul
   #timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-options{max-height:max(220px,calc(100dvh - 124px - 390px - env(safe-area-inset-bottom,0px)));overflow-y:auto;overscroll-behavior:contain;justify-content:flex-start;scrollbar-width:thin;scrollbar-color:#38d6ff rgba(2,12,24,.6);touch-action:pan-y}
   #timeAttack[data-map="on"][data-state="idle"] .ta-stage:not(.ta-land) .ta-options>*{flex:0 0 auto}
 }
+
+/* 4.12.0: botão de câmera do mapa 3D, ao lado de "Todos" */
+#timeAttack .ta-cambtn{display:none!important}
+#timeAttack[data-state="running"][data-map="on"][data-view="3d"] .ta-cambtn{display:grid!important}
+#timeAttack[data-state="running"][data-map="on"] .ta-stage.ta-land .ta-cambtn.ta-cambtn:not([hidden]){top:calc(var(--u)*264);right:calc(var(--u)*115 + env(safe-area-inset-right,0px))}
+#timeAttack[data-state="running"][data-map="on"][data-media="on"] .ta-stage.ta-land .ta-cambtn.ta-cambtn:not([hidden]){top:calc(var(--u)*56 + 206px);right:calc(var(--u)*208)}
+#timeAttack[data-state="running"][data-map="on"] .ta-stage:not(.ta-land) .ta-cambtn.ta-cambtn:not([hidden]){top:auto;bottom:calc(var(--u)*196);right:calc(var(--u)*115)}

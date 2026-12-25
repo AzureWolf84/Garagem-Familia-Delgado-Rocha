@@ -2,6 +2,12 @@
 // radares, linhas de cura); esta camada só desenha a mesma corrida em 3D. Ao fechar, cada desenho volta para o lugar.
 (()=>{'use strict';
 const PITCH=62,ZOOM_EXTRA=1;
+// câmeras à escolha: inclinação, aproximação em relação ao zoom do mapa plano e quanto o carro desce na tela
+const CAMS={normal:{pitch:PITCH,z:0,top:.42},atras:{pitch:76,z:1.2,top:.56},alta:{pitch:34,z:-.6,top:.2}};
+// gestos do próprio mapa: arrastar, pinça (aproxima e gira) e dois dedos para inclinar
+// céu acima do horizonte (aparece nas câmeras baixas)
+const ceu=n=>n?'linear-gradient(#030816,#0d1b3d 35%,#27406e 55%)':'linear-gradient(#5aa9ee,#a9d6fb 30%,#e4f2ff 55%)';
+const GESTOS=['dragPan','touchZoomRotate','touchPitch'],NUNCA=['dragRotate','scrollZoom','boxZoom','keyboard','doubleClickZoom'];
 // Volume dos carros: a mesma imagem empilhada em alturas diferentes (mais escura embaixo, a original no teto) vira um corpo com altura.
 // A segunda pilha, só do meio do carro, levanta a cabine. Nos carros abertos (monoposto, kart, clássico) não há cabine.
 const ABERTOS=/cars\/r(4|5|9)-/,px=(n,v)=>(n*v).toFixed(1)+'px';
@@ -67,22 +73,33 @@ function postesDe(features,c,raio){
   return out;
 }
 const quadrado=(p,m,h,b,cor)=>{const dx=m/2/mLon(p.lat),dy=m/2/M_LAT;return {type:'Feature',properties:{h,b,cor},geometry:{type:'Polygon',coordinates:[[[p.lon-dx,p.lat-dy],[p.lon+dx,p.lat-dy],[p.lon+dx,p.lat+dy],[p.lon-dx,p.lat+dy],[p.lon-dx,p.lat-dy]]]}}};
-function start(L,lmap,{host,night,state,onReady,onFail}){
+function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   let postes=[],postesEm=null,lastPostes=0;
-  const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';host.after(el);
+  const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';el.style.background=ceu(!!night);host.after(el);
   ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
   let ready=false,dead=false,erros=0,raf=0,last=0,lastShapes=0,sig='',noite=!!night,cam=null,bearing=0;
   const marks=new Map();
   const c0=lmap.getCenter();
   let m;
-  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:70,interactive:false,attributionControl:false,fadeDuration:0,pixelRatio:Math.min(window.devicePixelRatio||1,2)})}
+  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:80,interactive:true,attributionControl:false,fadeDuration:0,pixelRatio:Math.min(window.devicePixelRatio||1,2)})}
   catch(e){el.remove();onFail();return null}
+  // toque livre (4.12.0): só com o carro parado. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
+  let livre=false,tocando=false,solto=false,zPlano=lmap.getZoom();
+  [...GESTOS,...NUNCA].forEach(h=>m[h].disable());
+  const gestos=on=>{if(on===solto)return;solto=on;tocando=false;GESTOS.forEach(h=>m[h][on?'enable':'disable']())};
+  for(const e of ['touchstart','mousedown'])el.addEventListener(e,()=>{if(solto)tocando=true},{capture:true,passive:true});
+  const soltou=e=>{if(!e.touches||!e.touches.length)tocando=false};
+  for(const e of ['touchend','touchcancel','mouseup'])window.addEventListener(e,soltou,{capture:true,passive:true});
+  m.on('movestart',e=>{if(e.originalEvent&&solto&&!livre){livre=true;if(onLivre)onLivre()}});
   const fail=()=>{if(dead||ready)return;api.stop();onFail()};
   const slow=setTimeout(fail,45000); // em dados móveis a primeira carga (biblioteca e blocos) pode demorar
   m.on('error',()=>{if(!ready&&++erros>=3)setTimeout(fail,0)});
   const blocos=new Map(); // "x-y" -> número de prédios (ou -1 enquanto carrega)
   let lastBlocos=0;
-  const cor=()=>({'fill-extrusion-color':['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':.93,'fill-extrusion-vertical-gradient':true});
+  // na câmera baixa os prédios ficam translúcidos, para não esconder a rua à frente
+  let baixa=false;const opacidade=()=>baixa?.38:.93;
+  function vidro(){const b=state().cam==='atras';if(b===baixa)return;baixa=b;for(const id of ['predio3d',...[...blocos.keys()].map(k=>'p'+k)])if(m.getLayer(id))m.setPaintProperty(id,'fill-extrusion-opacity',opacidade())}
+  const cor=()=>({'fill-extrusion-color':['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':opacidade(),'fill-extrusion-vertical-gradient':true});
   const dropBloco=k=>{const id='p'+k;if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
   // onde há blocos nossos, os prédios do mapa de base saem de cena (senão ficariam dois no mesmo lugar)
   const base=()=>{if(m.getLayer('predio3d'))m.setLayoutProperty('predio3d','visibility',[...blocos.values()].some(n=>n>0)?'none':'visible')};
@@ -196,11 +213,20 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
   function drop(l,r){if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
   function camera(dt){
     const s=state(),p=s.pos,k=1-Math.pow(.02,dt); // aproxima suavemente, igual em qualquer taxa de quadros
+    gestos(!!s.parado);
+    const z=lmap.getZoom(),dz=z-zPlano;zPlano=z;
+    if(livre){
+      if(!s.follow&&!s.geral&&s.parado){if(dz)m.easeTo({zoom:m.getZoom()+dz,duration:200});return} // os botões + e − continuam valendo
+      livre=false;if(!s.follow&&!s.geral&&onVolta)onVolta(); // o carro andou: volta a seguir
+      const c=m.getCenter();cam={lng:c.lng,lat:c.lat,z:m.getZoom(),b:m.getBearing(),pitch:m.getPitch(),top:m.getPadding().top/(el.clientHeight||1)};
+    }
+    if(tocando)return;
     let t;
     if(s.follow&&p){
       if(Number.isFinite(s.head))bearing=s.head;
       const slower=Math.min(1,Math.max(0,((s.speed||0)-40)/80)); // quanto mais rápido, mais longe a câmera
-      t={lng:p[1],lat:p[0],z:lmap.getZoom()+ZOOM_EXTRA-.7*slower,b:bearing,pitch:PITCH,top:.42};
+      const cm=CAMS[s.cam]||CAMS.normal;
+      t={lng:p[1],lat:p[0],z:z+ZOOM_EXTRA+cm.z-.7*slower,b:bearing,pitch:cm.pitch,top:cm.top};
     }else{const c=lmap.getCenter();t={lng:c.lng,lat:c.lat,z:lmap.getZoom()-1,b:0,pitch:30,top:0}}
     if(!cam||Math.abs(cam.lng-t.lng)+Math.abs(cam.lat-t.lat)>.02)cam={...t};
     else{cam.lng+=(t.lng-cam.lng)*k;cam.lat+=(t.lat-cam.lat)*k;cam.z+=(t.z-cam.z)*k;cam.pitch+=(t.pitch-cam.pitch)*k;cam.top+=(t.top-cam.top)*k;cam.b+=((((t.b-cam.b)%360)+540)%360-180)*k}
@@ -209,13 +235,13 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
   function frame(now){
     if(dead)return;raf=requestAnimationFrame(frame);
     if(document.hidden||now-last<30)return;const dt=Math.min(.5,(now-(last||now))/1000);last=now;
-    markers();if(now-lastShapes>180){lastShapes=now;shapes()}camera(dt||.033);if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
+    markers();if(now-lastShapes>180){lastShapes=now;shapes();vidro()}camera(dt||.033);if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
   }
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={
-    setNight(n){n=!!n;if(n===noite||dead)return;noite=n;m.setStyle(window.GFMap.style(n,true),{diff:false})},
+    setNight(n){n=!!n;if(n===noite||dead)return;noite=n;el.style.background=ceu(n);m.setStyle(window.GFMap.style(n,true),{diff:false})},
     get ready(){return ready},map:m,
-    stop(){if(dead)return;dead=true;clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},
+    stop(){if(dead)return;dead=true;clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const e of ['touchend','touchcancel','mouseup'])window.removeEventListener(e,soltou,{capture:true});for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},
   };
   return api;
 }
