@@ -36,3 +36,4 @@ Novidades da 4.9.0
 - Vista 3D da corrida (padrao): camera atras do carro, predios em pe e ceu; botao 2D/3D. Sem WebGL ou sem internet, fica o mapa plano. A pagina de quem assiste tambem abre em 3D, com o mesmo botao.
 - Na vista 3D os carros tem farois acesos a noite (lampadas e facho no asfalto), lanternas, luz de freio e seta.
 - Predios 3D (pasta predios/): Overture Maps (release 2026-12-16), com dados de OpenStreetMap (ODbL), Microsoft e Google Open Buildings (CC BY 4.0). Baixada Santista, Sao Paulo e ABC. Alturas em geral estimadas.
+- Vista 3D a noite: postes ao longo das ruas, com a luz no asfalto e reflexo na carroceria dos carros. Os postes sao cenario: nao correspondem aos postes reais.

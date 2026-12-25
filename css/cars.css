@@ -75,3 +75,6 @@
 .ta-3d .m3 .brake~.vol .lanterna{display:block;opacity:1;box-shadow:0 0 9px 4px #ff2a2a}
 .ta-3d .m3 .turn-l~.vol .seta.l,.ta-3d .m3 .turn-r~.vol .seta.r{display:block;animation:gcBlink .4s steps(1) infinite}
 .ta-3d .m3 .gh.done~.vol .farol,.ta-3d .m3 .gh.done~.vol .facho{display:none}
+/* reflexo dos postes na carroceria (só à noite) */
+.ta-3d .vol .reflexo{inset:0;border-radius:0;opacity:var(--luz,0);background:radial-gradient(circle at var(--lx,50%) var(--ly,30%),rgba(255,255,255,.95),rgba(255,214,120,.75) 22%,rgba(255,190,80,.28) 48%,rgba(255,190,80,0) 70%);-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+[data-light="night"] .ta-3d .vol .reflexo{display:block}

@@ -16,6 +16,8 @@ function volume(box,href,w,h,traffic){
   // "ponta" é o quanto o desenho fica para dentro da moldura, lido da posição da lanterna do desenho plano
   const lan=box.querySelector('.gc-tail'),ponta=lan?Math.max(0,72-(+lan.getAttribute('y')+3.6))/72*100:0;
   const luz=(cls,lado,z)=>{const e=document.createElement('b');e.className=cls+(lado?' '+lado:'');e.style.transform=`translateZ(${z.toFixed(1)}px)`;if(cls!=='facho')e.style[cls==='farol'?'top':'bottom']=ponta.toFixed(1)+'%';else e.style.bottom=(100-ponta-4).toFixed(1)+'%';v.appendChild(e)};
+  // reflexo dos postes: um brilho recortado no formato do próprio carro, logo acima do teto
+  const brilho=document.createElement('b');brilho.className='reflexo';brilho.style.webkitMaskImage=brilho.style.maskImage=`url(${href})`;brilho.style.transform=`translateZ(${(alto*(ABERTOS.test(href)?1.04:1.8)).toFixed(1)}px)`;v.appendChild(brilho);
   luz('facho','',.5);
   for(const lado of ['l','r']){luz('farol',lado,alto*1.02);luz('lanterna',lado,alto*1.02);luz('seta',lado,alto*1.04)}
   box.appendChild(v);return v;
@@ -40,7 +42,33 @@ async function pFetch(k){
   if(cache)try{await cache.put(url,r.clone())}catch(e){}
   return r.text();
 }
+// --- postes de rua (só à noite): posições tiradas do traçado das ruas do próprio mapa, um a cada 34 m, alternando os lados
+const PASSO=34,VIAS=['motorway','trunk','primary','secondary','tertiary','minor'];
+const M_LAT=110540,mLon=lat=>111320*Math.cos(lat*Math.PI/180);
+function postesDe(features,c,raio){
+  const out=[],usados=new Set(),kx=mLon(c[1]),ky=M_LAT,cel=(x,y)=>Math.round(x/22)+','+Math.round(y/22);
+  for(const f of features){
+    if(!VIAS.includes(f.properties.class)||out.length>=170)continue;
+    const g=f.geometry,linhas=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[],lado0=f.properties.class==='minor'?5:8;
+    for(const l of linhas){
+      let resta=PASSO/2,lado=1;
+      for(let i=1;i<l.length;i++){
+        const ax=(l[i-1][0]-c[0])*kx,ay=(l[i-1][1]-c[1])*ky,dx=(l[i][0]-c[0])*kx-ax,dy=(l[i][1]-c[1])*ky-ay,len=Math.hypot(dx,dy);
+        let s=resta;
+        for(;s<len&&out.length<170;s+=PASSO){
+          const x=ax+dx*s/len,y=ay+dy*s/len,px=x-dy/len*lado0*lado,py=y+dx/len*lado0*lado,k=cel(px,py);lado=-lado;
+          if(Math.hypot(x,y)>raio||usados.has(k))continue;usados.add(k);
+          out.push({x:px,y:py,lon:c[0]+px/kx,lat:c[1]+py/ky});
+        }
+        resta=s-len;
+      }
+    }
+  }
+  return out;
+}
+const quadrado=(p,m,h,b,cor)=>{const dx=m/2/mLon(p.lat),dy=m/2/M_LAT;return {type:'Feature',properties:{h,b,cor},geometry:{type:'Polygon',coordinates:[[[p.lon-dx,p.lat-dy],[p.lon+dx,p.lat-dy],[p.lon+dx,p.lat+dy],[p.lon-dx,p.lat+dy],[p.lon-dx,p.lat-dy]]]}}};
 function start(L,lmap,{host,night,state,onReady,onFail}){
+  let postes=[],postesEm=null,lastPostes=0;
   const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';host.after(el);
   ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
   let ready=false,dead=false,erros=0,raf=0,last=0,lastShapes=0,sig='',noite=!!night,cam=null,bearing=0;
@@ -74,8 +102,42 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
     }
     base();
   }
+  function luzDasRuas(){
+    if(!noite||!m.getSource('postes'))return;
+    const c=m.getCenter(),centro=[c.lng,c.lat];
+    if(postesEm&&postes.length&&Math.hypot((c.lng-postesEm[0])*mLon(c.lat),(c.lat-postesEm[1])*M_LAT)<60)return;
+    const vias=m.querySourceFeatures('v',{sourceLayer:'transportation'});if(!vias.length)return;
+    postes=postesDe(vias,centro,330);postesEm=centro;
+    const fc=f=>({type:'FeatureCollection',features:f});
+    m.getSource('pocas').setData(fc(postes.map(p=>({type:'Feature',properties:{},geometry:{type:'Point',coordinates:[p.lon,p.lat]}}))));
+    m.getSource('postes').setData(fc(postes.flatMap(p=>[quadrado(p,.45,8,0,'#3b4668'),quadrado(p,2,9,7.8,'#fff6c8')])));
+  }
+  function criaPostes(){
+    const vazio={type:'FeatureCollection',features:[]};
+    m.addSource('pocas',{type:'geojson',data:vazio});m.addSource('postes',{type:'geojson',data:vazio});
+    const raio=r=>['interpolate',['exponential',2],['zoom'],14,r/8,17,r,19,r*4],antes=m.getLayer('predio3d')?'predio3d':undefined;
+    // duas manchas no asfalto: o clarão largo e o miolo mais forte, deitados junto com a rua
+    for(const [id,r,cor,op,blur] of [['clarao',40,'#ffb347',.62,1],['miolo',17,'#ffedb8',.85,.75]])m.addLayer({id,type:'circle',source:'pocas',paint:{'circle-radius':raio(r),'circle-color':cor,'circle-opacity':op,'circle-blur':blur,'circle-pitch-alignment':'map','circle-pitch-scale':'map'}},antes);
+    m.addLayer({id:'poste',type:'fill-extrusion',source:'postes',paint:{'fill-extrusion-color':['get','cor'],'fill-extrusion-height':['get','h'],'fill-extrusion-base':['get','b'],'fill-extrusion-vertical-gradient':false}});
+    postes=[];postesEm=null;
+  }
+  // o reflexo no carro vem do poste mais perto: mais forte quanto mais perto, no lado da carroceria voltado para ele
+  function reflete(r,l){
+    if(!r.vol)return;
+    let melhor=null,d2=26*26;
+    if(noite&&postes.length&&postesEm){
+      const p=l.getLatLng(),x=(p.lng-postesEm[0])*mLon(postesEm[1]),y=(p.lat-postesEm[1])*M_LAT;
+      for(const s of postes){const q=(s.x-x)**2+(s.y-y)**2;if(q<d2){d2=q;melhor=[s.x-x,s.y-y]}}
+    }
+    if(!melhor){if(r.luz){r.luz=0;r.vol.style.setProperty('--luz','0')}return}
+    const rumo=Number.isFinite(r.graus)?r.graus:0,rel=Math.atan2(melhor[0],melhor[1])-rumo*Math.PI/180;
+    r.luz=1-Math.sqrt(d2)/26;
+    r.vol.style.setProperty('--luz',Math.min(1,r.luz*1.5).toFixed(2));
+    r.vol.style.setProperty('--lx',(50+Math.sin(rel)*38).toFixed(0)+'%');r.vol.style.setProperty('--ly',(50-Math.cos(rel)*38).toFixed(0)+'%');
+  }
   const layers=()=>{ // traçados por cima do mapa 3D
     if(m.getSource('jogo'))return;
+    if(noite)criaPostes();
     m.addSource('jogo',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     const cap={'line-cap':'round','line-join':'round'},g=['get','g'],line=(id,filter,paint,layout=cap)=>m.addLayer({id,type:'line',source:'jogo',filter,layout,paint});
     line('brilho',['==',g,'eg'],{'line-color':['get','c'],'line-width':28,'line-blur':14,'line-opacity':.75});
@@ -118,7 +180,7 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
         const mk=new ml.Marker({element:w,rotationAlignment:flat?'map':'viewport',pitchAlignment:flat?'map':'viewport'}).setLngLat([l.getLatLng().lng,l.getLatLng().lat]).addTo(m);
         marks.set(l,r={icon,nodes,mk,box:w,href:'',vol:null});
       }else{const p=l.getLatLng();r.mk.setLngLat([p.lng,p.lat])}
-      lift(r);
+      lift(r);reflete(r,l);
     });
     for(const [l,r] of marks)if(!seen.has(l))drop(l,r);
   }
@@ -128,7 +190,7 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
     if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
     if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
     const turn=car.style.transform||'',scale=sc&&sc.classList.contains('me')?1.5:1.25;
-    if(r.turn!==turn){r.turn=turn;r.vol.style.transform=`${turn} scale3d(${scale},${scale},${scale})`}
+    if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.vol.style.transform=`${turn} scale3d(${scale},${scale},${scale})`}
     r.vol.hidden=!!(sc&&sc.hidden);
   }
   function drop(l,r){if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
@@ -147,7 +209,7 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
   function frame(now){
     if(dead)return;raf=requestAnimationFrame(frame);
     if(document.hidden||now-last<30)return;const dt=Math.min(.5,(now-(last||now))/1000);last=now;
-    markers();if(now-lastShapes>180){lastShapes=now;shapes()}camera(dt||.033);if(now-lastBlocos>700){lastBlocos=now;predios()}
+    markers();if(now-lastShapes>180){lastShapes=now;shapes()}camera(dt||.033);if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
   }
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={
