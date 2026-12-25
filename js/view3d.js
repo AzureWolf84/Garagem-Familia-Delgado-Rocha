@@ -120,6 +120,121 @@ async function pFetch(k){
 // --- postes de rua (só à noite): posições tiradas do traçado das ruas do próprio mapa, um a cada 34 m, alternando os lados
 const PASSO=34,VIAS=['motorway','trunk','primary','secondary','tertiary','minor'];
 const M_LAT=110540,mLon=lat=>111320*Math.cos(lat*Math.PI/180);
+// 4.16.0: vias elevadas. O mapa diz onde a rodovia passa por cima (viaduto); a altura e o comprimento das subidas são estimados.
+// Só rodovia e via expressa: pontezinhas de canal na cidade são planas na vida real.
+const ELEV={alto:5.5,rampa:110,passo:2.5,raio:600,largura:{motorway:LARGURA.rodovia,trunk:LARGURA.primaria}};
+const E_PONTE=['all',['==',['get','brunnel'],'bridge'],['match',['get','class'],['motorway','trunk'],true,false]];
+function viasElevadas(m){
+  let origem=null,feito=0,kx=1,pecas=[],grade=new Map(),noite=false,trilhas=[],vez=0;
+  const CEL=25,chave=(x,y)=>Math.floor(x/CEL)+','+Math.floor(y/CEL);
+  const geo=(x,y)=>[origem[0]+x/kx,origem[1]+y/M_LAT];
+  // retângulo ao longo da peça: de "de" a "ate" metros para o lado, da base ao topo
+  const fatia=(q,de,ate,base,topo,cor)=>{const [ux,uy]=[q.ux,q.uy],a=q.len/2+.35,pt=(f,l)=>geo(q.x+ux*f+uy*l,q.y+uy*f-ux*l);
+    return {type:'Feature',properties:{b:+base.toFixed(2),t:+topo.toFixed(2),cor},geometry:{type:'Polygon',coordinates:[[pt(-a,de),pt(a,de),pt(a,ate),pt(-a,ate),pt(-a,de)]]}}};
+  const FONTES=['elev','elev-trilha'];
+  function camadas(){
+    for(const id of FONTES){
+      if(!m.getSource(id))m.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:[]},tolerance:0,maxzoom:18});
+      if(!m.getLayer(id))m.addLayer({id,type:'fill-extrusion',source:id,paint:{'fill-extrusion-color':['get','cor'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-vertical-gradient':false}},m.getLayer('brilho')?'brilho':undefined);
+    }
+    // o traço plano do viaduto sai do chão, para a rua de baixo aparecer inteira
+    for(const id of ['borda-rodovia','via-rodovia','brilho-rodovia','borda-primaria','via-primaria','brilho-primaria','faixa']){
+      if(!m.getLayer(id))continue;const f=m.getFilter(id);if(JSON.stringify(f).includes('brunnel'))continue;
+      m.setFilter(id,['all',f,['!',E_PONTE]]);
+    }
+  }
+  function levanta(){
+    const feats=m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],['motorway','trunk'],true,false]});
+    const pontes=[],vias=[];
+    for(const f of feats){
+      const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[],ponte=f.properties.brunnel==='bridge';
+      if(f.properties.brunnel==='tunnel')continue;
+      for(const l of ls)for(let i=1;i<l.length;i++){
+        const ax=(l[i-1][0]-origem[0])*kx,ay=(l[i-1][1]-origem[1])*M_LAT,bx=(l[i][0]-origem[0])*kx,by=(l[i][1]-origem[1])*M_LAT,len=Math.hypot(bx-ax,by-ay);
+        if(len<.5||Math.min(Math.abs(ax),Math.abs(bx))>ELEV.raio||Math.min(Math.abs(ay),Math.abs(by))>ELEV.raio)continue;
+        const s={ax,ay,len,ux:(bx-ax)/len,uy:(by-ay)/len,ponte,larg:ELEV.largura[f.properties.class]};(ponte?pontes:vias).push(s);
+      }
+    }
+    pecas=[];grade=new Map();const vistas=new Set();
+    const suave=t=>t*t*(3-2*t);
+    for(const s of pontes.concat(vias)){ // as pontes primeiro: na repetição entre blocos do mapa, vale o trecho em viaduto
+      const n=Math.ceil(s.len/ELEV.passo),len=s.len/n;
+      for(let k=0;k<n;k++){
+        const x=s.ax+s.ux*len*(k+.5),y=s.ay+s.uy*len*(k+.5),id=Math.round(x/2.5)+','+Math.round(y/2.5)+','+Math.round(Math.abs(s.ux)*4);
+        if(vistas.has(id))continue;
+        let h=s.ponte?ELEV.alto:0;
+        if(!s.ponte)for(const b of pontes){ // distância até o viaduto seguindo a mesma pista
+          if(Math.abs(s.ux*b.ux+s.uy*b.uy)<.94)continue;
+          const dx=x-b.ax,dy=y-b.ay,ao=dx*b.ux+dy*b.uy,lado=Math.abs(dx*b.uy-dy*b.ux),fora=ao<0?-ao:Math.max(0,ao-b.len);
+          if(fora<ELEV.rampa&&lado<5+fora*.08)h=Math.max(h,ELEV.alto*suave(1-fora/ELEV.rampa));
+        }
+        if(h<.2)continue;
+        vistas.add(id);const q={x,y,len,ux:s.ux,uy:s.uy,h,ponte:s.ponte,larg:s.larg,i:Math.floor((x*s.ux+y*s.uy)/8)};pecas.push(q);
+        const c=chave(x,y);(grade.get(c)||grade.set(c,[]).get(c)).push(q);
+      }
+    }
+  }
+  function desenha(){
+    const c=noite?{asfalto:'#242a3b',talude:'#1b3124',talude2:'#17291e',sombra:'#04060c',mureta:'#4a5c8a',borda:'#c9d6ff',meio:'#d9b23c',baixo:'#161c2c'}:{asfalto:'#5f6166',talude:'#6f9a52',talude2:'#5f8a45',sombra:'#3c3b38',mureta:'#c9c4b8',borda:'#f4f4ee',meio:'#f2c230',baixo:'#8d8a84'};
+    const f=[];
+    for(const q of pecas){
+      const w=q.larg/2,h=q.h;
+      if(q.ponte){f.push(fatia(q,-w-1,w+1,0,.04,c.sombra),fatia(q,-w,w,h-.35,h,c.asfalto),fatia(q,-w,-w+.6,h-1.2,h-.35,c.baixo),fatia(q,w-.6,w,h-1.2,h-.35,c.baixo))}
+      else{ // talude gramado em patamares, como o aterro de verdade, e a pista por cima
+        const topo=Math.max(.05,h-.5);
+        f.push(fatia(q,-w-4.5,w+4.5,0,topo*.34,c.talude),fatia(q,-w-2.8,w+2.8,topo*.34,topo*.67,c.talude2),fatia(q,-w-1.2,w+1.2,topo*.67,topo,c.talude),fatia(q,-w,w,topo,h,c.asfalto));
+      }
+      if(h>1)f.push(fatia(q,-w-.1,-w+.4,h,h+1,c.mureta),fatia(q,w-.4,w+.1,h,h+1,c.mureta));
+      f.push(fatia(q,-w+.8,-w+1.1,h,h+.03,c.borda),fatia(q,w-1.1,w-.8,h,h+.03,c.borda));
+      if(q.i%2===0)f.push(fatia(q,-.15,.15,h,h+.03,c.meio));
+    }
+    m.getSource('elev').setData({type:'FeatureCollection',features:f});
+  }
+  // altura da pista num ponto, só para quem anda no mesmo sentido dela (a rua que passa por baixo fica no chão)
+  function altura(lng,lat,graus){
+    if(!origem||!pecas.length)return 0;
+    const x=(lng-origem[0])*kx,y=(lat-origem[1])*M_LAT,rad=Number.isFinite(graus)?graus*Math.PI/180:null;
+    let h=0,perto=1e9;const i=Math.floor(x/CEL),j=Math.floor(y/CEL);
+    for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++)for(const q of grade.get(a+','+b)||[]){
+      const dx=x-q.x,dy=y-q.y,ao=Math.abs(dx*q.ux+dy*q.uy),lado=Math.abs(dx*q.uy-dy*q.ux);
+      if(ao>q.len/2+1.5||lado>q.larg/2+3||lado>=perto)continue;
+      if(rad!==null&&Math.abs(Math.sin(rad)*q.ux+Math.cos(rad)*q.uy)<.75)continue;
+      perto=lado;h=q.h;
+    }
+    return h;
+  }
+  // trilha da corrida e linhas de cura: repetidas em cima da pista, senão ficariam escondidas debaixo dela
+  function pinta(){
+    const f=[];
+    if(origem&&pecas.length)for(const t of trilhas){
+      const cs=t.geometry.coordinates,w=t.properties.g==='eg'?2:.7;
+      for(let i=1;i<cs.length;i++){
+        const ax=(cs[i-1][0]-origem[0])*kx,ay=(cs[i-1][1]-origem[1])*M_LAT,bx=(cs[i][0]-origem[0])*kx,by=(cs[i][1]-origem[1])*M_LAT,len=Math.hypot(bx-ax,by-ay);
+        if(len<.3||Math.min(ax,bx)>ELEV.raio||Math.max(ax,bx)<-ELEV.raio||Math.min(ay,by)>ELEV.raio||Math.max(ay,by)<-ELEV.raio)continue;
+        const n=Math.ceil(len/ELEV.passo),ux=(bx-ax)/len,uy=(by-ay)/len,graus=Math.atan2(ux,uy)*180/Math.PI;
+        for(let k=0;k<n;k++){
+          const x=ax+ux*len/n*(k+.5),y=ay+uy*len/n*(k+.5),g=geo(x,y),h=altura(g[0],g[1],graus);
+          if(h)f.push(fatia({x,y,len:len/n,ux,uy},-w,w,h+.04,h+.1,t.properties.c));
+        }
+      }
+    }
+    m.getSource('elev-trilha').setData({type:'FeatureCollection',features:f});
+  }
+  return {
+    altura,
+    trilha(lista){trilhas=lista;if(m.getSource('elev-trilha'))pinta()},
+    // refaz quando a câmera se afasta, quando muda dia/noite e enquanto os blocos do mapa ainda estão chegando
+    atualiza(agoraNoite){
+      if(!m.getSource('v'))return;
+      const ct=m.getCenter(),longe=!origem||Math.hypot((ct.lng-origem[0])*kx,(ct.lat-origem[1])*M_LAT)>200,novo=!m.getSource('elev');
+      if(!longe&&!novo&&agoraNoite===noite&&!(vez<6&&Date.now()-feito>1500))return;
+      if(longe){origem=[ct.lng,ct.lat];kx=mLon(ct.lat);vez=0}
+      noite=agoraNoite;feito=Date.now();vez++;camadas();levanta();desenha();pinta();
+    },
+    zera(){origem=null;pecas=[];grade=new Map();trilhas=[]},
+    get total(){return pecas.length}
+  };
+}
 function postesDe(features,c,raio){
   const out=[],usados=new Set(),kx=mLon(c[1]),ky=M_LAT,cel=(x,y)=>Math.round(x/22)+','+Math.round(y/22);
   for(const f of features){
@@ -151,7 +266,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const marks=new Map();
   const c0=lmap.getCenter();
   let m;
-  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,fadeDuration:0,pixelRatio:PR0()})}
+  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,centerClampedToGround:false,fadeDuration:0,pixelRatio:PR0()})}
   catch(e){el.remove();onFail();return null}
   // toque livre (4.12.0): só com o carro parado. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
   let livre=false,tocando=false,solto=false,zPlano=lmap.getZoom();
@@ -210,6 +325,16 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     return volta;
   }
   // tamanho real e visão: cada carro é escalado pela distância até a câmera, e some se um prédio estiver na frente
+  const sc0=r=>!!r.sc&&(r.sc.classList.contains('gh')||r.sc.classList.contains('tf')); // carros
+  const porMetro=(ll,b)=>{const a=m.project([ll.lng-Math.cos(b)*2/mLon(ll.lat),ll.lat+Math.sin(b)*2/M_LAT]),z=m.project([ll.lng+Math.cos(b)*2/mLon(ll.lat),ll.lat-Math.sin(b)*2/M_LAT]);return Math.hypot(z.x-a.x,z.y-a.y)/4};
+  // o mapa projeta no plano da altura da câmera: o que está acima ou abaixo dele é deslocado na tela
+  function sobe(r,ll,ppm,pi,alvo){
+    r.h=Math.abs((r.h||0)-alvo)<.05?alvo:(r.h||0)+(alvo-(r.h||0))*.35;
+    const rel=r.h-(cam&&cam.visto||0);let dx=0,dy=0;
+    if(Math.abs(rel)>.02&&ppm>0){const g=m.project(ll),cx=el.clientWidth/2,cy=el.clientHeight/2+m.getPadding().top/2,prof=1.5*el.clientHeight/ppm,k=prof/Math.max(prof*.4,prof-rel*Math.cos(pi));
+      dx=cx+(g.x-cx)*k-g.x;dy=cy+(g.y-cy-ppm*rel*Math.sin(pi))*k-g.y}
+    if(Math.abs(dx-(r.dx||0))>.3||Math.abs(dy-(r.dy||0))>.3){r.dx=dx;r.dy=dy;r.mk.setOffset([dx,dy])}
+  }
   function ajusta(now,oclusao){
     const v=cerca(now);if(!v.c)return;
     const c=m.getCenter(),b=m.getBearing()*Math.PI/180,pi=m.getPitch()*Math.PI/180,d=1.5*el.clientHeight*mpp(c.lat,m.getZoom()); // distância da câmera ao centro
@@ -217,15 +342,21 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const fator=Math.max(.25,Math.min(1.2,2**(m.getZoom()-18))).toFixed(2);
     // o seu carro nunca fica menor que 38 px; os outros ganham a mesma ampliação, para todos continuarem na mesma proporção
     for(const r of [...marks.values()].sort((a,b)=>(b.meu?1:0)-(a.meu?1:0))){
-      if(!r.vol){if(r.cura&&r.k!==fator){r.k=fator;r.cura.style.scale=fator}continue}
+      if(!r.vol){
+        if(r.cura&&r.k!==fator){r.k=fator;r.cura.style.scale=fator}
+        const q=r.mk.getLngLat(),alt=cam&&cam.visto||0;if(alt||r.dy)sobe(r,q,porMetro(q,b),pi,r.cura?elev.altura(q.lng,q.lat,NaN):0); // radares e brilhos também saem do plano da câmera
+        continue}
       const ll=r.mk.getLngLat(),x=(ll.lng-v.c[0])*v.kx,y=(ll.lat-v.c[1])*v.ky,meu=r.meu;
       // pixels por metro no lugar do carro: mede 4 m atravessados em relação à câmera
-      const a=m.project([ll.lng-Math.cos(b)*2/mLon(ll.lat),ll.lat+Math.sin(b)*2/M_LAT]),z=m.project([ll.lng+Math.cos(b)*2/mLon(ll.lat),ll.lat-Math.sin(b)*2/M_LAT]);
-      const ppm=Math.hypot(z.x-a.x,z.y-a.y)/4,fundo=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b));
+      const ppm=porMetro(ll,b),fundo=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b));
       if(meu&&ppm>0)ampl=Math.max(1,Math.min(3,38/(ppm*CARRO_M)));
       const px=Math.max(meu?38:12,Math.min(ppm*CARRO_M*ampl,el.clientHeight*.3)),esc=px/(r.alt||50);
       if(!(Math.abs(esc-r.esc)<.005)){r.esc=esc;r.vol.style.transform=`${r.turn||''} scale3d(${esc},${esc},${esc})`;r.box.style.setProperty('--k',esc.toFixed(3))}
       r.ppm=ppm;r.tam=px;
+      const chao=sc0(r)?elev.altura(ll.lng,ll.lat,r.graus):0;sobe(r,ll,ppm,pi,chao);
+      // quem passa por baixo do viaduto não aparece por cima da pista
+      const baixo=!meu&&!chao&&!r.some&&sc0(r)&&elev.altura(ll.lng,ll.lat,NaN)>3;
+      if(baixo!==!!r.baixo){r.baixo=baixo;r.mk.getElement().style.visibility=baixo?'hidden':'';if(r.pe)r.pe.style.visibility=baixo?'hidden':''}
       if(oclusao){const some=!meu&&(fundo<=2||tapado(olho,[x,y],v.l));if(some!==r.some){r.some=some;r.mk.getElement().style.display=some?'none':''}}
       vista(r,ll,meu);
     }
@@ -244,11 +375,12 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     // largura na tela pela geometria: comprimento visto de lado, menos da metade disso visto de trás ou de frente
     const [w,h]=dados[q],a=ang*Math.PI/180,larg=r.tam*(Math.abs(Math.sin(a))+.48*Math.abs(Math.cos(a))),e=larg/w,p=m.project(ll);
     r.pe.hidden=false;r.pe.style.width=r.pe.style.height=(QUADRO*e).toFixed(1)+'px';
-    r.pe.style.transform=`translate(${(p.x-QUADRO*e/2).toFixed(1)}px,${(p.y-QUADRO*e+h*e*.22).toFixed(1)}px)`;
+    r.pe.style.transform=`translate(${(p.x+(r.dx||0)-QUADRO*e/2).toFixed(1)}px,${(p.y+(r.dy||0)-QUADRO*e+h*e*.22).toFixed(1)}px)`;
     r.pe.style.zIndex=meu?2:1;
     r.pe.classList.toggle('freio',!!(sc&&sc.classList.contains('brake')));
   }
   // camada de luz e sombra entre o mapa e os carros, desenhada no chão em perspectiva (no lugar dos filtros pesados do CSS)
+  const elev=viasElevadas(m);
   let fx=null;
   function efeitos(now){
     if(!fx){fx=document.createElement('canvas');fx.className='ta-fx';m.getCanvas().after(fx)}
@@ -262,7 +394,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const cls=sc?sc.classList:null,carro=!!cls&&(cls.contains('gh')||cls.contains('tf')),transito=!!cls&&cls.contains('tf');if(!carro)continue;
       const ll=r.mk.getLngLat(),L=r.tam/r.ppm,a=(Number.isFinite(r.graus)?r.graus:0)*Math.PI/180,sa=Math.sin(a),ca=Math.cos(a),kx=mLon(ll.lat);
       // ponto no chão: f metros-de-carro à frente, l para a direita
-      const P=(f,l)=>m.project([ll.lng+(f*sa+l*ca)*L/kx,ll.lat+(f*ca-l*sa)*L/M_LAT]);
+      const P=(f,l)=>{const q=m.project([ll.lng+(f*sa+l*ca)*L/kx,ll.lat+(f*ca-l*sa)*L/M_LAT]);q.x+=r.dx||0;q.y+=r.dy||0;return q};
       const poli=(pts,cor)=>{g.beginPath();pts.forEach(([f,l],i)=>{const q=P(f,l);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)});g.closePath();g.fillStyle=cor;g.fill()};
       const oval=(f,l,rf,rl,cor)=>poli(OVAL.map(([c,s])=>[f+c*rf,l+s*rl]),cor);
       const halo=(f,l,raio,rgb,forca)=>{const c=P(f,l),b=P(f,l+raio),px=Math.max(2,Math.hypot(b.x-c.x,b.y-c.y)),gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,px);gr.addColorStop(0,`rgba(${rgb},${forca})`);gr.addColorStop(1,`rgba(${rgb},0)`);g.fillStyle=gr;g.fillRect(c.x-px,c.y-px,px*2,px*2)};
@@ -359,7 +491,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     sig='';
   };
   m.on('render',()=>desenhos++);
-  m.on('style.load',()=>{blocos.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};formas=new Map();tex=false;vestido=null}); // o estilo novo vem sem as texturas: veste de novo
+  m.on('style.load',()=>{elev.zera();sig='';blocos.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};formas=new Map();tex=false;vestido=null}); // o estilo novo vem sem as texturas: veste de novo
   // só assume a tela quando o mapa 3D recebeu blocos de verdade: sem eles ficaria um vazio no lugar do mapa plano
   let bloco=false,carregado=false;
   const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};onReady();raf=requestAnimationFrame(frame)};
@@ -376,7 +508,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       }
     });
     const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+c.length+':'+e[0]+','+e[1]}).join('|');
-    if(k!==sig&&m.getSource('jogo')){sig=k;m.getSource('jogo').setData({type:'FeatureCollection',features:f})}
+    if(k!==sig&&m.getSource('jogo')){sig=k;m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'))}
   }
   // carrinhos, radares e brilhos: o próprio desenho muda de casa, e o app continua mexendo nele como antes
   function markers(now,detalhes){
@@ -427,7 +559,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const ll=meu.r.mk.getLngLat(),p=m.project(ll),br=m.getBearing()*Math.PI/180,a=m.project([ll.lng-Math.cos(br)*2/mLon(ll.lat),ll.lat+Math.sin(br)*2/M_LAT]),z=m.project([ll.lng+Math.cos(br)*2/mLon(ll.lat),ll.lat-Math.sin(br)*2/M_LAT]);
     const w=Math.max(60,Math.min(Math.hypot(z.x-a.x,z.y-a.y)/4*TRASEIRA_M,el.clientHeight*.34));
     tras.style.width=w+'px';tras.firstChild.style.cssText='display:block;width:100%';
-    tras.style.transform=`translate(${(p.x-w/2).toFixed(1)}px,${(p.y-w*.4).toFixed(1)}px)`;
+    tras.style.transform=`translate(${(p.x+(meu.r.dx||0)-w/2).toFixed(1)}px,${(p.y+(meu.r.dy||0)-w*.4).toFixed(1)}px)`;
     tras.style.setProperty('--gc',getComputedStyle(meu.g).getPropertyValue('--gc')||'#e33');
     tras.querySelector('.lz').style.filter=meu.g.classList.contains('brake')?'brightness(1.6) drop-shadow(0 0 7px #ff3030)':noite?'drop-shadow(0 0 5px #ff3030)':'';
   }
@@ -451,8 +583,10 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     if(!cam||Math.abs(cam.lng-t.lng)+Math.abs(cam.lat-t.lat)>.02)cam={...t};
     else{cam.lng+=(t.lng-cam.lng)*k;cam.lat+=(t.lat-cam.lat)*k;cam.z+=(t.z-cam.z)*k;cam.pitch+=(t.pitch-cam.pitch)*k;cam.top+=(t.top-cam.top)*k;cam.b+=((((t.b-cam.b)%360)+540)%360-180)*k}
     const top=Math.round(el.clientHeight*cam.top),a=m.getCenter();
-    movendo=Math.abs(a.lng-cam.lng)>3e-7||Math.abs(a.lat-cam.lat)>3e-7||Math.abs(m.getZoom()-cam.z)>.003||Math.abs(((m.getBearing()-cam.b)%360+540)%360-180)>.06||Math.abs(m.getPitch()-cam.pitch)>.06||Math.abs(m.getPadding().top-top)>0;
-    if(movendo)m.jumpTo({center:[cam.lng,cam.lat],zoom:cam.z,bearing:cam.b,pitch:cam.pitch,padding:{top,bottom:0,left:0,right:0}});
+    // em cima do viaduto a câmera sobe junto: o ponto para onde ela olha passa a ter a altura do carro
+    const alto=s.follow&&meu?meu.h||0:0;cam.alt=Math.abs((cam.alt||0)-alto)<.03?alto:(cam.alt||0)+(alto-(cam.alt||0))*k;
+    movendo=Math.abs(a.lng-cam.lng)>3e-7||Math.abs(a.lat-cam.lat)>3e-7||Math.abs(m.getZoom()-cam.z)>.003||Math.abs(((m.getBearing()-cam.b)%360+540)%360-180)>.06||Math.abs(m.getPitch()-cam.pitch)>.06||Math.abs(m.getPadding().top-top)>0||Math.abs((cam.visto||0)-cam.alt)>.02;
+    if(movendo){cam.visto=cam.alt;m.jumpTo({elevation:cam.alt,center:[cam.lng,cam.lat],zoom:cam.z,bearing:cam.b,pitch:cam.pitch,padding:{top,bottom:0,left:0,right:0}})}
   }
   function ritmo(now,dt){
     if(movendo){soma+=dt;quadros++}
@@ -477,7 +611,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const dt=Math.min(.25,(now-(last||now))/1000);last=now;
     const detalhes=now-lastCarros>100;if(detalhes)lastCarros=now;
     const {andou,meu}=markers(now,detalhes);
-    if(now-lastShapes>180){lastShapes=now;shapes();vidro();veste()}
+    if(now-lastShapes>180){lastShapes=now;elev.atualiza(noite);shapes();vidro();veste()}
     camera(dt||.016,meu);
     const oclusao=now-oclusaoEm>120;if(oclusao)oclusaoEm=now;
     if(movendo||andou||detalhes){ajusta(now,oclusao);traseira()}
