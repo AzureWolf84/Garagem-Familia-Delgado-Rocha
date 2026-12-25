@@ -289,7 +289,7 @@ function viasElevadas(m){
         const n=Math.ceil(len/ELEV.passo),ux=(bx-ax)/len,uy=(by-ay)/len,graus=Math.atan2(ux,uy)*180/Math.PI;
         for(let k=0;k<n;k++){
           const x=ax+ux*len/n*(k+.5),y=ay+uy*len/n*(k+.5),g=geo(x,y),h=altura(g[0],g[1],graus);
-          if(h)f.push(fatia({x,y,len:len/n,ux,uy},-w,w,h+.04,h+.1,t.properties.c));
+          if(h){const q=fatia({x,y,len:len/n,ux,uy},-w,w,h+.04,h+.1,t.properties.c);if(t.properties.g==='eg')q.properties.eg=1;f.push(q)}
         }
       }
     }
@@ -344,6 +344,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,centerClampedToGround:false,fadeDuration:0,pixelRatio:PR0()})}
   catch(e){el.remove();onFail();return null}
   // toque livre (4.12.0): só com o carro parado. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
+  let euEm=null;
   let livre=false,tocando=false,solto=false,zPlano=lmap.getZoom();
   [...GESTOS,...NUNCA].forEach(h=>m[h].disable());
   const gestos=on=>{if(on===solto)return;solto=on;tocando=false;GESTOS.forEach(h=>m[h][on?'enable':'disable']())};
@@ -596,13 +597,23 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     r.vol.style.setProperty('--luz',Math.min(1,r.luz*1.5).toFixed(2));
     r.vol.style.setProperty('--lx',(50+Math.sin(rel)*38).toFixed(0)+'%');r.vol.style.setProperty('--ly',(50-Math.cos(rel)*38).toFixed(0)+'%');
   }
+  const CURA={'cura-borda':['#ffffff','#00c853'],'cura-miolo':['#00e676','#eaffd0'],'cura-setas':['#eaffd0','#00a844']};
+  let temCura=false,piscaFase=-1;
+  function pisca(now){ // 2,5 trocas por segundo: chama atenção sem passar do limite seguro de 3 piscadas por segundo
+    const fase=temCura?Math.floor(now/400)%2:0;if(fase===piscaFase||!m.getLayer('cura-miolo'))return;piscaFase=fase;
+    for(const [id,c] of Object.entries(CURA))m.setPaintProperty(id,'line-color',c[fase]);
+    if(m.getLayer('elev-trilha'))m.setPaintProperty('elev-trilha','fill-extrusion-color',fase?['case',['==',['get','eg'],1],'#eaffd0',['get','cor']]:['get','cor']);
+  }
   const layers=()=>{ // traçados por cima do mapa 3D
     if(m.getSource('jogo'))return;
     if(noite)criaPostes();
     m.addSource('jogo',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     const cap={'line-cap':'round','line-join':'round'},g=['get','g'],larg=(v,min=1.5)=>['interpolate',['exponential',2],['zoom'],14,['max',min,['*',v,.16]],18,['*',v,1],21,['*',v,2.4]],line=(id,filter,paint,layout=cap)=>m.addLayer({id,type:'line',source:'jogo',filter,layout,paint});
-    line('brilho',['==',g,'eg'],{'line-color':['get','c'],'line-width':larg(24,4),'line-blur':larg(12,2),'line-opacity':.75});
-    line('linha',['any',['==',g,'eg'],['==',g,'l']],{'line-color':['get','c'],'line-width':larg(['get','w']),'line-opacity':['get','o']});
+    line('brilho',['==',g,'eg'],{'line-color':['get','c'],'line-width':larg(70,8),'line-blur':larg(30,4),'line-opacity':.75});
+    line('linha',['==',g,'l'],{'line-color':['get','c'],'line-width':larg(['get','w']),'line-opacity':['get','o']});
+    // linha de cura: borda, miolo e tracejado que trocam de cor (pisca sem sumir)
+    for(const [id,w,extra] of [['cura-borda',46],['cura-miolo',32],['cura-setas',11,{'line-dasharray':[1,1]}]])line(id,['==',g,'eg'],{'line-width':larg(w,2),'line-color':CURA[id][0],'line-color-transition':{duration:0},...extra},extra?{'line-join':'round'}:cap);
+    piscaFase=-1;
     line('tracejada',['==',g,'d'],{'line-color':['get','c'],'line-width':larg(['get','w']),'line-opacity':['get','o'],'line-dasharray':[1.6,1.2]},{'line-join':'round'});
     m.addLayer({id:'ponto',type:'circle',source:'jogo',filter:['==',g,'p'],paint:{'circle-color':['get','c'],'circle-radius':['get','w'],'circle-stroke-width':3,'circle-stroke-color':'#fff','circle-pitch-alignment':'map'}});
     sig='';
@@ -619,12 +630,13 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     lmap.eachLayer(l=>{
       const o=l.options||{};
       if(l instanceof L.CircleMarker){const p=l.getLatLng();f.push({type:'Feature',properties:{g:'p',c:o.fillColor||o.color||'#fff',w:o.radius||6},geometry:{type:'Point',coordinates:[p.lng,p.lat]}})}
-      else if(l instanceof L.Polyline&&!(l instanceof L.Polygon)){
+      else if(l instanceof L.Polyline&&!(l instanceof L.Polygon)&&o.className!=='eg-seta'){
         const ll=l.getLatLngs(),parts=ll.length&&Array.isArray(ll[0])?ll:[ll],eg=o.className==='eg';
         for(const s of parts)if(s.length>1)f.push({type:'Feature',properties:{g:eg?'eg':o.dashArray?'d':'l',c:o.color||'#38d6ff',w:(o.weight||3)*(eg?1:1.25),o:o.opacity==null?1:o.opacity},geometry:{type:'LineString',coordinates:s.map(p=>[p.lng,p.lat])}});
       }
     });
     const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+c.length+':'+e[0]+','+e[1]}).join('|');
+    temCura=f.some(x=>x.properties.g==='eg');
     if(k!==sig&&m.getSource('jogo')){sig=k;m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'))}
   }
   // carrinhos, radares e brilhos: o próprio desenho muda de casa, e o app continua mexendo nele como antes
@@ -730,7 +742,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const detalhes=now-lastCarros>100;if(detalhes)lastCarros=now;
     const {andou,meu}=markers(now,detalhes);
     if(now-lastShapes>180){lastShapes=now;elev.atualiza(noite);shapes();vidro();veste()}
-    camera(dt||.016,meu);
+    camera(dt||.016,meu);pisca(now);euEm=meu?meu.mk.getLngLat():null;
     const oclusao=now-oclusaoEm>120&&(movendo||andou||detalhes);if(oclusao)oclusaoEm=now;
     if(movendo||andou||detalhes){ajusta(now,oclusao);traseira()}
     if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}
@@ -740,7 +752,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={
     setNight(n){n=!!n;if(n===noite||dead)return;noite=n;el.style.background=ceu(n);m.setStyle(window.GFMap.style(n,true),{diff:false})},
-    get ready(){return ready},map:m,
+    get ready(){return ready},map:m,carro:()=>euEm,
     stop(){if(dead)return;dead=true;clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const e of ['touchend','touchcancel','mouseup'])window.removeEventListener(e,soltou,{capture:true});for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},
   };
   return api;

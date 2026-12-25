@@ -985,8 +985,26 @@ function tfSpawn(ways,at){
 function tfClear(){TF.cars.forEach(c=>c.mk.remove());TF.cars=[]}
 // 4.10.0: linhas de cura, sempre sobre ruas de carro. Aparecem ao acaso no mapa (na sua rua ou em ruas vizinhas) e devolvem barra de tolerância a quem passa por cima
 // dentro do limite. Quanto maior o traçado, mais devolve. Barra vazia não volta. Na contramão de rua de mão única não vale.
-const EG={list:[],next:0,seen:0,MAX:3,NEAR:18,MAXSEC:20};
-const egDrop=e=>{e.line.remove();(e.fx||[]).forEach(m=>m.remove())};
+const EG={list:[],next:0,seen:0,MAX:3,MAXSEC:20};
+// 4.16.1: só cura quem está em cima do traçado e no rumo dele. Folga de lado = erro do GPS (10 a 15 m); nas pontas, 3 m
+function egSobre(pts,pos,folga,head){
+  const kx=111320*Math.cos(pos[0]*Math.PI/180),ky=110540;
+  for(let i=1;i<pts.length;i++){
+    const a=pts[i-1],b=pts[i],ax=(a[1]-pos[1])*kx,ay=(a[0]-pos[0])*ky,dx=(b[1]-a[1])*kx,dy=(b[0]-a[0])*ky,q=dx*dx+dy*dy;if(!q)continue;
+    const t=-(ax*dx+ay*dy)/q,len=Math.sqrt(q);
+    if((i===1&&t<-3/len)||(i===pts.length-1&&t>1+3/len))continue;
+    const tc=Math.max(0,Math.min(1,t));if(Math.hypot(ax+dx*tc,ay+dy*tc)>folga)continue;
+    if(Number.isFinite(head)){
+      if(b[2]!==null&&b[2]!==undefined){if(angDiff(b[2]*180/Math.PI,head)>45)continue} // mão única
+      else{const d=angDiff((Math.atan2(dx,dy)*180/Math.PI+360)%360,head);if(d>45&&d<135)continue} // cruzando não vale
+    }
+    return true;
+  }
+  return false;
+}
+// onde o carro está na tela: no 3D ele desliza até a leitura do GPS, e é por essa posição que você se guia
+function egPos(){const c=V3.ctl,p=c&&c.ready&&c.carro();if(p)return [p.lat,p.lng];const f=ta.lastFix;return f?[f.lat,f.lon]:ta.mapCenter}
+const egDrop=e=>{e.line.remove();if(e.seta)e.seta.remove();(e.fx||[]).forEach(m=>m.remove())};
 function egAura(on){document.querySelectorAll('.gh.me').forEach(e=>e.classList.toggle('curando',on))}
 function egClear(){egAura(false);EG.list.forEach(egDrop);EG.list=[];EG.next=0;cureSet(false,true)}
 function egMake(ways,at){
@@ -1005,9 +1023,10 @@ function egMake(ways,at){
       pts.push([p[0],p[1],c.w.t.oneway==='yes'?Math.atan2((p[2].ob-p[2].lo)*c.dir*Math.cos(p[0]*Math.PI/180),(p[2].lb-p[2].la)*c.dir):null]);p=tfAdvance(c,3)} // passo de 3 m: acompanha as curvas sem cortar esquina por cima de casas
     if((pts.length-1)*3<v*3)continue; // menos de 3 s (rua sem saída): tenta outro lugar
     const real=(pts.length-1)*3,value=.1+.2*Math.min(1,Math.max(0,(real/v-3)/17));
-    const line=window.L.polyline(pts.map(x=>[x[0],x[1]]),{renderer:ta.map.egSvg||(ta.map.egSvg=window.L.svg()),className:'eg',color:'#39ff88',weight:18,opacity:.85,interactive:false}).addTo(ta.map);
+    const line=window.L.polyline(pts.map(x=>[x[0],x[1]]),{renderer:ta.map.egSvg||(ta.map.egSvg=window.L.svg()),className:'eg',color:'#39ff88',weight:22,opacity:.95,interactive:false}).addTo(ta.map);
+    const seta=window.L.polyline(pts.map(x=>[x[0],x[1]]),{renderer:ta.map.egSvg,className:'eg-seta',color:'#fff',weight:6,opacity:1,interactive:false}).addTo(ta.map);
     const fx=[];for(let k=6;k<pts.length-3;k+=15)fx.push(window.L.marker([pts[k][0],pts[k][1]],{icon:window.L.icon({iconUrl:'fx/cura-linha.png',iconSize:[30,30],className:'eg-fx'}),interactive:false,keyboard:false,zIndexOffset:-2500}).addTo(ta.map)); // a cada 45 m
-    curePreload();return {pts,len:real,value,left:value,used:0,line,fx,born:Date.now()};
+    curePreload();return {pts,len:real,value,left:value,used:0,line,seta,fx,born:Date.now()};
   }
 }
 function egTick(dt,at){
@@ -1020,9 +1039,10 @@ function egTick(dt,at){
     if(e){EG.list.push(e);EG.next=now+20000+Math.random()*40000}else EG.next=now+3000;
   }
   const lim=currentLimit(),ok=!lim||Math.round(kmh)<=lim.value;let on=false;
-  if(ok&&kmh>=5&&ta.tol>0)for(const e of EG.list){
-    const q=e.left>0&&e.pts.find(x=>tfDist(at[0],at[1],x[0],x[1])<=EG.NEAR);if(!q)continue;
-    if(q[2]!==null&&Number.isFinite(ta.head)&&angDiff(q[2]*180/Math.PI,ta.head)>100)continue; // contramão
+  const pos=egPos(),folga=Math.max(10,Math.min(15,(ta.lastFix&&ta.lastFix.acc)||10));
+  if(kmh>=5&&ta.tol>0)for(const e of EG.list){
+    if(e.left<=0||!egSobre(e.pts,pos,folga,ta.head))continue;
+    if(!ok){if(!e.avisado){e.avisado=true;notify('Linha de cura: volte ao limite para recuperar a barra.')}break}
     const gain=Math.min(e.left,ta.tol,e.value*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
     ta.tol-=gain;if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
   }
