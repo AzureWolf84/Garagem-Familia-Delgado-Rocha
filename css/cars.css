@@ -60,4 +60,18 @@
 .ta-3d .m3 .vol{position:absolute;left:50%;top:50%;translate:-50% -50%;pointer-events:none}
 .ta-3d .m3 .vol[hidden]{display:none}
 .ta-3d .m3 .vol i{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
-.ta-3d .m3 .gh-car svg>image:not(.gc-fire),.ta-3d .m3 .gh-car svg>g,.ta-3d .m3 .gh-car .gc-shadow{display:none}
+.ta-3d .m3 .gh-car svg>image:not(.gc-fire),.ta-3d .m3 .gh-car svg>g[mask],.ta-3d .m3 .gh-car .gc-beam,.ta-3d .m3 .gh-car .gc-shadow{display:none}
+/* luzes do carro em volume */
+.ta-3d .vol b{position:absolute;pointer-events:none;display:none;border-radius:50%}
+.ta-3d .vol .farol{width:19%;height:7%;margin-top:-1%;background:radial-gradient(circle,#fff 30%,#fff3a0 62%,rgba(255,233,107,0) 72%);box-shadow:0 0 7px 3px rgba(255,240,150,.95)}
+.ta-3d .vol .lanterna{width:19%;height:5%;background:#ff2a2a;opacity:.75}
+.ta-3d .vol .farol.l,.ta-3d .vol .lanterna.l{left:13%}
+.ta-3d .vol .farol.r,.ta-3d .vol .lanterna.r{right:13%}
+.ta-3d .vol .seta{width:13%;height:6%;background:#ffb000;top:12%;box-shadow:0 0 6px 2px #ffb000}
+.ta-3d .vol .seta.l{left:0}.ta-3d .vol .seta.r{right:0}
+.ta-3d .vol .facho{left:-55%;width:210%;height:125%;border-radius:0;background:linear-gradient(to top,rgba(255,244,170,.8),rgba(255,244,170,.32) 45%,rgba(255,244,170,0) 92%);clip-path:polygon(33% 100%,47% 100%,50% 82%,53% 100%,67% 100%,98% 3%,75% 0,25% 0,2% 3%)}
+[data-light="night"] .ta-3d .vol .farol,[data-light="night"] .ta-3d .vol .lanterna,[data-light="night"] .ta-3d .vol .facho{display:block}
+[data-light="night"] .ta-3d .m3 .tf~.vol .facho{opacity:.55}
+.ta-3d .m3 .brake~.vol .lanterna{display:block;opacity:1;box-shadow:0 0 9px 4px #ff2a2a}
+.ta-3d .m3 .turn-l~.vol .seta.l,.ta-3d .m3 .turn-r~.vol .seta.r{display:block;animation:gcBlink .4s steps(1) infinite}
+.ta-3d .m3 .gh.done~.vol .farol,.ta-3d .m3 .gh.done~.vol .facho{display:none}

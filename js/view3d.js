@@ -12,6 +12,12 @@ function volume(box,href,w,h,traffic){
   for(let i=1;i<corpo;i++)camada(alto*i/corpo,`brightness(${(.28+.5*i/corpo).toFixed(2)}) saturate(1.25)`);
   camada(alto,'');
   if(!ABERTOS.test(href)){const c='inset(34% 23% 27% 23% round 16% / 12%)';camada(alto*1.25,'brightness(.7)',c);camada(alto*1.5,'brightness(.85)',c);camada(alto*1.75,'brightness(1.08)',c)}
+  // faróis (só à noite, pelo CSS): facho no asfalto e lâmpadas na frente da carroceria; lanternas, freio e seta atrás.
+  // "ponta" é o quanto o desenho fica para dentro da moldura, lido da posição da lanterna do desenho plano
+  const lan=box.querySelector('.gc-tail'),ponta=lan?Math.max(0,72-(+lan.getAttribute('y')+3.6))/72*100:0;
+  const luz=(cls,lado,z)=>{const e=document.createElement('b');e.className=cls+(lado?' '+lado:'');e.style.transform=`translateZ(${z.toFixed(1)}px)`;if(cls!=='facho')e.style[cls==='farol'?'top':'bottom']=ponta.toFixed(1)+'%';else e.style.bottom=(100-ponta-4).toFixed(1)+'%';v.appendChild(e)};
+  luz('facho','',.5);
+  for(const lado of ['l','r']){luz('farol',lado,alto*1.02);luz('lanterna',lado,alto*1.02);luz('seta',lado,alto*1.04)}
   box.appendChild(v);return v;
 }
 function start(L,lmap,{host,night,state,onReady,onFail}){
