@@ -63,13 +63,14 @@ function connect(){
     else if(m.event==='phx_error'||m.event==='phx_close')ws.close();
     else if(m.event==='broadcast'&&m.payload.event==='pos')show(m.payload.payload||{});
     else if(m.event==='broadcast'&&m.payload.event==='call')onCall(m.payload.payload||{});
+    else if(m.event==='broadcast'&&m.payload.event==='voz'){if(voz)voz.receber((m.payload.payload||{}).d)}
   };
   ws.onclose=()=>{joined=false;clearInterval(beat);clearInterval(eye);say('Reconectando…');setTimeout(connect,wait);wait=Math.min(15000,wait*2)};
 }
-// --- ligação: o microfone fica desligado até a pessoa apertar Ligar. A voz vai direto ao celular de quem dirige; aqui só passa o pedido criptografado
-const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}],hex=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
+// --- ligação: o microfone fica desligado até a pessoa apertar Ligar. A voz passa pelo canal do Supabase (js/voz.js), sem gravação
+const hex=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
 // o botão fica sempre à vista; apagado, diz por que ainda não dá para ligar
-let canCall=false,semLigar='Dá para ligar quando a corrida começar',cs='',cid='',pc=null,mic=null,snd=null,ringT=0,endT=0,lostT=0,since=0,note='',noteT=0,rang=false;
+let canCall=false,semLigar='Dá para ligar quando a corrida começar',cs='',cid='',voz=null,actx=null,par=null,mic=null,ringT=0,endT=0,lostT=0,since=0,note='',noteT=0,rang=false;
 const tell=t=>{note=t;clearTimeout(noteT);noteT=setTimeout(()=>{note='';callUi()},7000);callUi()};
 function callUi(){
   const b=$('call'),s=$('callst');b.hidden=false;b.disabled=!canCall&&!cs;b.classList.toggle('on',!!cs);
@@ -83,28 +84,34 @@ async function cast(k,o={}){
 }
 async function dial(){
   if(cs||!canCall)return;const id=cid=hex(12);cs='ring';rang=false;note='';callUi();const mine=()=>cid===id&&!!cs;
+  // o áudio tem de nascer dentro do toque no botão, senão o celular não deixa tocar
+  try{if(!navigator.mediaDevices||!window.AudioWorkletNode)throw 0;actx=new(window.AudioContext||window.webkitAudioContext)();actx.resume().catch(()=>{})}
+  catch(e){clean();tell('Este navegador não faz ligação. Atualize o navegador');return}
   try{
-    if(!navigator.mediaDevices||!window.RTCPeerConnection)throw 0;
     const m=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     if(!mine()){m.getTracks().forEach(t=>t.stop());return}mic=m;
   }catch(e){if(mine()){clean();tell('Libere o microfone para ligar')}return}
   try{
-    const c=pc=new RTCPeerConnection({iceServers:ICE});mic.getTracks().forEach(t=>c.addTrack(t,mic));
-    c.ontrack=e=>{snd=snd||new Audio();snd.srcObject=e.streams[0]||new MediaStream([e.track]);snd.play().catch(()=>{})};
-    c.onconnectionstatechange=()=>{if(pc!==c)return;const s=c.connectionState;clearTimeout(lostT);
-      if(s==='connected'){clearTimeout(endT);if(cs!=='talk'){cs='talk';since=Date.now()}callUi()}
-      else if(s==='failed')hang('net');else if(s==='disconnected')lostT=setTimeout(()=>hang('net'),8000)};
-    await c.setLocalDescription(await c.createOffer());
-    await new Promise(r=>{if(c.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);c.addEventListener('icegatheringstatechange',()=>{if(c.iceGatheringState==='complete'){clearTimeout(t);r()}})});
-    if(!mine())return;const sdp=c.localDescription.sdp,ring=()=>cast('ring',{sdp});
+    const k=await GFVoz.par();if(!mine())return;par=k;const ring=()=>cast('ring',{pub:k.pub});
     ring();ringT=setInterval(ring,3000);endT=setTimeout(()=>hang('miss'),35000);
   }catch(e){if(mine())hang('net')}
 }
-function clean(){
-  clearInterval(ringT);clearTimeout(endT);clearTimeout(lostT);if(pc){pc.onconnectionstatechange=null;pc.close()}if(mic)mic.getTracks().forEach(t=>t.stop());if(snd){snd.pause();snd.srcObject=null}
-  pc=mic=snd=null;cs='';callUi();
+// atendeu: abre a voz; a ligação só vale como conectada quando o som do outro lado chega
+async function join(outra){
+  const id=cid,mine=()=>cid===id&&!!cs;cs='join';clearInterval(ringT);clearTimeout(endT);endT=setTimeout(()=>hang('net'),20000);callUi();
+  try{
+    const chave=await par.chave(outra);if(!mine())return;
+    const v=await GFVoz.abrir({ctx:actx,mic,chave,id,eu:'casa',outro:'carro',eco:false,
+      enviar:d=>push(topic,'broadcast',{type:'broadcast',event:'voz',payload:{d}}),
+      ouvir:()=>{if(!mine())return;clearTimeout(lostT);lostT=setTimeout(()=>hang('net'),8000);if(cs==='join'){clearTimeout(endT);cs='talk';since=Date.now();callUi()}}});
+    if(!mine()){v.fechar();return}voz=v;
+  }catch(e){if(mine())hang('net')}
 }
-const WHY={miss:'Não atendeu',net:'A ligação não conectou: a rede não permitiu',no:'Ligação encerrada',peer:'Ligação encerrada',end:'Ligação encerrada',race:'A corrida terminou',busy:'Já está em outra ligação',off:'Quem dirige não está recebendo ligações',mic:'O microfone do carro não está liberado'};
+function clean(){
+  clearInterval(ringT);clearTimeout(endT);clearTimeout(lostT);if(voz)voz.fechar();else if(actx)actx.close().catch(()=>{});if(mic)mic.getTracks().forEach(t=>t.stop());
+  voz=actx=par=mic=null;cs='';callUi();
+}
+const WHY={miss:'Não atendeu',net:'A ligação não conectou. Confira a internet',no:'Ligação encerrada',peer:'Ligação encerrada',end:'Ligação encerrada',race:'A corrida terminou',busy:'Já está em outra ligação',off:'Quem dirige não está recebendo ligações',mic:'O microfone do carro não está liberado'};
 function hang(why,remote){if(!cs)return;if(!remote)cast('end',{why});const talked=cs==='talk';clean();tell(why==='net'&&talked?'A ligação caiu':WHY[why]||WHY.end)}
 async function onCall(m){
   if(!cs)return;let p;try{const b=bytes(m.d);
@@ -113,10 +120,7 @@ async function onCall(m){
   if(!cs||p.id!==cid)return;
   if(p.k==='ringing'){rang=true;callUi()}
   else if(p.k==='end')hang(p.why,true);
-  else if(p.k==='answer'&&cs==='ring'&&pc&&pc.signalingState==='have-local-offer'){
-    cs='join';clearInterval(ringT);clearTimeout(endT);endT=setTimeout(()=>hang('net'),20000);callUi();
-    try{await pc.setRemoteDescription({type:'answer',sdp:p.sdp})}catch(e){hang('net')}
-  }
+  else if(p.k==='answer'&&cs==='ring'&&par&&typeof p.pub==='string')join(p.pub);
 }
 $('call').addEventListener('click',()=>{if(cs)hang('no');else dial()});
 setInterval(()=>{if(cs)callUi()},500);

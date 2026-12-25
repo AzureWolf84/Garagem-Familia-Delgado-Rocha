@@ -2135,7 +2135,8 @@ async function shConnect(){
     else if(m.event==='phx_error'||m.event==='phx_close')ws.close();
     else if(m.event==='broadcast'&&m.payload.event==='eye'){const v=m.payload.payload||{},id=String(v.id).slice(0,40),known=SH.eyes.has(id);
       if(known||SH.eyes.size<20){SH.eyes.set(id,{v:!!v.v,at:Date.now()});shEye();if(!known)shSend()}}
-    else if(m.event==='broadcast'&&m.payload.event==='call')callMsg(m.payload.payload||{})};
+    else if(m.event==='broadcast'&&m.payload.event==='call')callMsg(m.payload.payload||{});
+    else if(m.event==='broadcast'&&m.payload.event==='voz'){if(CALL.voz)CALL.voz.receber((m.payload.payload||{}).d)}};
   ws.onclose=()=>{if(SH.ws!==ws)return;SH.ws=null;SH.joined=false;shEye();if(ta.state==='running'){setTimeout(shConnect,SH.wait);SH.wait=Math.min(30000,SH.wait*2)}};
 }
 async function shStop(end){
@@ -2150,19 +2151,19 @@ function shState(state){
     clearInterval(SH.beat);SH.beat=setInterval(()=>shPush('phoenix','heartbeat',{}),25000);shConnect();
   }else shStop(state==='finished'||state==='idle');
 }
-// --- ligação de voz (4.11.0): quem assiste liga, o app toca, e a conversa vai direto de um celular ao outro (WebRTC, criptografada).
-// O canal do Supabase só leva o "alô" criptografado com a chave do link; a voz não passa por ele. O STUN do Google só diz a cada aparelho o próprio endereço.
-const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}],CALL_AUTO=5000,CALL_RING=30000,CALL_JOIN=20000;
-const CALL={id:'',st:'',offer:'',answer:'',pc:null,mic:null,out:null,done:new Set(),t:0,auto:0,ring:0,tick:0,lost:0,since:0,quiet:false,music:false};
+// --- ligação de voz: quem assiste liga, o app toca, e a voz passa pelo canal do Supabase (js/voz.js), sem gravação,
+// cifrada com uma chave feita só para aquela ligação. A conexão direta (4.11.0 a 4.11.5) não passava pela rede móvel.
+const CALL_AUTO=5000,CALL_RING=30000,CALL_JOIN=20000;
+const CALL={id:'',st:'',pub:'',answer:'',voz:null,mic:null,ctx:null,done:new Set(),t:0,auto:0,ring:0,tick:0,lost:0,since:0,quiet:false,music:false};
 const callSend=(k,o={})=>{const c=shCfg();if(c)shCast(c,'call',{n:Date.now(),k,id:CALL.id,...o}).catch(()=>{})};
 async function callMsg(x){
   let p;try{const b=unb64u(x.d);p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},SH.key,b.slice(12))))}catch(e){return}
   if(!p||typeof p.id!=='string'||!/^[0-9a-f]{16,40}$/.test(p.id)||ta.state!=='running')return;
   const c=shCfg();if(!c)return;
   if(p.k==='ring'){
-    if(p.id===CALL.id&&CALL.st){if(CALL.answer)callSend('answer',{sdp:CALL.answer});else callSend('ringing');return} // repetiu porque a resposta se perdeu
-    if(!c.calls||CALL.done.has(p.id)||CALL.st||typeof p.sdp!=='string'||p.sdp.length>20000){callSend('end',{id:p.id,why:!c.calls?'off':CALL.st?'busy':'end'});return}
-    callRing(p.id,p.sdp,c);
+    if(p.id===CALL.id&&CALL.st){if(CALL.answer)callSend('answer',{pub:CALL.answer});else callSend('ringing');return} // repetiu porque a resposta se perdeu
+    if(!c.calls||CALL.done.has(p.id)||CALL.st||typeof p.pub!=='string'||p.pub.length>200){callSend('end',{id:p.id,why:!c.calls?'off':CALL.st?'busy':'end'});return}
+    callRing(p.id,p.pub,c);
   }else if(p.k==='end'&&p.id===CALL.id&&CALL.st)callEnd('peer');
 }
 function callQuiet(on,resume=true){ // cala música e efeitos; na volta, só retoma a música que estava tocando
@@ -2175,36 +2176,35 @@ function callTone(){ // toque de telefone: dois trinados
   [0,.55].forEach(d=>[880,1108].forEach(f=>{const o=x.createOscillator(),g=x.createGain(),t=x.currentTime+d+.02;o.frequency.value=f;g.gain.setValueAtTime(0,t);for(let i=0;i<8;i++){g.gain.setValueAtTime(.35,t+i*.05);g.gain.setValueAtTime(.08,t+i*.05+.025)}g.gain.setValueAtTime(0,t+.4);o.connect(g);g.connect(x.destination);o.start(t);o.stop(t+.42)}));
   try{navigator.vibrate&&navigator.vibrate([400,150,400])}catch(e){}
 }
-function callRing(id,sdp,c){
-  Object.assign(CALL,{id,offer:sdp,answer:'',st:'ring',since:Date.now()});callQuiet(true);callSend('ringing');callTone();
+function callRing(id,pub,c){
+  Object.assign(CALL,{id,pub,answer:'',st:'ring',since:Date.now()});callQuiet(true);callSend('ringing');callTone();
   CALL.ring=setInterval(callTone,2500);CALL.t=setTimeout(()=>callEnd('miss'),CALL_RING);
   if(c.auto)CALL.auto=setTimeout(callAnswer,CALL_AUTO);
   CALL.tick=setInterval(callUi,500);callUi();
 }
-const callGather=pc=>new Promise(r=>{if(pc.iceGatheringState==='complete')return r();const t=setTimeout(r,2500);pc.addEventListener('icegatheringstatechange',()=>{if(pc.iceGatheringState==='complete'){clearTimeout(t);r()}})});
 async function callAnswer(){
   if(CALL.st!=='ring')return;const id=CALL.id,mine=()=>CALL.id===id&&CALL.st==='join';
   CALL.st='join';clearInterval(CALL.ring);clearTimeout(CALL.t);clearTimeout(CALL.auto);callUi();CALL.t=setTimeout(()=>{if(mine())callEnd('net')},CALL_JOIN);
   let mic;try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}catch(e){if(mine())callEnd('mic');return}
   if(!mine()){mic.getTracks().forEach(t=>t.stop());return}
+  CALL.mic=mic;
   try{
-    const pc=CALL.pc=new RTCPeerConnection({iceServers:ICE});CALL.mic=mic;
-    pc.ontrack=e=>{const o=CALL.out=CALL.out||new Audio();o.srcObject=e.streams[0]||new MediaStream([e.track]);o.play().catch(()=>{})};
-    pc.onconnectionstatechange=()=>{if(CALL.pc!==pc)return;const s=pc.connectionState;clearTimeout(CALL.lost);
-      if(s==='connected'){clearTimeout(CALL.t);if(CALL.st==='join'){CALL.st='talk';CALL.since=Date.now()}callUi()}
-      else if(s==='failed')callEnd('net');else if(s==='disconnected')CALL.lost=setTimeout(()=>callEnd('net'),8000)};
-    await pc.setRemoteDescription({type:'offer',sdp:CALL.offer});mic.getTracks().forEach(t=>pc.addTrack(t,mic));
-    await pc.setLocalDescription(await pc.createAnswer());await callGather(pc);
-    if(CALL.pc!==pc)return;CALL.answer=pc.localDescription.sdp;callSend('answer',{sdp:CALL.answer});
+    const par=await GFVoz.par(),chave=await par.chave(CALL.pub);if(!mine())return;
+    const ctx=CALL.ctx=new(window.AudioContext||window.webkitAudioContext)();ctx.resume().catch(()=>{});
+    const v=await GFVoz.abrir({ctx,mic,chave,id,eu:'carro',outro:'casa',eco:true,
+      enviar:d=>{const c=shCfg();if(c)shPush(`realtime:garagem-${c.room}`,'broadcast',{type:'broadcast',event:'voz',payload:{d}})},
+      ouvir:()=>{if(CALL.id!==id||!CALL.st)return;clearTimeout(CALL.lost);CALL.lost=setTimeout(()=>callEnd('net'),8000);if(CALL.st==='join'){clearTimeout(CALL.t);CALL.st='talk';CALL.since=Date.now();callUi()}}});
+    if(!mine()){v.fechar();return}
+    CALL.voz=v;CALL.answer=par.pub;callSend('answer',{pub:par.pub});
   }catch(e){if(CALL.id===id&&CALL.st)callEnd('net')}
 }
 function callEnd(why){
   if(!CALL.st)return;const talked=CALL.st==='talk',c=shCfg();
   if(why!=='peer')callSend('end',{why});
   CALL.done.add(CALL.id);[CALL.ring,CALL.tick].forEach(clearInterval);[CALL.t,CALL.auto,CALL.lost].forEach(clearTimeout);
-  if(CALL.pc){CALL.pc.onconnectionstatechange=null;CALL.pc.close()}if(CALL.mic)CALL.mic.getTracks().forEach(t=>t.stop());if(CALL.out){CALL.out.pause();CALL.out.srcObject=null}
-  Object.assign(CALL,{st:'',id:'',offer:'',answer:'',pc:null,mic:null,out:null});callUi();callQuiet(false,why!=='race');
-  const m={miss:'Ligação perdida.',mic:'Ligação não atendida: o microfone não foi liberado. Libere em Ao vivo, com o carro parado.',net:talked?'A ligação caiu.':'A ligação não conectou: a rede de um dos celulares não permitiu.'}[why];if(m)notify(c&&why==='miss'?`Ligação perdida: ${c.name}.`:m);
+  if(CALL.voz)CALL.voz.fechar();else if(CALL.ctx)CALL.ctx.close().catch(()=>{});if(CALL.mic)CALL.mic.getTracks().forEach(t=>t.stop());
+  Object.assign(CALL,{st:'',id:'',pub:'',answer:'',voz:null,mic:null,ctx:null});callUi();callQuiet(false,why!=='race');
+  const m={miss:'Ligação perdida.',mic:'Ligação não atendida: o microfone não foi liberado. Libere em Ao vivo, com o carro parado.',net:talked?'A ligação caiu.':'A ligação não conectou: a voz do outro lado não chegou. Confira a internet.'}[why];if(m)notify(c&&why==='miss'?`Ligação perdida: ${c.name}.`:m);
 }
 function callUi(){
   const el=$('#taCall');if(!el)return;const s=CALL.st;el.hidden=!s;if(!s)return;el.dataset.st=s;
@@ -2225,7 +2225,7 @@ async function openShareSheet(){
   <label class="sh-row">Quem assiste <input type="text" maxlength="20" data-sh-name value="${esc(c.name)}"></label>
   <label class="sh-row"><input type="checkbox" data-sh-calls ${c.calls?'checked':''}> Receber ligações durante a corrida</label>
   <label class="sh-row"><input type="checkbox" data-sh-auto ${c.auto!==false?'checked':''}> Atender sozinho após 5 s, sem tocar no celular</label>
-  <p class="lp-note">Quem tem o link pode ligar. A voz vai direto de um celular ao outro, criptografada e sem gravação; um servidor do Google informa o endereço de rede de cada um. Música e efeitos se calam durante a ligação.</p>
+  <p class="lp-note">Quem tem o link pode ligar. A voz passa pelo serviço de mensagens do Supabase, cifrada com uma chave feita só para aquela ligação, sem gravação. Música e efeitos se calam durante a ligação.</p>
   <input type="text" readonly data-sh-link aria-label="Link para assistir" value="${esc(link)}">
   <div class="lp-actions"><button type="button" class="btn" data-sh-send>Enviar link</button><button type="button" class="btn" data-sh-new>Gerar novo link</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
