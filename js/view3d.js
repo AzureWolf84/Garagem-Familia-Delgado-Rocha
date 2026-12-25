@@ -31,10 +31,58 @@ const mpp=(lat,z)=>78271.517*Math.cos(lat*Math.PI/180)/2**z; // metros por pixel
 function ruasEmMetros(m){
   const lat=m.getCenter().lat,w=x=>['interpolate',['exponential',2],['zoom'],14,x/mpp(lat,14),22,x/mpp(lat,22)];
   for(const [id,x] of Object.entries(LARGURA)){
-    if(m.getLayer('via-'+id))m.setPaintProperty('via-'+id,'line-width',w(x));
-    if(m.getLayer('borda-'+id))m.setPaintProperty('borda-'+id,'line-width',w(x+1.6));
+    const lw=extra=>id!=='menor'?w(x+extra):['interpolate',['exponential',2],['zoom'],...[14,22].flatMap(z=>[z,['match',['get','class'],'service',(4+extra)/mpp(lat,z),(x+extra)/mpp(lat,z)]])];
+    if(m.getLayer('via-'+id))m.setPaintProperty('via-'+id,'line-width',lw(0));
+    if(m.getLayer('borda-'+id))m.setPaintProperty('borda-'+id,'line-width',lw(1.6));
     if(m.getLayer('brilho-'+id))m.setPaintProperty('brilho-'+id,'line-width',w(x+3));
   }
+}
+// 4.16.1: prédio não invade a rua. A largura desenhada da rua é estimada e alguns contornos passam por cima dela:
+// cada canto que cai dentro da faixa é recuado para o lado em que o prédio está. Quem tem o miolo na pista sai.
+const MEIA={motorway:12,trunk:9.2,primary:9.2,secondary:7.7,tertiary:6.7,minor:5.2},CEL_R=30;
+const chaveR=(x,y)=>x*1e7+y; // número no lugar de texto: bem menos memória
+function indiceRuas(vias,perto,raio=800){
+  const g=new Map(),visto=new Set(),lat0=perto?perto[1]:vias.length?vias[0].geometry.coordinates.flat(3)[1]:0,kx=mLon(lat0),ox=perto?perto[0]*kx:0,oy=perto?perto[1]*M_LAT:0;
+  for(const f of vias){
+    const meia=MEIA[f.properties.class];if(!meia||f.properties.brunnel==='tunnel')continue;
+    const q=f.geometry,ls=q.type==='LineString'?[q.coordinates]:q.type==='MultiLineString'?q.coordinates:[];
+    for(const l of ls)for(let i=1;i<l.length;i++){
+      const ax=l[i-1][0]*kx,ay=l[i-1][1]*M_LAT,bx=l[i][0]*kx,by=l[i][1]*M_LAT;
+      if(perto&&(Math.min(ax,bx)>ox+raio||Math.max(ax,bx)<ox-raio||Math.min(ay,by)>oy+raio||Math.max(ay,by)<oy-raio))continue;
+      const k=`${ax|0},${ay|0},${bx|0},${by|0}`;if(visto.has(k))continue;visto.add(k);
+      const s=[ax,ay,bx,by,meia];
+      for(let x=Math.floor((Math.min(ax,bx)-meia)/CEL_R);x<=Math.floor((Math.max(ax,bx)+meia)/CEL_R);x++)for(let y=Math.floor((Math.min(ay,by)-meia)/CEL_R);y<=Math.floor((Math.max(ay,by)+meia)/CEL_R);y++){const c=chaveR(x,y);(g.get(c)||g.set(c,[]).get(c)).push(s)}
+    }
+  }
+  return {g,kx,n:visto.size};
+}
+function recuaPredios(feitos,ruas){
+  if(!ruas||!ruas.n)return feitos;
+  const {g,kx}=ruas,saida=[],perto=(x,y)=>g.get(chaveR(Math.floor(x/CEL_R),Math.floor(y/CEL_R)));
+  for(const f of feitos){
+    const anel=f.geometry.coordinates[0],pts=anel.slice(0,-1).map(c=>[c[0]*kx,c[1]*M_LAT]),n=pts.length;
+    const cx=pts.reduce((a,p)=>a+p[0],0)/n,cy=pts.reduce((a,p)=>a+p[1],0)/n;
+    const noMeio=(perto(cx,cy)||[]).some(([ax,ay,bx,by,m])=>{const dx=bx-ax,dy=by-ay,q=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,((cx-ax)*dx+(cy-ay)*dy)/q));return Math.hypot(cx-ax-dx*t,cy-ay-dy*t)<m*.6});
+    if(noMeio)continue;
+    let mexeu=false;
+    for(const p of pts)for(let volta=0;volta<2;volta++){
+      for(const [ax,ay,bx,by,m] of perto(p[0],p[1])||[]){
+        const dx=bx-ax,dy=by-ay,q=dx*dx+dy*dy;if(!q)continue;
+        const t=((p[0]-ax)*dx+(p[1]-ay)*dy)/q,tc=Math.max(0,Math.min(1,t)),px=ax+dx*tc,py=ay+dy*tc,d=Math.hypot(p[0]-px,p[1]-py);
+        const lado=Math.sign((cx-ax)*dy-(cy-ay)*dx)||1,meu=Math.sign((p[0]-ax)*dy-(p[1]-ay)*dx);
+        if(t>=0&&t<=1){ // ao lado do trecho: recua pela perpendicular, para o lado do miolo
+          if(d>=m-.05&&(meu===lado||d>m*2))continue;
+          const L=Math.sqrt(q);p[0]=px+dy/L*lado*m;p[1]=py-dx/L*lado*m;mexeu=true;
+        }else if(d<m-.05&&d>0){p[0]=px+(p[0]-px)/d*m;p[1]=py+(p[1]-py)/d*m;mexeu=true}
+      }
+    }
+    if(!mexeu){saida.push(f);continue}
+    let area=0;for(let i=0;i<n;i++){const a=pts[i],b=pts[(i+1)%n];area+=(a[0]-cx)*(b[1]-cy)-(b[0]-cx)*(a[1]-cy)}
+    if(Math.abs(area)/2<12)continue; // sobrou só uma lasca
+    const novo=pts.map(p=>[p[0]/kx,p[1]/M_LAT]);novo.push(novo[0]);
+    saida.push({type:'Feature',properties:f.properties,geometry:{type:'Polygon',coordinates:[novo]}});
+  }
+  return saida;
 }
 // o ponto está escondido? Traça a linha da câmera até o carro e vê se algum prédio entra na frente
 function tapado(cam,p,predios){
@@ -305,6 +353,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   m.on('movestart',e=>{if(e.originalEvent&&solto&&!livre){livre=true;if(onLivre)onLivre()}});
   const fail=()=>{if(dead||ready)return;api.stop();onFail()};
   const slow=setTimeout(fail,45000); // em dados móveis a primeira carga (biblioteca e blocos) pode demorar
+  m.on('sourcedata',e=>{if(e.sourceId==='v'&&e.tile)ruasNovas=true});
   m.on('error',()=>{if(!ready&&++erros>=3)setTimeout(fail,0)});
   const blocos=new Map(); // "x-y" -> número de prédios (ou -1 enquanto carrega)
   let lastBlocos=0;
@@ -474,21 +523,41 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     m.addLayer({id:t,type:'fill',source:l.source,...(id==='predio3d'?{'source-layer':'building',minzoom:14}:{}),paint:{'fill-color':'#000','fill-opacity':noite?.38:.22,'fill-translate':['interpolate',['exponential',2],['zoom'],14,desl(14),20,desl(20)],'fill-translate-anchor':'map'}},predioIds()[0]);
   }
   const luzDoCeu=()=>m.setLight(noite?{anchor:'map',position:[1.4,300,40],color:'#9db2ff',intensity:.42}:{anchor:'map',position:[1.3,135,35],color:'#fff2dc',intensity:.5});
-  const dropBloco=k=>{formas.delete(k);const id='p'+k;if(m.getLayer('teto-'+id))m.removeLayer('teto-'+id);if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
+  let ruas=null,ruasNovas=true,ruasEm=0,ruasAqui=null; // índice das ruas para recuar os prédios, refeito só quando chegam blocos do mapa
+  const crus=new Map(); // bloco -> prédios já ajustados e com quantas ruas foram conferidos
+  const fcol=f=>({type:'FeatureCollection',features:f});
+  function ajustaBloco(k){
+    const c=crus.get(k);if(!c)return c;
+    let x0=180,x1=-180,y0=90,y1=-90;for(const f of c.f){const [x,y]=f.geometry.coordinates[0][0];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+    let n=0;if(ruas&&ruas.n)for(let i=Math.floor(x0*ruas.kx/CEL_R);i<=Math.floor(x1*ruas.kx/CEL_R);i++)for(let j=Math.floor(y0*M_LAT/CEL_R);j<=Math.floor(y1*M_LAT/CEL_R);j++)n+=(ruas.g.get(chaveR(i,j))||[]).length;
+    if(!n||n===c.n)return null; // nada a conferir neste bloco
+    c.n=n;const r=recuaPredios(c.f,ruas);if(r.length===c.f.length&&r.every((x,i)=>x===c.f[i]))return null;
+    c.f=r;formas.set(k,r.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));voltaEm=0;return r;
+  }
+  function arrumaRuas(now){
+    const c0=m.getCenter(),andei=ruasAqui?Math.hypot((c0.lng-ruasAqui[0])*mLon(c0.lat),(c0.lat-ruasAqui[1])*M_LAT):1e9;
+    if((andei>300||ruasNovas)&&now-ruasEm>3000){ruasNovas=false;ruasEm=now;ruasAqui=[c0.lng,c0.lat];ruas=indiceRuas(m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],Object.keys(MEIA),true,false]}),ruasAqui);for(const c of crus.values())c.ver=true}
+    for(const [k,c] of crus){if(!c.ver)continue;c.ver=false;const r=ajustaBloco(k),src=m.getSource('p'+k);if(r&&src){src.setData(fcol(r));break}} // um bloco por vez, sem engasgo
+  }
+  const dropBloco=k=>{crus.delete(k);formas.delete(k);const id='p'+k;if(m.getLayer('teto-'+id))m.removeLayer('teto-'+id);if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
   // onde há blocos nossos, os prédios do mapa de base saem de cena (senão ficariam dois no mesmo lugar)
   const base=()=>{const v=[...blocos.values()].some(n=>n>0)?'none':'visible';for(const id of ['predio3d','teto-predio3d'])if(m.getLayer(id))m.setLayoutProperty(id,'visibility',v)};
   function predios(){
     const c=m.getCenter(),b=m.getBearing()*Math.PI/180;
-    // os blocos à volta e um passo à frente, para onde a câmera olha
-    const want=new Set();for(const [la,lo] of [[c.lat,c.lng],[c.lat+Math.cos(b)*.008,c.lng+Math.sin(b)*.0087]]){const [x,y]=pTile(la,lo);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)want.add((x+i)+'-'+(y+j))}
-    for(const k of [...blocos.keys()])if(!want.has(k)&&blocos.get(k)>=0)dropBloco(k);
+    // só o que a câmera alcança: um leque para a frente (4.16.1). Atrás dela ninguém vê, e cada bloco custa memória e processamento
+    const want=new Set(),kx=mLon(c.lat);
+    for(const d of [-150,0,300,600,900,1200])for(const l of [-1,0,1]){const w=l*(200+Math.max(0,d)*.8),[x,y]=pTile(c.lat+(Math.cos(b)*d-Math.sin(b)*w)/M_LAT,c.lng+(Math.sin(b)*d+Math.cos(b)*w)/kx);want.add(x+'-'+y)}
+    // numa curva os blocos de antes ficam mais um pouco, para não recarregar à toa
+    for(const k of want){const n=blocos.get(k);if(n!==undefined){blocos.delete(k);blocos.set(k,n)}}
+    for(const k of [...blocos.keys()]){if(blocos.size<=10)break;if(!want.has(k)&&blocos.get(k)>=0)dropBloco(k)}
     for(const k of want){
       if(blocos.has(k)||[...blocos.values()].filter(n=>n<0).length>=3)continue;
       blocos.set(k,-1);const [x,y]=k.split('-').map(Number);
       pFetch(k).then(txt=>{
         if(dead||!blocos.has(k))return;const f=txt?pDecode(txt,x,y):[],id='p'+k;
-        if(f.length&&!m.getSource(id)){m.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:f},tolerance:.6});m.addLayer({id,type:'fill-extrusion',source:id,paint:cor()},m.getLayer('brilho')?'brilho':undefined);if(tex&&m.hasImage('tx-h-0')){m.setPaintProperty(id,'fill-extrusion-pattern',porAltura('h','h'));laje(id)}}
-        if(f.length)formas.set(k,f.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));voltaEm=0;
+        let pronto=f;if(f.length){formas.set(k,f.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));crus.set(k,{f,n:0});pronto=ajustaBloco(k)||f}
+        if(f.length&&!m.getSource(id)){m.addSource(id,{type:'geojson',data:fcol(pronto),tolerance:.6,maxzoom:16});m.addLayer({id,type:'fill-extrusion',source:id,paint:cor()},m.getLayer('brilho')?'brilho':undefined);if(tex&&m.hasImage('tx-h-0')){m.setPaintProperty(id,'fill-extrusion-pattern',porAltura('h','h'));laje(id)}}
+        voltaEm=0;
         blocos.set(k,f.length);base();
       }).catch(()=>{if(!dead)setTimeout(()=>{if(blocos.get(k)===-1)blocos.delete(k)},15000)});
     }
@@ -539,7 +608,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     sig='';
   };
   m.on('render',()=>desenhos++);
-  m.on('style.load',()=>{elev.zera();sig='';blocos.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};formas=new Map();tex=false;vestido=null}); // o estilo novo vem sem as texturas: veste de novo
+  m.on('style.load',()=>{elev.zera();sig='';blocos.clear();crus.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};formas=new Map();tex=false;vestido=null}); // o estilo novo vem sem as texturas: veste de novo
   // só assume a tela quando o mapa 3D recebeu blocos de verdade: sem eles ficaria um vazio no lugar do mapa plano
   let bloco=false,carregado=false;
   const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};onReady();raf=requestAnimationFrame(frame)};
@@ -666,7 +735,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     if(movendo||andou||detalhes){ajusta(now,oclusao);traseira()}
     if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}
     ritmo(now,dt);
-    if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
+    if(now-lastBlocos>700){lastBlocos=now;predios();arrumaRuas(now)}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
   }
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={
