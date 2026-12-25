@@ -91,12 +91,20 @@
 #timeAttack[data-view="3d"] .ta-top .iconbtn,#timeAttack[data-view="3d"] .ta-switch{-webkit-backdrop-filter:none;backdrop-filter:none}
 .ta-fps{position:absolute;left:50%;bottom:4px;translate:-50% 0;z-index:6;padding:2px 8px;border-radius:8px;background:rgba(2,12,24,.85);color:#7fe3b0;font:700 11px/15px system-ui,sans-serif;pointer-events:none;white-space:nowrap}
 /* 4.16.0: Coin Attack */
-.coin{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;border:2px solid #fff6c9;background:radial-gradient(circle at 35% 30%,#fff3a8,#f5b301 55%,#b97a00);box-shadow:0 0 6px rgba(255,200,40,.9),0 2px 3px rgba(0,0,0,.6);color:#3a2500;font:900 11px/1 system-ui,sans-serif}
+.coin{width:30px;height:30px;position:relative;border-radius:50%;display:grid;place-items:center;box-sizing:border-box;border:2px solid #fff6c9;background:radial-gradient(circle at 35% 30%,#fff3a8,#f5b301 55%,#b97a00);box-shadow:0 0 6px rgba(255,200,40,.9),0 2px 3px rgba(0,0,0,.6);color:#3a2500;font:900 13px/1 system-ui,sans-serif}
 .coin.c1{background:radial-gradient(circle at 35% 30%,#ffd9b0,#c97a3d 55%,#7d441c);border-color:#ffe3c4;color:#2c1503}
 .coin.c5{background:radial-gradient(circle at 35% 30%,#fff,#b9c4d4 55%,#6f7c90);border-color:#fff;color:#14233b}
 .coin.c25{background:radial-gradient(circle at 35% 30%,#c9ffd9,#1fbf63 55%,#0a6b35);border-color:#d8ffe6;color:#04240f;box-shadow:0 0 9px #2dff8a}
 .coin.c50{background:radial-gradient(circle at 35% 30%,#f3d4ff,#a63ee8 55%,#5a1490);border-color:#f8e6ff;color:#fff;box-shadow:0 0 11px #d06bff}
-.ta-3d .m3 .coin{scale:var(--k,1)}
+/* bem sinalizadas: facho de luz acima e anel que pulsa. Só transform e opacity, que não pesam */
+.coin::before{content:'';position:absolute;left:50%;bottom:26px;width:12px;height:48px;margin-left:-6px;pointer-events:none;background:linear-gradient(to top,rgba(255,214,40,.95),rgba(255,214,40,0));animation:coFacho .8s ease-in-out infinite alternate}
+.coin::after{content:'';position:absolute;inset:-5px;border-radius:50%;border:3px solid #ffd400;pointer-events:none;animation:coAnel 1s ease-out infinite}
+.coin b{animation:coPulo .8s ease-in-out infinite alternate}
+.coin.c25::before{background:linear-gradient(to top,rgba(45,255,138,.95),rgba(45,255,138,0))}.coin.c25::after{border-color:#2dff8a}
+.coin.c50::before{background:linear-gradient(to top,rgba(208,107,255,.95),rgba(208,107,255,0))}.coin.c50::after{border-color:#d06bff}
+@keyframes coFacho{from{opacity:.45}to{opacity:1}}
+@keyframes coAnel{from{transform:scale(.9);opacity:1}to{transform:scale(1.8);opacity:0}}
+@keyframes coPulo{to{transform:translateY(-2px) scale(1.15)}}
 #timeAttack #taCoins{position:absolute;left:46%;top:58px;z-index:4;display:none;align-items:center;gap:6px;padding:3px 12px 3px 6px;border-radius:999px;border:2px solid #ffd24a;background:rgba(2,12,24,.85);color:#ffd24a;font:900 16px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums;pointer-events:none}
 #timeAttack[data-state="running"] #taCoins{display:flex}
 #taCoins i{width:18px;height:18px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3a8,#f5b301 60%,#b97a00)}

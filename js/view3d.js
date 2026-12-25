@@ -40,18 +40,33 @@ function ruasEmMetros(m){
 // 4.16.1: prédio não invade a rua. A largura desenhada da rua é estimada e alguns contornos passam por cima dela:
 // cada canto que cai dentro da faixa é recuado para o lado em que o prédio está. Quem tem o miolo na pista sai.
 const MEIA={motorway:12,trunk:9.2,primary:9.2,secondary:7.7,tertiary:6.7,minor:5.2},CEL_R=30;
+const ASFALTO={motorway:11,trunk:8,primary:8,secondary:6.5,tertiary:5.5,minor:4,service:2}; // meia largura desenhada
+// carro que o GPS (ou o traçado) pôs na calçada volta para o asfalto, pelo mesmo lado. Só conta rua no rumo dele.
+// devolve o deslocamento em metros [leste, norte]; [0,0] se já está na pista ou longe de qualquer rua
+function naRua(ruas,lng,lat,graus,largura){
+  if(!ruas||!ruas.n||!Number.isFinite(graus))return [0,0];
+  const x=lng*ruas.kx,y=lat*M_LAT,hx=Math.sin(graus*Math.PI/180),hy=Math.cos(graus*Math.PI/180),ci=Math.floor(x/CEL_R),cj=Math.floor(y/CEL_R);
+  let melhor=null,sobra=1e9;
+  for(let i=ci-1;i<=ci+1;i++)for(let j=cj-1;j<=cj+1;j++)for(const [ax,ay,bx,by,,meia] of ruas.g.get(chaveR(i,j))||[]){
+    const dx=bx-ax,dy=by-ay,q=dx*dx+dy*dy;if(!q||Math.abs(hx*dx+hy*dy)/Math.sqrt(q)<.77)continue; // até 40 graus
+    const t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/q)),ex=x-ax-dx*t,ey=y-ay-dy*t,d=Math.hypot(ex,ey),max=Math.max(0,meia-largura/2),fora=d-max;
+    if(fora<=0)return [0,0]; // já está numa pista
+    if(d<=meia+14&&fora<sobra){sobra=fora;melhor=[-ex/d*fora,-ey/d*fora]}
+  }
+  return melhor||[0,0];
+}
 const chaveR=(x,y)=>x*1e7+y; // número no lugar de texto: bem menos memória
 function indiceRuas(vias,perto,raio=800){
   const g=new Map(),visto=new Set(),lat0=perto?perto[1]:vias.length?vias[0].geometry.coordinates.flat(3)[1]:0,kx=mLon(lat0),ox=perto?perto[0]*kx:0,oy=perto?perto[1]*M_LAT:0;
   for(const f of vias){
-    const meia=MEIA[f.properties.class];if(!meia||f.properties.brunnel==='tunnel')continue;
+    const cl=f.properties.class,asfalto=ASFALTO[cl],meia=MEIA[cl]||0;if(!asfalto||f.properties.brunnel==='tunnel')continue;
     const q=f.geometry,ls=q.type==='LineString'?[q.coordinates]:q.type==='MultiLineString'?q.coordinates:[];
     for(const l of ls)for(let i=1;i<l.length;i++){
       const ax=l[i-1][0]*kx,ay=l[i-1][1]*M_LAT,bx=l[i][0]*kx,by=l[i][1]*M_LAT;
       if(perto&&(Math.min(ax,bx)>ox+raio||Math.max(ax,bx)<ox-raio||Math.min(ay,by)>oy+raio||Math.max(ay,by)<oy-raio))continue;
       const k=`${ax|0},${ay|0},${bx|0},${by|0}`;if(visto.has(k))continue;visto.add(k);
-      const s=[ax,ay,bx,by,meia];
-      for(let x=Math.floor((Math.min(ax,bx)-meia)/CEL_R);x<=Math.floor((Math.max(ax,bx)+meia)/CEL_R);x++)for(let y=Math.floor((Math.min(ay,by)-meia)/CEL_R);y<=Math.floor((Math.max(ay,by)+meia)/CEL_R);y++){const c=chaveR(x,y);(g.get(c)||g.set(c,[]).get(c)).push(s)}
+      const s=[ax,ay,bx,by,meia,asfalto];
+      for(let x=Math.floor((Math.min(ax,bx)-asfalto-4)/CEL_R);x<=Math.floor((Math.max(ax,bx)+asfalto+4)/CEL_R);x++)for(let y=Math.floor((Math.min(ay,by)-asfalto-4)/CEL_R);y<=Math.floor((Math.max(ay,by)+asfalto+4)/CEL_R);y++){const c=chaveR(x,y);(g.get(c)||g.set(c,[]).get(c)).push(s)}
     }
   }
   return {g,kx,n:visto.size};
@@ -67,6 +82,7 @@ function recuaPredios(feitos,ruas){
     let mexeu=false;
     for(const p of pts)for(let volta=0;volta<2;volta++){
       for(const [ax,ay,bx,by,m] of perto(p[0],p[1])||[]){
+        if(!m)continue; // rua de serviço não recua prédio
         const dx=bx-ax,dy=by-ay,q=dx*dx+dy*dy;if(!q)continue;
         const t=((p[0]-ax)*dx+(p[1]-ay)*dy)/q,tc=Math.max(0,Math.min(1,t)),px=ax+dx*tc,py=ay+dy*tc,d=Math.hypot(p[0]-px,p[1]-py);
         const lado=Math.sign((cx-ax)*dy-(cy-ay)*dx)||1,meu=Math.sign((p[0]-ax)*dy-(p[1]-ay)*dx);
@@ -435,7 +451,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
         const q=r.mk.getLngLat(),alt=cam&&cam.visto||0,moeda=r.moeda,graus=moeda?+moeda.dataset.g:NaN,chao=r.cura||moeda?elev.altura(q.lng,q.lat,graus):0;
         if(moeda||chao||alt||r.dy){
           const ppm=porMetro(q,b);sobe(r,q,ppm,pi,chao);
-          if(moeda){const k=(Math.max(14,Math.min(ppm*3.2,44))/26).toFixed(2);if(k!==r.k){r.k=k;moeda.style.scale=k}
+          if(moeda){const k=(Math.max(22,Math.min(ppm*4.2,56))/30).toFixed(2);if(k!==r.k){r.k=k;moeda.style.scale=k}
             if(oclusao){const x=(q.lng-v.c[0])*v.kx,y=(q.lat-v.c[1])*v.ky,some=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b))<=2||tapado(olho,[x,y],v.l)||escondido(r.h||0,q,graus,olho,v);
               if(some!==r.some){r.some=some;r.mk.getElement().style.display=some?'none':''}}}
         }
@@ -444,6 +460,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       // pixels por metro no lugar do carro: mede 4 m atravessados em relação à câmera
       const ppm=porMetro(ll,b),fundo=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b));
       if(meu&&ppm>0)ampl=Math.max(1,Math.min(3,38/(ppm*CARRO_M)));
+      r.larg=2.4*Math.min(ampl,1.6); // largura que o desenho ocupa na rua
       const px=Math.max(meu?38:12,Math.min(ppm*CARRO_M*ampl,el.clientHeight*.3)),esc=px/(r.alt||50);
       if(!(Math.abs(esc-r.esc)<.005)){r.esc=esc;r.vol.style.transform=`${r.turn||''} scale3d(${esc},${esc},${esc})`;r.box.style.setProperty('--k',esc.toFixed(3))}
       r.ppm=ppm;r.tam=px;
@@ -537,7 +554,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   }
   function arrumaRuas(now){
     const c0=m.getCenter(),andei=ruasAqui?Math.hypot((c0.lng-ruasAqui[0])*mLon(c0.lat),(c0.lat-ruasAqui[1])*M_LAT):1e9;
-    if((andei>300||ruasNovas)&&now-ruasEm>3000){ruasNovas=false;ruasEm=now;ruasAqui=[c0.lng,c0.lat];ruas=indiceRuas(m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],Object.keys(MEIA),true,false]}),ruasAqui);for(const c of crus.values())c.ver=true}
+    if((andei>300||ruasNovas)&&now-ruasEm>3000){ruasNovas=false;ruasEm=now;ruasAqui=[c0.lng,c0.lat];ruas=indiceRuas(m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],Object.keys(ASFALTO),true,false]}),ruasAqui);for(const c of crus.values())c.ver=true}
     for(const [k,c] of crus){if(!c.ver)continue;c.ver=false;const r=ajustaBloco(k),src=m.getSource('p'+k);if(r&&src){src.setData(fcol(r));break}} // um bloco por vez, sem engasgo
   }
   const dropBloco=k=>{crus.delete(k);formas.delete(k);const id='p'+k;if(m.getLayer('teto-'+id))m.removeLayer('teto-'+id);if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
@@ -659,7 +676,13 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
         const q=r.mk.getLngLat(),salto=Math.hypot((p.lat-q.lat)*M_LAT,(p.lng-q.lng)*mLon(p.lat))>150;
         r.de=salto?[p.lat,p.lng]:[q.lat,q.lng];r.dur=Math.max(100,Math.min(1200,now-r.em));r.t0=r.em=now;r.alvo=[p.lat,p.lng];
       }
-      if(r.t0){const k=r.dur?Math.min(1,(now-r.t0)/r.dur):1;r.mk.setLngLat([r.de[1]+(r.alvo[1]-r.de[1])*k,r.de[0]+(r.alvo[0]-r.de[0])*k]);andou=true;if(k>=1)r.t0=0}
+      if(r.t0){const k=r.dur?Math.min(1,(now-r.t0)/r.dur):1;r.pos=[r.de[1]+(r.alvo[1]-r.de[1])*k,r.de[0]+(r.alvo[0]-r.de[0])*k];if(!r.vol)r.mk.setLngLat(r.pos);andou=true;if(k>=1)r.t0=0}
+      if(r.vol){ // carros: desenhados sempre sobre o asfalto, corrigindo aos poucos para não pular
+        const c=r.pos||[r.alvo[1],r.alvo[0]],[ex,ny]=naRua(ruas,c[0],c[1],r.graus,(r.larg||2.4)),a=r.des||(r.des=[ex,ny]);
+        a[0]+=(ex-a[0])*.15;a[1]+=(ny-a[1])*.15;
+        const lng=c[0]+a[0]/mLon(c[1]),lat=c[1]+a[1]/M_LAT,q=r.mk.getLngLat();
+        if(Math.abs(q.lng-lng)>2e-7||Math.abs(q.lat-lat)>2e-7){r.mk.setLngLat([lng,lat]);andou=true}
+      }
       if(novo||detalhes){lift(r);reflete(r,l)}
       if(r.meu)meu=r;
     });

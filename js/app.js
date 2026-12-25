@@ -1084,7 +1084,7 @@ function coMake(ways,at){
     const d=tfDist(at[0],at[1],p[0],p[1]);if(d<60||d>400||CO.list.some(x=>tfDist(p[0],p[1],x.lat,x.lon)<40))continue;
     const graus=(Math.atan2((p[2].ob-p[2].lo)*c.dir*Math.cos(p[0]*Math.PI/180),(p[2].lb-p[2].la)*c.dir)*180/Math.PI+360)%360;
     const v=coValor(),el=document.createElement('div');el.className=`coin c${v}`;el.dataset.g=Math.round(graus);el.innerHTML=`<b>${v}</b>`;
-    const mk=window.L.marker([p[0],p[1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[26,26],iconAnchor:[13,13]}),interactive:false,keyboard:false,zIndexOffset:-1000}).addTo(ta.map);
+    const mk=window.L.marker([p[0],p[1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[30,30],iconAnchor:[15,15]}),interactive:false,keyboard:false,zIndexOffset:-1000}).addTo(ta.map);
     return {lat:p[0],lon:p[1],v,graus,mao:c.w.t.oneway==='yes',mk,born:Date.now()};
   }
 }
