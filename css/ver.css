@@ -13,7 +13,7 @@ header{display:flex;gap:10px;justify-content:space-between;align-items:center;pa
 #callbar{display:flex;flex-direction:column;align-items:center;gap:4px;padding:0 14px 10px}
 #callbar:not(:has(button:not([hidden]))):has(span:empty){display:none}
 #call{width:100%;max-width:420px;min-height:56px;border:0;border-radius:16px;background:#0b7a3b;color:#fff;font:800 18px system-ui,Roboto,sans-serif}
-#call.on{background:#c4161d}#call[hidden]{display:none}
+#call.on{background:#c4161d}#call:disabled{background:#2a3550;color:#8fa3c4}#call[hidden]{display:none}
 #callst{font-size:14px;color:#cfe6ff}
 /* vista 3D: os botões de zoom do mapa plano continuam valendo */
 #mapbox .ta-3d{position:absolute;inset:0;z-index:0;visibility:hidden}
@@ -21,3 +21,4 @@ header{display:flex;gap:10px;justify-content:space-between;align-items:center;pa
 #mapbox[data-view="3d"] #map{visibility:hidden}
 #mapbox[data-view="3d"] #map .leaflet-control-zoom{visibility:visible}
 #vista{position:absolute;right:10px;top:10px;z-index:900;width:46px;height:46px;border-radius:50%;border:2px solid #2f9bff;background:#0b1e44;color:#fff;font:800 15px system-ui,Roboto,sans-serif}
+.attr.ver{position:absolute;left:4px;bottom:0;pointer-events:none}

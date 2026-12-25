@@ -42,7 +42,7 @@ async function show(m){
     if(!await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},verify,bytes(m.s),b))return;
     p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))))}catch(e){return}
   if(!(p.n>lastN))return;lastN=p.n; // mensagem repetida ou antiga
-  if(p.end){live=false;canCall=false;if(cs)hang('race');callUi();if(carEl)carEl.classList.remove('run','brake');say(`Corrida encerrada em ${fmt(p.t||0)}`);return}
+  if(p.end){live=false;canCall=false;semLigar='A corrida terminou';if(cs)hang('race');callUi();if(carEl)carEl.classList.remove('run','brake');say(`Corrida encerrada em ${fmt(p.t||0)}`);return}
   if(p.s0!==started){started=p.s0;trail.setLatLngs([])}
   live=true;last=Date.now();$('hud').hidden=false;$('sp').textContent=Number.isFinite(p.v)?Math.round(p.v):'--';$('tm').textContent=fmt(p.t||0);
   if(Number.isFinite(p.a)&&Number.isFinite(p.o)){
@@ -51,6 +51,7 @@ async function show(m){
       car=L.marker(ll,{icon:L.divIcon({className:'',html:carEl,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false}).addTo(map);map.setView(ll,16)}
     else{car.setLatLng(ll);if(!map.getBounds().pad(-.25).contains(ll))map.panTo(ll)}
   }
+  if(!p.l)semLigar='Quem dirige não ativou as ligações (botão Ao vivo, com o carro parado)';
   drawCar(p);if(Number.isFinite(p.h))head=p.h;kmh=Number.isFinite(p.v)?p.v:0;say('Ao vivo');canCall=!!p.l;callUi();
 }
 function connect(){
@@ -67,13 +68,14 @@ function connect(){
 }
 // --- ligação: o microfone fica desligado até a pessoa apertar Ligar. A voz vai direto ao celular de quem dirige; aqui só passa o pedido criptografado
 const ICE=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}],hex=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');
-let canCall=false,cs='',cid='',pc=null,mic=null,snd=null,ringT=0,endT=0,lostT=0,since=0,note='',noteT=0,rang=false;
+// o botão fica sempre à vista; apagado, diz por que ainda não dá para ligar
+let canCall=false,semLigar='Dá para ligar quando a corrida começar',cs='',cid='',pc=null,mic=null,snd=null,ringT=0,endT=0,lostT=0,since=0,note='',noteT=0,rang=false;
 const tell=t=>{note=t;clearTimeout(noteT);noteT=setTimeout(()=>{note='';callUi()},7000);callUi()};
 function callUi(){
-  const b=$('call'),s=$('callst');b.hidden=!canCall&&!cs;b.classList.toggle('on',!!cs);
+  const b=$('call'),s=$('callst');b.hidden=false;b.disabled=!canCall&&!cs;b.classList.toggle('on',!!cs);
   const n=Math.floor((Date.now()-since)/1000);
   b.textContent=!cs?'Ligar':cs==='talk'?`Encerrar ligação · ${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`:'Cancelar ligação';
-  s.textContent=note||(cs==='talk'?'Microfone ligado':cs==='join'?'Conectando…':cs==='ring'?(rang?'Tocando no carro…':'Chamando…'):canCall?'Microfone desligado':'');
+  s.textContent=note||(cs==='talk'?'Microfone ligado':cs==='join'?'Conectando…':cs==='ring'?(rang?'Tocando no carro…':'Chamando…'):canCall?'Microfone desligado':semLigar);
 }
 async function cast(k,o={}){
   const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify({k,id:cid,...o})))),out=new Uint8Array(12+ct.length);
@@ -118,6 +120,7 @@ async function onCall(m){
 }
 $('call').addEventListener('click',()=>{if(cs)hang('no');else dial()});
 setInterval(()=>{if(cs)callUi()},500);
+callUi();
 document.addEventListener('visibilitychange',see);
 setInterval(()=>{if(live&&Date.now()-last>8000)say(`Sem sinal há ${Math.round((Date.now()-last)/1000)} s`)},2000);
 view3d(); // depois de o mapa e o carro estarem declarados
