@@ -19,7 +19,7 @@ function view3d(){
   if(!want3d()||failed3||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(v3)off();return}
   if(v3)return;
   v3=window.GF3D.start(L,map,{host:$('map'),night:night(),state:()=>({pos:car?spot:null,follow:!!car,head,speed:kmh}),
-    onReady:()=>{box.dataset.view='3d';base.pause(true)},onFail:()=>{v3=null;failed3=true;b.textContent='3D'}});
+    onReady:()=>{box.dataset.view='3d';base.pause(true)},onFail:()=>{v3=null;failed3=true;b.textContent='3D';setTimeout(()=>{failed3=false;view3d()},60000)}});
 }
 $('vista').addEventListener('click',()=>{try{localStorage.setItem('garagemVerVista',v3?'2d':'3d')}catch(e){}failed3=false;view3d()});
 const trail=L.polyline([],{color:'#38d6ff',weight:6}).addTo(map);

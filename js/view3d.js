@@ -30,7 +30,7 @@ function start(L,lmap,{host,night,state,onReady,onFail}){
   try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:70,interactive:false,attributionControl:false,fadeDuration:0,pixelRatio:Math.min(window.devicePixelRatio||1,2)})}
   catch(e){el.remove();onFail();return null}
   const fail=()=>{if(dead||ready)return;api.stop();onFail()};
-  const slow=setTimeout(fail,15000);
+  const slow=setTimeout(fail,45000); // em dados móveis a primeira carga (biblioteca e blocos) pode demorar
   m.on('error',()=>{if(!ready&&++erros>=3)setTimeout(fail,0)});
   const layers=()=>{ // traçados por cima do mapa 3D
     if(m.getSource('jogo'))return;
