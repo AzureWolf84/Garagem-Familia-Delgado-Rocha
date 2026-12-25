@@ -3,8 +3,23 @@
 (()=>{'use strict';
 const PITCH=62,ZOOM_EXTRA=1;
 // câmeras à escolha: inclinação, aproximação em relação ao zoom do mapa plano e quanto o carro desce na tela
-const CAMS={normal:{pitch:PITCH,z:0,top:.42},atras:{pitch:76,z:1.2,top:.56},alta:{pitch:34,z:-.6,top:.2}};
+const CAMS={normal:{pitch:PITCH,z:0,top:.42},atras:{pitch:76,z:1.2,top:.56},pista:{pitch:81,z:2,top:.46},alta:{pitch:34,z:-.6,top:.2}};
 // gestos do próprio mapa: arrastar, pinça (aproxima e gira) e dois dedos para inclinar
+// --- texturas (4.13.0), desenhadas aqui mesmo: fachadas com janelas (acesas à noite) e asfalto com faixas
+function desenho(w,h,pinta){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');pinta(x);return x.getImageData(0,0,w,h)}
+const acaso=s=>()=>(s=(s*16807)%2147483647)/2147483647; // sempre o mesmo desenho
+const fachada=(noite,parede,vidro,seed)=>desenho(64,64,x=>{const r=acaso(seed);x.fillStyle=parede;x.fillRect(0,0,64,64);
+  for(let j=0;j<4;j++){for(let i=0;i<4;i++){x.fillStyle=noite&&r()<.45?(r()<.8?'#ffd87a':'#cfe6ff'):vidro;x.fillRect(i*16+4,j*16+3,9,10)}
+    x.fillStyle='rgba(0,0,0,.18)';x.fillRect(0,j*16+14,64,2)}});
+const asfalto=(noite,meio)=>desenho(64,64,x=>{const r=acaso(meio?11:7);x.fillStyle=noite?'#232b3d':'#6b6e74';x.fillRect(0,0,64,64);
+  for(let i=0;i<500;i++){x.fillStyle=r()<.5?'rgba(255,255,255,.09)':'rgba(0,0,0,.14)';x.fillRect(r()*64|0,r()*64|0,2,2)}
+  x.fillStyle=noite?'#8894b0':'#e9e9e4';x.fillRect(0,3,64,3);x.fillRect(0,58,64,3);
+  if(meio){x.fillStyle=meio;x.fillRect(8,30,32,4)}});
+const FACHADAS={dia:[['#d9c3a5','#5b7186'],['#c9d0d8','#46688c'],['#e6dccb','#3f5f7a']],noite:[['#1d2a4d','#0c1330'],['#263561','#101a3c'],['#31406e','#121c40']]};
+const porAltura=(prop,n)=>['step',['coalesce',['get',prop],7],`tx-${n}-0`,10,`tx-${n}-1`,25,`tx-${n}-2`];
+const VIAS_TX=[['via-menor',''],['via-terciaria',''],['via-secundaria','m'],['via-primaria','m'],['via-rodovia','m']];
+// carro visto de traseira, para a câmera Pista (desenho próprio, na cor escolhida)
+const TRASEIRA='<svg viewBox="0 0 200 112" aria-hidden="true"><ellipse cx="100" cy="102" rx="96" ry="9" fill="#000" opacity=".35"/><g fill="#14161c"><rect x="10" y="62" width="36" height="40" rx="7"/><rect x="154" y="62" width="36" height="40" rx="7"/></g><path d="M52 40 68 12Q71 8 78 8h44q7 0 10 4l16 28z" fill="var(--gc)"/><path d="M62 40 74 18h52l12 22z" fill="#152033"/><path d="M70 36 78 22h16L84 36z" fill="#fff" opacity=".18"/><path d="M14 56Q18 40 40 38h120q22 2 26 18l2 28q0 8-10 8H22q-10 0-10-8z" fill="var(--gc)"/><path d="M14 72h172l1 12q0 8-10 8H23q-10 0-10-8z" fill="#000" opacity=".28"/><path d="M26 30h148l4 9H22z" fill="var(--gc)"/><path d="M26 30h148l4 9H22z" fill="#000" opacity=".25"/><g class="lz" fill="#e0242c"><rect x="24" y="52" width="48" height="14" rx="4"/><rect x="128" y="52" width="48" height="14" rx="4"/></g><g fill="#ffb3a0" opacity=".8"><rect x="28" y="55" width="12" height="4"/><rect x="160" y="55" width="12" height="4"/></g><rect x="80" y="54" width="40" height="17" rx="3" fill="#f4f6fa"/><rect x="84" y="59" width="32" height="6" fill="#39415a"/><g fill="#0b0c10"><rect x="48" y="82" width="22" height="9" rx="4"/><rect x="130" y="82" width="22" height="9" rx="4"/></g></svg>';
 // céu acima do horizonte (aparece nas câmeras baixas)
 const ceu=n=>n?'linear-gradient(#030816,#0d1b3d 35%,#27406e 55%)':'linear-gradient(#5aa9ee,#a9d6fb 30%,#e4f2ff 55%)';
 const GESTOS=['dragPan','touchZoomRotate','touchPitch'],NUNCA=['dragRotate','scrollZoom','boxZoom','keyboard','doubleClickZoom'];
@@ -81,7 +96,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const marks=new Map();
   const c0=lmap.getCenter();
   let m;
-  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:80,interactive:true,attributionControl:false,fadeDuration:0,pixelRatio:Math.min(window.devicePixelRatio||1,2)})}
+  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,fadeDuration:0,pixelRatio:Math.min(window.devicePixelRatio||1,2)})}
   catch(e){el.remove();onFail();return null}
   // toque livre (4.12.0): só com o carro parado. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
   let livre=false,tocando=false,solto=false,zPlano=lmap.getZoom();
@@ -96,9 +111,23 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   m.on('error',()=>{if(!ready&&++erros>=3)setTimeout(fail,0)});
   const blocos=new Map(); // "x-y" -> número de prédios (ou -1 enquanto carrega)
   let lastBlocos=0;
-  // na câmera baixa os prédios ficam translúcidos, para não esconder a rua à frente
-  let baixa=false;const opacidade=()=>baixa?.38:.93;
-  function vidro(){const b=state().cam==='atras';if(b===baixa)return;baixa=b;for(const id of ['predio3d',...[...blocos.keys()].map(k=>'p'+k)])if(m.getLayer(id))m.setPaintProperty(id,'fill-extrusion-opacity',opacidade())}
+  // nas câmeras baixas os prédios ficam translúcidos, para não esconder a rua à frente
+  let baixa='',tex=false;const opacidade=()=>baixa==='pista'?.3:baixa==='atras'?.38:.93;
+  const predioIds=()=>['predio3d',...[...blocos.keys()].map(k=>'p'+k)].filter(id=>m.getLayer(id));
+  function vidro(){const c=state().cam,b=c==='atras'||c==='pista'?c:'';if(b===baixa)return;baixa=b;for(const id of predioIds())m.setPaintProperty(id,'fill-extrusion-opacity',opacidade());semPostes()}
+  function semPostes(){if(m.getLayer('poste'))m.setLayoutProperty('poste','visibility',baixa==='pista'?'none':'visible')}
+  function imagens(){
+    const n=noite?'noite':'dia',poe=(id,img)=>{if(!m.hasImage(id))m.addImage(id,img,{pixelRatio:2})};
+    FACHADAS[n].forEach(([p,vd],i)=>{for(const g of ['r','h'])poe(`tx-${g}-${i}`,fachada(noite,p,vd,31+i))});
+    poe('tx-via',asfalto(noite,''));poe('tx-viam',asfalto(noite,'#ffd24a'));
+  }
+  function texturas(){
+    if(tex)imagens();
+    for(const id of predioIds())m.setPaintProperty(id,'fill-extrusion-pattern',tex?porAltura(id==='predio3d'?'render_height':'h',id==='predio3d'?'r':'h'):undefined);
+    for(const [id,k] of VIAS_TX)if(m.getLayer(id))m.setPaintProperty(id,'line-pattern',tex?'tx-via'+k:undefined);
+    if(m.getLayer('faixa'))m.setLayoutProperty('faixa','visibility',tex?'none':'visible');
+  }
+  function veste(){const t=state().tex===true;if(t===tex)return;tex=t;texturas()}
   const cor=()=>({'fill-extrusion-color':['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':opacidade(),'fill-extrusion-vertical-gradient':true});
   const dropBloco=k=>{const id='p'+k;if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
   // onde há blocos nossos, os prédios do mapa de base saem de cena (senão ficariam dois no mesmo lugar)
@@ -113,7 +142,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       blocos.set(k,-1);const [x,y]=k.split('-').map(Number);
       pFetch(k).then(txt=>{
         if(dead||!blocos.has(k))return;const f=txt?pDecode(txt,x,y):[],id='p'+k;
-        if(f.length&&!m.getSource(id)){m.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:f},tolerance:.6});m.addLayer({id,type:'fill-extrusion',source:id,paint:cor()},m.getLayer('brilho')?'brilho':undefined)}
+        if(f.length&&!m.getSource(id)){m.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:f},tolerance:.6});m.addLayer({id,type:'fill-extrusion',source:id,paint:cor()},m.getLayer('brilho')?'brilho':undefined);if(tex)m.setPaintProperty(id,'fill-extrusion-pattern',porAltura('h','h'))}
         blocos.set(k,f.length);base();
       }).catch(()=>{if(!dead)setTimeout(()=>{if(blocos.get(k)===-1)blocos.delete(k)},15000)});
     }
@@ -135,7 +164,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const raio=r=>['interpolate',['exponential',2],['zoom'],14,r/8,17,r,19,r*4],antes=m.getLayer('predio3d')?'predio3d':undefined;
     // duas manchas no asfalto: o clarão largo e o miolo mais forte, deitados junto com a rua
     for(const [id,r,cor,op,blur] of [['clarao',40,'#ffb347',.62,1],['miolo',17,'#ffedb8',.85,.75]])m.addLayer({id,type:'circle',source:'pocas',paint:{'circle-radius':raio(r),'circle-color':cor,'circle-opacity':op,'circle-blur':blur,'circle-pitch-alignment':'map','circle-pitch-scale':'map'}},antes);
-    m.addLayer({id:'poste',type:'fill-extrusion',source:'postes',paint:{'fill-extrusion-color':['get','cor'],'fill-extrusion-height':['get','h'],'fill-extrusion-base':['get','b'],'fill-extrusion-vertical-gradient':false}});
+    m.addLayer({id:'poste',type:'fill-extrusion',source:'postes',paint:{'fill-extrusion-color':['get','cor'],'fill-extrusion-height':['get','h'],'fill-extrusion-base':['get','b'],'fill-extrusion-vertical-gradient':false}});semPostes();
     postes=[];postesEm=null;
   }
   // o reflexo no carro vem do poste mais perto: mais forte quanto mais perto, no lado da carroceria voltado para ele
@@ -163,7 +192,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     m.addLayer({id:'ponto',type:'circle',source:'jogo',filter:['==',g,'p'],paint:{'circle-color':['get','c'],'circle-radius':['get','w'],'circle-stroke-width':3,'circle-stroke-color':'#fff','circle-pitch-alignment':'map'}});
     sig='';
   };
-  m.on('style.load',()=>{blocos.clear();lastBlocos=0;layers()});
+  m.on('style.load',()=>{blocos.clear();lastBlocos=0;layers();tex=false}); // o estilo novo vem sem as texturas: veste de novo
   // só assume a tela quando o mapa 3D recebeu blocos de verdade: sem eles ficaria um vazio no lugar do mapa plano
   let bloco=false,carregado=false;
   const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();onReady();raf=requestAnimationFrame(frame)};
@@ -211,6 +240,19 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     r.vol.hidden=!!(sc&&sc.hidden);
   }
   function drop(l,r){if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
+  const tras=document.createElement('div');tras.className='ta-tras';tras.hidden=true;tras.innerHTML=TRASEIRA;
+  tras.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:3';el.appendChild(tras);
+  function traseira(){
+    const s=state(),on=s.cam==='pista'&&s.follow&&!livre;let meu=null;
+    for(const r of marks.values()){const g=r.box.querySelector('.gh.me');if(g)meu={r,g}}
+    for(const r of marks.values())r.box.style.visibility=on&&meu&&r===meu.r?'hidden':'';
+    tras.hidden=!(on&&meu&&!meu.g.hidden);if(tras.hidden)return;
+    const p=m.project(meu.r.mk.getLngLat()),w=Math.min(el.clientWidth*.2,el.clientHeight*.44);
+    tras.style.width=w+'px';tras.firstChild.style.cssText='display:block;width:100%';
+    tras.style.transform=`translate(${(p.x-w/2).toFixed(1)}px,${(p.y-w*.4).toFixed(1)}px)`;
+    tras.style.setProperty('--gc',getComputedStyle(meu.g).getPropertyValue('--gc')||'#e33');
+    tras.querySelector('.lz').style.filter=meu.g.classList.contains('brake')?'brightness(1.6) drop-shadow(0 0 7px #ff3030)':noite?'drop-shadow(0 0 5px #ff3030)':'';
+  }
   function camera(dt){
     const s=state(),p=s.pos,k=1-Math.pow(.02,dt); // aproxima suavemente, igual em qualquer taxa de quadros
     gestos(!!s.parado);
@@ -235,7 +277,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   function frame(now){
     if(dead)return;raf=requestAnimationFrame(frame);
     if(document.hidden||now-last<30)return;const dt=Math.min(.5,(now-(last||now))/1000);last=now;
-    markers();if(now-lastShapes>180){lastShapes=now;shapes();vidro()}camera(dt||.033);if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
+    markers();if(now-lastShapes>180){lastShapes=now;shapes();vidro();veste()}camera(dt||.033);traseira();if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
   }
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={

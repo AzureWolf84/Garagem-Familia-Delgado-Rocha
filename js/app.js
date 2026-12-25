@@ -779,7 +779,7 @@ function view3dApply(){
   if(!ta.map||viewPref()!=='3d'||Date.now()<V3.retryAt||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(V3.ctl)view3dOff();else view3dUi();return}
   if(V3.ctl){view3dUi();return}
   V3.ctl=window.GF3D.start(window.L,ta.map,{host:$('#taMap'),night:nightNow(),
-    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),parado:!(Number.isFinite(ta.speed)&&ta.speed>=8)&&!$('#timeAttack').classList.contains('ta-map-rot')}},
+    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),parado:!(Number.isFinite(ta.speed)&&ta.speed>=8)&&!$('#timeAttack').classList.contains('ta-map-rot')}},
     // toque no mapa 3D (só parado): a câmera fica onde você deixar até o alvo ser tocado ou o carro andar
     onLivre:()=>{setOverview(false,true);ta.follow=false;$('#taRecenter').hidden=false},
     onVolta:()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:false})},
@@ -788,12 +788,14 @@ function view3dApply(){
   view3dUi();
 }
 // câmeras do 3D: o botão alterna e a escolha fica guardada no aparelho
-const CAMERAS=[['normal','Normal'],['atras','Atrás'],['alta','Alta']];
+const CAMERAS=[['normal','Normal'],['atras','Atrás'],['pista','Pista'],['alta','Alta']];
+const texPref=()=>{try{return localStorage.getItem('garagemTaTex')!=='0'}catch(e){return true}};
+function texUi(){const b=$('#taTexBtn');if(b){b.setAttribute('aria-pressed',String(texPref()));b.querySelector('span').textContent=texPref()?'Textura':'Liso'}}
 const camPref=()=>{try{const c=localStorage.getItem('garagemTaCam');return CAMERAS.some(x=>x[0]===c)?c:'normal'}catch(e){return 'normal'}};
 function camUi(){const b=$('#taCamBtn');if(b)b.querySelector('span').textContent=CAMERAS.find(x=>x[0]===camPref())[1]}
 function cycleCam(){const i=CAMERAS.findIndex(x=>x[0]===camPref());setPref2('garagemTaCam',CAMERAS[(i+1)%CAMERAS.length][0]);camUi();setOverview(false);ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:false})}
 function view3dUi(){
-  camUi();
+  camUi();texUi();
   const on=viewPref()==='3d'&&Date.now()>=V3.retryAt,b=$('#taViewBtn');if(b)b.querySelector('small').textContent=on?'3D':'2D';
   const r=$('#ta3dBtn');if(r){r.textContent=on?'2D':'3D';r.setAttribute('aria-label',on?'Ver o mapa plano':'Ver em 3D');r.hidden=!ta.map}
 }
@@ -2396,7 +2398,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
 function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taCall').addEventListener('click',e=>{if(e.target.closest('[data-call-yes]'))callAnswer();else if(e.target.closest('[data-call-no]'))callEnd('no')});
-  $('#taViewBtn').addEventListener('click',cycleView);$('#taCamBtn').addEventListener('click',cycleCam);$('#ta3dBtn').addEventListener('click',cycleView);view3dUi();
+  $('#taViewBtn').addEventListener('click',cycleView);$('#taCamBtn').addEventListener('click',cycleCam);$('#taTexBtn').addEventListener('click',()=>{setPref2('garagemTaTex',texPref()?'0':'1');texUi()});$('#ta3dBtn').addEventListener('click',cycleView);view3dUi();
   $('#taLightBtn').addEventListener('click',cycleLight);setInterval(()=>{if(!document.hidden){applyLight();view3dApply()}},30000);
   $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick();
