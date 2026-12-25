@@ -3,9 +3,9 @@
 //  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
 //    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
 //  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
-const CACHE = 'garagem-v4-11-2';
+const CACHE = 'garagem-v4-11-3';
 const SHELL = [
-  './', './index.html', './ver.html', './css/ver.css?v=4.11.2', './js/ver.js?v=4.11.2', './css/app.css?v=4.11.2', './js/app.js?v=4.11.2', './js/cars.js?v=4.11.2', './js/mapstyle.js?v=4.11.2', './js/view3d.js?v=4.11.2', './js/vendor/maplibre-gl-csp.js?v=5.24.2', './js/vendor/maplibre-gl-csp-worker.js', './js/vendor/leaflet-maplibre-gl.js?v=0.1.4', './css/vendor/maplibre-gl.css?v=5.24.2', './css/cars.css?v=4.11.2', './js/theme-boot.js?v=4.11.2', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
+  './', './index.html', './ver.html', './css/ver.css?v=4.11.3', './js/ver.js?v=4.11.3', './css/app.css?v=4.11.3', './js/app.js?v=4.11.3', './js/cars.js?v=4.11.3', './js/mapstyle.js?v=4.11.3', './js/view3d.js?v=4.11.3', './js/vendor/maplibre-gl-csp.js?v=5.24.2', './js/vendor/maplibre-gl-csp-worker.js', './js/vendor/leaflet-maplibre-gl.js?v=0.1.4', './css/vendor/maplibre-gl.css?v=5.24.2', './css/cars.css?v=4.11.3', './js/theme-boot.js?v=4.11.3', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
   './audio/acima-1.mp3', './audio/acima-2.mp3', './audio/acima-3.mp3', './audio/acima-4.mp3', './audio/acima-5.mp3', './audio/atras-1.mp3', './audio/atras-2.mp3', './audio/pos-1.mp3', './audio/pos-2.mp3', './audio/pos-3.mp3', './audio/voando-1.mp3', './audio/voando-2.mp3', './audio/voando-3.mp3', './audio/tolerancia-vazia.mp3', './audio/final-bom.mp3', './audio/final-ruim.mp3', './audio/corrida-cancelada.mp3', './pistas/fundo.jpg', './pistas/c1.webp', './pistas/c2.webp', './pistas/c3.webp'
 ];
@@ -51,6 +51,7 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/predios/')) return; // prédios em 3D: o próprio app guarda (cache garagem-vias-predios)
   if (url.pathname.includes('/vias/')) return; // limites das vias: o próprio app guarda (cache garagem-vias-pack)
 
   if (isStatic(url)) {

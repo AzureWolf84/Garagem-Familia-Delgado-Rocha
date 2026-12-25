@@ -35,3 +35,4 @@ Novidades da 4.9.0
 - Mapa vetorial (OpenFreeMap) com desenho de dia e de noite; botao Mapa: Automatico (pelo sol), Dia ou Noite. Farois acendem so a noite. Sem o vetorial, usa a imagem comum do OpenStreetMap.
 - Vista 3D da corrida (padrao): camera atras do carro, predios em pe e ceu; botao 2D/3D. Sem WebGL ou sem internet, fica o mapa plano. A pagina de quem assiste tambem abre em 3D, com o mesmo botao.
 - Na vista 3D os carros tem farois acesos a noite (lampadas e facho no asfalto), lanternas, luz de freio e seta.
+- Predios 3D (pasta predios/): Overture Maps (release 2026-12-16), com dados de OpenStreetMap (ODbL), Microsoft e Google Open Buildings (CC BY 4.0). Baixada Santista, Sao Paulo e ABC. Alturas em geral estimadas.
