@@ -52,9 +52,9 @@
 .ta-3d .maplibregl-canvas{outline:0}
 .ta-3d .m3{display:grid;place-items:center;pointer-events:none}
 .ta-3d .m3 .gh-tag{display:none}
-.ta-3d .m3 .gh:not(.me){scale:1.25}
-.ta-3d .m3 .gh.me{scale:1.5}
-.ta-3d .m3 .tf{scale:1.25}
+/* 4.15.0: o desenho plano (aura de cura e efeitos) usa o mesmo fator do carro em relevo */
+.ta-3d .m3 .gh{scale:var(--k,1)}
+.ta-3d .m3 .tf>.gh-car{scale:var(--k,1)}
 /* carros com volume na vista 3D: o desenho plano fica só com os efeitos de chão (neon, faróis, fogo) */
 .ta-3d .m3,.ta-3d .m3 .vol{transform-style:preserve-3d}
 .ta-3d .m3 .vol{position:absolute;left:50%;top:50%;translate:-50% -50%;pointer-events:none}
@@ -79,7 +79,14 @@
 .ta-3d .vol .reflexo{inset:0;border-radius:0;opacity:var(--luz,0);background:radial-gradient(circle at var(--lx,50%) var(--ly,30%),rgba(255,255,255,.95),rgba(255,214,120,.75) 22%,rgba(255,190,80,.28) 48%,rgba(255,190,80,0) 70%);-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 [data-light="night"] .ta-3d .vol .reflexo{display:block}
 /* 4.14.0: vistas de vários ângulos no mapa 3D */
-.ta-3d .ta-vista{position:absolute;left:0;top:0;pointer-events:none;filter:drop-shadow(0 3px 2px rgba(0,0,0,.45))}
+.ta-3d .ta-vista{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
 .ta-3d .ta-vista[hidden]{display:none}
-.ta-3d .ta-vista.freio{filter:drop-shadow(0 0 7px #ff3030)}
 .m3.com-vista .gh-car,.m3.com-vista>.vol{visibility:hidden}
+/* 4.15.0: luz e sombra são desenhadas no chão (canvas ta-fx); os filtros e animações pesados do plano 2D ficam desligados no 3D */
+.ta-3d .ta-fx{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+.ta-3d .m3 .gh-car,.ta-3d .m3 .gh-car *{animation:none!important;filter:none!important;transition:none!important}
+.ta-3d .m3 .gh-car .gc-neon,.ta-3d .m3 .gh-car .gc-fire,.ta-3d .m3 .gh-car .gc-smoke,.ta-3d .m3 .gh-car .gc-tail,.ta-3d .m3 .gh-car .gc-blink,.ta-3d .m3 .gh-car .gc-sweep{display:none!important}
+.ta-3d .vol .facho{display:none!important}
+.ta-3d .m3 .vol i:first-child{display:none}
+#timeAttack[data-view="3d"] .ta-top .iconbtn,#timeAttack[data-view="3d"] .ta-switch{-webkit-backdrop-filter:none;backdrop-filter:none}
+.ta-fps{position:absolute;left:50%;bottom:4px;translate:-50% 0;z-index:6;padding:2px 8px;border-radius:8px;background:rgba(2,12,24,.85);color:#7fe3b0;font:700 11px/15px system-ui,sans-serif;pointer-events:none;white-space:nowrap}

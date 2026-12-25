@@ -770,6 +770,15 @@ function loadVector(){
 }
 // vista do mapa da corrida: 3D de jogo (padrão) ou plano. O 3D só assume depois de carregar; se não abrir, fica o plano
 const V3={ctl:null,retryAt:0};
+// toque: troca a câmera; segurar 1 s: mostra ou esconde o medidor de quadros do 3D
+const fpsPref=()=>{try{return localStorage.getItem('garagemTaFps')==='1'}catch(e){return false}};
+function camBtnBind(b){
+  let t=0,longo=false;const solta=()=>clearTimeout(t);
+  b.addEventListener('pointerdown',()=>{longo=false;t=setTimeout(()=>{longo=true;setPref2('garagemTaFps',fpsPref()?'0':'1')},900)});
+  for(const e of ['pointerup','pointercancel','pointerleave'])b.addEventListener(e,solta);
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+  b.addEventListener('click',()=>{if(!longo)cycleCam()});
+}
 const viewPref=()=>{try{return localStorage.getItem('garagemTaView')==='2d'?'2d':'3d'}catch(e){return '3d'}};
 function view3dOff(){
   const c=V3.ctl;V3.ctl=null;if(c)c.stop();
@@ -779,7 +788,7 @@ function view3dApply(){
   if(!ta.map||viewPref()!=='3d'||Date.now()<V3.retryAt||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(V3.ctl)view3dOff();else view3dUi();return}
   if(V3.ctl){view3dUi();return}
   V3.ctl=window.GF3D.start(window.L,ta.map,{host:$('#taMap'),night:nightNow(),
-    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),parado:!(Number.isFinite(ta.speed)&&ta.speed>=8)&&!$('#timeAttack').classList.contains('ta-map-rot')}},
+    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),fps:fpsPref(),parado:!(Number.isFinite(ta.speed)&&ta.speed>=8)&&!$('#timeAttack').classList.contains('ta-map-rot')}},
     // toque no mapa 3D (só parado): a câmera fica onde você deixar até o alvo ser tocado ou o carro andar
     onLivre:()=>{setOverview(false,true);ta.follow=false;$('#taRecenter').hidden=false},
     onVolta:()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:false})},
@@ -2398,7 +2407,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
 function installV38(){
   $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taCall').addEventListener('click',e=>{if(e.target.closest('[data-call-yes]'))callAnswer();else if(e.target.closest('[data-call-no]'))callEnd('no')});
-  $('#taViewBtn').addEventListener('click',cycleView);$('#taCamBtn').addEventListener('click',cycleCam);$('#taTexBtn').addEventListener('click',()=>{setPref2('garagemTaTex',texPref()?'0':'1');texUi()});$('#ta3dBtn').addEventListener('click',cycleView);view3dUi();
+  $('#taViewBtn').addEventListener('click',cycleView);camBtnBind($('#taCamBtn'));$('#taTexBtn').addEventListener('click',()=>{setPref2('garagemTaTex',texPref()?'0':'1');texUi()});$('#ta3dBtn').addEventListener('click',cycleView);view3dUi();
   $('#taLightBtn').addEventListener('click',cycleLight);setInterval(()=>{if(!document.hidden){applyLight();view3dApply()}},30000);
   $('#taShareBtn').addEventListener('click',openShareSheet);$('#taBoardSheet').addEventListener('click',onShareClick);$('#taBoardSheet').addEventListener('input',onShareInput);shareUi();
   $('#taTrafficToggle').addEventListener('click',()=>{ta.trafficOn=!ta.trafficOn;setPref('garagemTaTraffic',ta.trafficOn);taOptionsUi();tfTick();
