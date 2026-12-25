@@ -13,7 +13,7 @@ async function par(){ // par de chaves desta ligação: só a parte pública sai
 }
 // eu/outro: quem fala ('carro' ou 'casa'); eco: abaixa o próprio microfone enquanto o outro fala pelo alto-falante
 async function abrir({ctx,mic,chave,id,eu,outro,eco,enviar,ouvir}){
-  await ctx.audioWorklet.addModule('js/voz-capta.js?v=4.13.0');
+  await ctx.audioWorklet.addModule('js/voz-capta.js?v=4.14.0');
   const fonte=ctx.createMediaStreamSource(mic),no=new AudioWorkletNode(ctx,'gf-capta'),mudo=ctx.createGain(),marca=q=>new TextEncoder().encode(`${id}:${q}`);
   mudo.gain.value=0;fonte.connect(no);no.connect(mudo);mudo.connect(ctx.destination);
   const passo=ctx.sampleRate/TAXA,bloco=new Uint8Array(BLOCO),v={n:0,energia:0};

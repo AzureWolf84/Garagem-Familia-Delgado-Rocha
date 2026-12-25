@@ -3,7 +3,7 @@
 (()=>{'use strict';
 const PITCH=62,ZOOM_EXTRA=1;
 // câmeras à escolha: inclinação, aproximação em relação ao zoom do mapa plano e quanto o carro desce na tela
-const CAMS={normal:{pitch:PITCH,z:0,top:.42},atras:{pitch:76,z:1.2,top:.56},pista:{pitch:81,z:2,top:.46},alta:{pitch:34,z:-.6,top:.2}};
+const CAMS={normal:{pitch:PITCH,z:0,top:.42},atras:{pitch:74,z:2.4,top:.5},pista:{pitch:79,z:3.4,top:.44},alta:{pitch:34,z:-.6,top:.2}};
 // gestos do próprio mapa: arrastar, pinça (aproxima e gira) e dois dedos para inclinar
 // --- texturas (4.13.0), desenhadas aqui mesmo: fachadas com janelas (acesas à noite) e asfalto com faixas
 function desenho(w,h,pinta){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');pinta(x);return x.getImageData(0,0,w,h)}
@@ -20,6 +20,52 @@ const porAltura=(prop,n)=>['step',['coalesce',['get',prop],7],`tx-${n}-0`,10,`tx
 const VIAS_TX=[['via-menor',''],['via-terciaria',''],['via-secundaria','m'],['via-primaria','m'],['via-rodovia','m']];
 // carro visto de traseira, para a câmera Pista (desenho próprio, na cor escolhida)
 const TRASEIRA='<svg viewBox="0 0 200 112" aria-hidden="true"><ellipse cx="100" cy="102" rx="96" ry="9" fill="#000" opacity=".35"/><g fill="#14161c"><rect x="10" y="62" width="36" height="40" rx="7"/><rect x="154" y="62" width="36" height="40" rx="7"/></g><path d="M52 40 68 12Q71 8 78 8h44q7 0 10 4l16 28z" fill="var(--gc)"/><path d="M62 40 74 18h52l12 22z" fill="#152033"/><path d="M70 36 78 22h16L84 36z" fill="#fff" opacity=".18"/><path d="M14 56Q18 40 40 38h120q22 2 26 18l2 28q0 8-10 8H22q-10 0-10-8z" fill="var(--gc)"/><path d="M14 72h172l1 12q0 8-10 8H23q-10 0-10-8z" fill="#000" opacity=".28"/><path d="M26 30h148l4 9H22z" fill="var(--gc)"/><path d="M26 30h148l4 9H22z" fill="#000" opacity=".25"/><g class="lz" fill="#e0242c"><rect x="24" y="52" width="48" height="14" rx="4"/><rect x="128" y="52" width="48" height="14" rx="4"/></g><g fill="#ffb3a0" opacity=".8"><rect x="28" y="55" width="12" height="4"/><rect x="160" y="55" width="12" height="4"/></g><rect x="80" y="54" width="40" height="17" rx="3" fill="#f4f6fa"/><rect x="84" y="59" width="32" height="6" fill="#39415a"/><g fill="#0b0c10"><rect x="48" y="82" width="22" height="9" rx="4"/><rect x="130" y="82" width="22" height="9" rx="4"/></g></svg>';
+// largura das pistas em metros: o carro e a rua passam a usar a mesma régua
+const LARGURA={menor:8,terciaria:11,secundaria:13,primaria:16,rodovia:22},CARRO_M=5.6,TRASEIRA_M=2.7;
+const mpp=(lat,z)=>78271.517*Math.cos(lat*Math.PI/180)/2**z; // metros por pixel no centro
+function ruasEmMetros(m){
+  const lat=m.getCenter().lat,w=x=>['interpolate',['exponential',2],['zoom'],14,x/mpp(lat,14),22,x/mpp(lat,22)];
+  for(const [id,x] of Object.entries(LARGURA)){
+    if(m.getLayer('via-'+id))m.setPaintProperty('via-'+id,'line-width',w(x));
+    if(m.getLayer('borda-'+id))m.setPaintProperty('borda-'+id,'line-width',w(x+1.6));
+    if(m.getLayer('brilho-'+id))m.setPaintProperty('brilho-'+id,'line-width',w(x+3));
+  }
+}
+// o ponto está escondido? Traça a linha da câmera até o carro e vê se algum prédio entra na frente
+function tapado(cam,p,predios){
+  const [cx,cy,alt]=cam,[x,y]=p,dx=x-cx,dy=y-cy,x0=Math.min(cx,x),x1=Math.max(cx,x),y0=Math.min(cy,y),y1=Math.max(cy,y);
+  for(const b of predios){
+    if(b.x1<x0||b.x0>x1||b.y1<y0||b.y0>y1)continue;
+    const r=b.r;let ultimo=-1;
+    for(let i=1;i<r.length;i++){
+      const ax=r[i-1][0],ay=r[i-1][1],ex=r[i][0]-ax,ey=r[i][1]-ay,d=dx*ey-dy*ex;if(!d)continue;
+      const t=((ax-cx)*ey-(ay-cy)*ex)/d,u=((ax-cx)*dy-(ay-cy)*dx)/d;
+      if(u>=0&&u<=1&&t>0&&t<.985&&t>ultimo)ultimo=t; // o ponto mais baixo da linha dentro do prédio é a saída
+    }
+    if(ultimo>0&&alt+(1-alt)*ultimo<b.h)return true;
+  }
+  return false;
+}
+// Vistas de vários ângulos (4.14.0): um atlas vermelho por modelo, 3×3 quadros de 256 px, repintado no aparelho na cor escolhida.
+// Ordem dos quadros: -135°, -90°, -45°, 0° (de trás), traseira baixa, 45°, 90°, 135°, 180° (de frente). Os números são [largura, altura] do carro.
+const VISTAS={r0:[[243,190],[252,79],[239,168],[164,189],[194,124],[238,168],[252,79],[243,190],[172,217]],r1:[[236,183],[252,95],[237,154],[160,150],[192,145],[238,155],[251,95],[236,183],[182,198]],r2:[[236,210],[247,98],[236,187],[167,185],[202,133],[232,185],[247,99],[237,210],[173,199]]};
+const QUADRO=256,ANGULO={'-135':0,'-90':1,'-45':2,0:3,45:5,90:6,135:7,180:8},TINTA=[null,[101,165,255],[255,225,101],[96,215,165],[254,175,100],[188,143,255],[249,251,254],[62,68,78]];
+const atlas=new Map(); // "r0-3" -> canvas já pintado (null enquanto carrega)
+function pintado(modelo,cor){
+  const k=modelo+'-'+cor;if(atlas.has(k))return atlas.get(k);
+  atlas.set(k,null);const img=new Image();
+  img.onload=()=>{
+    const c=document.createElement('canvas');c.width=c.height=QUADRO*3;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);
+    const t=TINTA[cor];
+    if(t){const d=g.getImageData(0,0,c.width,c.height),p=d.data;
+      // só a pintura vermelha muda: o branco do brilho fica, e o resto da cor vira a tinta escolhida
+      for(let i=0;i<p.length;i+=4){const r=p[i],v=p[i+1],b=p[i+2],w=Math.min(v,b),q=r-w;if(!p[i+3]||q<45||q<r*.45||v-b>q*.3||b-v>q*.3)continue;for(let j=0;j<3;j++)p[i+j]=Math.min(255,w*.8+q*t[j]/240)}
+      g.putImageData(d,0,0)}
+    atlas.set(k,c);
+  };
+  img.onerror=()=>atlas.delete(k);img.src=`cars/v/${modelo}.webp`;
+  return null;
+}
 // céu acima do horizonte (aparece nas câmeras baixas)
 const ceu=n=>n?'linear-gradient(#030816,#0d1b3d 35%,#27406e 55%)':'linear-gradient(#5aa9ee,#a9d6fb 30%,#e4f2ff 55%)';
 const GESTOS=['dragPan','touchZoomRotate','touchPitch'],NUNCA=['dragRotate','scrollZoom','boxZoom','keyboard','doubleClickZoom'];
@@ -111,10 +157,9 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   m.on('error',()=>{if(!ready&&++erros>=3)setTimeout(fail,0)});
   const blocos=new Map(); // "x-y" -> número de prédios (ou -1 enquanto carrega)
   let lastBlocos=0;
-  // nas câmeras baixas os prédios ficam translúcidos, para não esconder a rua à frente
-  let baixa='',tex=false;const opacidade=()=>baixa==='pista'?.3:baixa==='atras'?.38:.93;
+  let baixa='',tex=false;
   const predioIds=()=>['predio3d',...[...blocos.keys()].map(k=>'p'+k)].filter(id=>m.getLayer(id));
-  function vidro(){const c=state().cam,b=c==='atras'||c==='pista'?c:'';if(b===baixa)return;baixa=b;for(const id of predioIds())m.setPaintProperty(id,'fill-extrusion-opacity',opacidade());semPostes()}
+  function vidro(){const c=state().cam,b=c==='atras'||c==='pista'?c:'';if(b===baixa)return;baixa=b;semPostes()}
   function semPostes(){if(m.getLayer('poste'))m.setLayoutProperty('poste','visibility',baixa==='pista'?'none':'visible')}
   function imagens(){
     const n=noite?'noite':'dia',poe=(id,img)=>{if(!m.hasImage(id))m.addImage(id,img,{pixelRatio:2})};
@@ -128,8 +173,58 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     if(m.getLayer('faixa'))m.setLayoutProperty('faixa','visibility',tex?'none':'visible');
   }
   function veste(){const t=state().tex===true;if(t===tex)return;tex=t;texturas()}
-  const cor=()=>({'fill-extrusion-color':['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':opacidade(),'fill-extrusion-vertical-gradient':true});
-  const dropBloco=k=>{const id='p'+k;if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
+  const cor=()=>({'fill-extrusion-color':['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':1,'fill-extrusion-vertical-gradient':true});
+  let formas=new Map(),volta=[],voltaEm=0; // contornos com altura, em graus
+  const contorno=(r,h)=>{let x0=r[0][0],x1=x0,y0=r[0][1],y1=y0;for(const [x,y] of r){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return {r,h,x0,x1,y0,y1}};
+  // prédios perto da câmera, já em metros em torno do centro (refeito 2 vezes por segundo)
+  function cerca(now){
+    if(now-voltaEm<500)return volta;voltaEm=now;
+    const c=m.getCenter(),kx=mLon(c.lat),ky=M_LAT,lim=420;
+    let lista=[...formas.values()].flat();
+    if(!lista.length&&m.getSource('v'))lista=m.querySourceFeatures('v',{sourceLayer:'building'}).filter(f=>f.geometry.type==='Polygon').map(f=>contorno(f.geometry.coordinates[0],Math.max(+f.properties.render_height||7,6)));
+    volta={c:[c.lng,c.lat],kx,ky,l:[]};
+    for(const b of lista){const x0=(b.x0-c.lng)*kx,x1=(b.x1-c.lng)*kx,y0=(b.y0-c.lat)*ky,y1=(b.y1-c.lat)*ky;
+      if(x1<-lim||x0>lim||y1<-lim||y0>lim)continue;
+      volta.l.push({x0,x1,y0,y1,h:b.h*1.25,r:b.r.map(([x,y])=>[(x-c.lng)*kx,(y-c.lat)*ky])})}
+    return volta;
+  }
+  // tamanho real e visão: cada carro é escalado pela distância até a câmera, e some se um prédio estiver na frente
+  function ajusta(now){
+    const v=cerca(now);if(!v.c)return;
+    const c=m.getCenter(),b=m.getBearing()*Math.PI/180,pi=m.getPitch()*Math.PI/180,d=1.5*el.clientHeight*mpp(c.lat,m.getZoom()); // distância da câmera ao centro
+    const ox=(c.lng-v.c[0])*v.kx-Math.sin(b)*d*Math.sin(pi),oy=(c.lat-v.c[1])*v.ky-Math.cos(b)*d*Math.sin(pi),olho=[ox,oy,d*Math.cos(pi)];
+    for(const r of marks.values()){
+      if(!r.vol)continue;
+      const ll=r.mk.getLngLat(),x=(ll.lng-v.c[0])*v.kx,y=(ll.lat-v.c[1])*v.ky,meu=!!r.box.querySelector('.gh.me');
+      // pixels por metro no lugar do carro: mede 4 m atravessados em relação à câmera
+      const a=m.project([ll.lng-Math.cos(b)*2/mLon(ll.lat),ll.lat+Math.sin(b)*2/M_LAT]),z=m.project([ll.lng+Math.cos(b)*2/mLon(ll.lat),ll.lat-Math.sin(b)*2/M_LAT]);
+      const ppm=Math.hypot(z.x-a.x,z.y-a.y)/4,fundo=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b));
+      const px=Math.max(meu?38:12,Math.min(ppm*CARRO_M,el.clientHeight*.3)),esc=px/(r.alt||50);
+      if(!(Math.abs(esc-r.esc)<.01)){r.esc=esc;r.vol.style.transform=`${r.turn||''} scale3d(${esc},${esc},${esc})`}
+      const some=!meu&&(fundo<=2||tapado(olho,[x,y],v.l));
+      r.mk.getElement().style.display=some?'none':'';
+      r.some=some;r.tam=px;vista(r,ll,meu,c.lat);
+    }
+  }
+  // com a câmera inclinada, o carro que tem vistas vira um desenho em pé, escolhido pelo ângulo entre o rumo dele e o da câmera
+  function vista(r,ll,meu){
+    const id=(r.href||'').match(/cars\/([rt]\d)-(\d)/),dados=id&&VISTAS[id[1]],sc=r.box.querySelector('.gh,.tf'),pitch=m.getPitch();
+    const folha=dados&&pitch>=50&&!r.some&&!r.vol.hidden&&!(sc&&sc.hidden)&&pintado(id[1],+id[2]);
+    r.box.classList.toggle('com-vista',!!folha);
+    if(!folha){if(r.pe)r.pe.hidden=true;return}
+    if(!r.pe){r.pe=document.createElement('canvas');r.pe.className='ta-vista';r.pe.width=r.pe.height=QUADRO;el.appendChild(r.pe)}
+    const rel=((((Number.isFinite(r.graus)?r.graus:0)-m.getBearing())%360)+540)%360-180;
+    let ang=Math.round(rel/45)*45;if(ang===-180)ang=180;
+    const q=ang===0&&pitch>=68?4:ANGULO[ang],chave=id[1]+id[2]+':'+q;
+    if(r.pe.dataset.v!==chave){r.pe.dataset.v=chave;const g=r.pe.getContext('2d');g.clearRect(0,0,QUADRO,QUADRO);g.drawImage(folha,(q%3)*QUADRO,Math.floor(q/3)*QUADRO,QUADRO,QUADRO,0,0,QUADRO,QUADRO)}
+    // largura na tela pela geometria: comprimento visto de lado, menos da metade disso visto de trás ou de frente
+    const [w,h]=dados[q],a=ang*Math.PI/180,larg=r.tam*(Math.abs(Math.sin(a))+.48*Math.abs(Math.cos(a))),e=larg/w,p=m.project(ll);
+    r.pe.hidden=false;r.pe.style.width=r.pe.style.height=(QUADRO*e).toFixed(1)+'px';
+    r.pe.style.transform=`translate(${(p.x-QUADRO*e/2).toFixed(1)}px,${(p.y-QUADRO*e+h*e*.22).toFixed(1)}px)`;
+    r.pe.style.zIndex=meu?2:1;
+    r.pe.classList.toggle('freio',!!(sc&&sc.classList.contains('brake')));
+  }
+  const dropBloco=k=>{formas.delete(k);const id='p'+k;if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
   // onde há blocos nossos, os prédios do mapa de base saem de cena (senão ficariam dois no mesmo lugar)
   const base=()=>{if(m.getLayer('predio3d'))m.setLayoutProperty('predio3d','visibility',[...blocos.values()].some(n=>n>0)?'none':'visible')};
   function predios(){
@@ -143,6 +238,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       pFetch(k).then(txt=>{
         if(dead||!blocos.has(k))return;const f=txt?pDecode(txt,x,y):[],id='p'+k;
         if(f.length&&!m.getSource(id)){m.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:f},tolerance:.6});m.addLayer({id,type:'fill-extrusion',source:id,paint:cor()},m.getLayer('brilho')?'brilho':undefined);if(tex)m.setPaintProperty(id,'fill-extrusion-pattern',porAltura('h','h'))}
+        if(f.length)formas.set(k,f.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));voltaEm=0;
         blocos.set(k,f.length);base();
       }).catch(()=>{if(!dead)setTimeout(()=>{if(blocos.get(k)===-1)blocos.delete(k)},15000)});
     }
@@ -192,10 +288,10 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     m.addLayer({id:'ponto',type:'circle',source:'jogo',filter:['==',g,'p'],paint:{'circle-color':['get','c'],'circle-radius':['get','w'],'circle-stroke-width':3,'circle-stroke-color':'#fff','circle-pitch-alignment':'map'}});
     sig='';
   };
-  m.on('style.load',()=>{blocos.clear();lastBlocos=0;layers();tex=false}); // o estilo novo vem sem as texturas: veste de novo
+  m.on('style.load',()=>{blocos.clear();lastBlocos=0;layers();ruasEmMetros(m);if(m.getLayer('predio3d'))m.setPaintProperty('predio3d','fill-extrusion-opacity',1);formas=new Map();tex=false}); // o estilo novo vem sem as texturas: veste de novo
   // só assume a tela quando o mapa 3D recebeu blocos de verdade: sem eles ficaria um vazio no lugar do mapa plano
   let bloco=false,carregado=false;
-  const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();onReady();raf=requestAnimationFrame(frame)};
+  const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();ruasEmMetros(m);if(m.getLayer('predio3d'))m.setPaintProperty('predio3d','fill-extrusion-opacity',1);onReady();raf=requestAnimationFrame(frame)};
   m.on('sourcedata',e=>{if(e.tile&&e.sourceId==='v'&&e.tile.state==='loaded'){bloco=true;assumir()}});
   m.once('load',()=>{carregado=true;assumir()});
   function shapes(){
@@ -235,19 +331,21 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const car=r.box.querySelector('.gh-car'),svg=car&&car.querySelector('svg'),img=svg&&svg.querySelector(':scope>image:not(.gc-fire)');
     if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
     if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
-    const turn=car.style.transform||'',scale=sc&&sc.classList.contains('me')?1.5:1.25;
-    if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.vol.style.transform=`${turn} scale3d(${scale},${scale},${scale})`}
+    const turn=car.style.transform||'';r.alt=+svg.getAttribute('height');
+    if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.esc=0}
     r.vol.hidden=!!(sc&&sc.hidden);
   }
-  function drop(l,r){if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
+  function drop(l,r){if(r.pe)r.pe.remove();if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
   const tras=document.createElement('div');tras.className='ta-tras';tras.hidden=true;tras.innerHTML=TRASEIRA;
   tras.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:3';el.appendChild(tras);
   function traseira(){
     const s=state(),on=s.cam==='pista'&&s.follow&&!livre;let meu=null;
     for(const r of marks.values()){const g=r.box.querySelector('.gh.me');if(g)meu={r,g}}
+    if(meu&&meu.r.box.classList.contains('com-vista'))meu=null;
     for(const r of marks.values())r.box.style.visibility=on&&meu&&r===meu.r?'hidden':'';
     tras.hidden=!(on&&meu&&!meu.g.hidden);if(tras.hidden)return;
-    const p=m.project(meu.r.mk.getLngLat()),w=Math.min(el.clientWidth*.2,el.clientHeight*.44);
+    const ll=meu.r.mk.getLngLat(),p=m.project(ll),br=m.getBearing()*Math.PI/180,a=m.project([ll.lng-Math.cos(br)*2/mLon(ll.lat),ll.lat+Math.sin(br)*2/M_LAT]),z=m.project([ll.lng+Math.cos(br)*2/mLon(ll.lat),ll.lat-Math.sin(br)*2/M_LAT]);
+    const w=Math.max(60,Math.min(Math.hypot(z.x-a.x,z.y-a.y)/4*TRASEIRA_M,el.clientHeight*.34));
     tras.style.width=w+'px';tras.firstChild.style.cssText='display:block;width:100%';
     tras.style.transform=`translate(${(p.x-w/2).toFixed(1)}px,${(p.y-w*.4).toFixed(1)}px)`;
     tras.style.setProperty('--gc',getComputedStyle(meu.g).getPropertyValue('--gc')||'#e33');
@@ -277,7 +375,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   function frame(now){
     if(dead)return;raf=requestAnimationFrame(frame);
     if(document.hidden||now-last<30)return;const dt=Math.min(.5,(now-(last||now))/1000);last=now;
-    markers();if(now-lastShapes>180){lastShapes=now;shapes();vidro();veste()}camera(dt||.033);traseira();if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
+    markers();if(now-lastShapes>180){lastShapes=now;shapes();vidro();veste()}camera(dt||.033);ajusta(now);traseira();if(now-lastBlocos>700){lastBlocos=now;predios()}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
   }
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={

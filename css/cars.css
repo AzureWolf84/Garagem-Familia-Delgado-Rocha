@@ -78,3 +78,8 @@
 /* reflexo dos postes na carroceria (só à noite) */
 .ta-3d .vol .reflexo{inset:0;border-radius:0;opacity:var(--luz,0);background:radial-gradient(circle at var(--lx,50%) var(--ly,30%),rgba(255,255,255,.95),rgba(255,214,120,.75) 22%,rgba(255,190,80,.28) 48%,rgba(255,190,80,0) 70%);-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
 [data-light="night"] .ta-3d .vol .reflexo{display:block}
+/* 4.14.0: vistas de vários ângulos no mapa 3D */
+.ta-3d .ta-vista{position:absolute;left:0;top:0;pointer-events:none;filter:drop-shadow(0 3px 2px rgba(0,0,0,.45))}
+.ta-3d .ta-vista[hidden]{display:none}
+.ta-3d .ta-vista.freio{filter:drop-shadow(0 0 7px #ff3030)}
+.m3.com-vista .gh-car,.m3.com-vista>.vol{visibility:hidden}
