@@ -125,7 +125,7 @@ const M_LAT=110540,mLon=lat=>111320*Math.cos(lat*Math.PI/180);
 const ELEV={alto:5.5,rampa:110,passo:2.5,raio:600,largura:{motorway:LARGURA.rodovia,trunk:LARGURA.primaria}};
 const E_PONTE=['all',['==',['get','brunnel'],'bridge'],['match',['get','class'],['motorway','trunk'],true,false]];
 function viasElevadas(m){
-  let origem=null,feito=0,kx=1,pecas=[],grade=new Map(),noite=false,trilhas=[],vez=0;
+  let origem=null,feito=0,kx=1,pecas=[],tuneis=[],grade=new Map(),noite=false,trilhas=[],vez=0;
   const CEL=25,chave=(x,y)=>Math.floor(x/CEL)+','+Math.floor(y/CEL);
   const geo=(x,y)=>[origem[0]+x/kx,origem[1]+y/M_LAT];
   // retângulo ao longo da peça: de "de" a "ate" metros para o lado, da base ao topo
@@ -146,6 +146,11 @@ function viasElevadas(m){
   function levanta(){
     const feats=m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],['motorway','trunk'],true,false]});
     const pontes=[],vias=[];
+    tuneis=[];
+    for(const f of m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['all',['==',['get','brunnel'],'tunnel'],['match',['get','class'],['motorway','trunk','primary','secondary','tertiary','minor','service'],true,false]]})){
+      const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
+      for(const l of ls)for(let i=1;i<l.length;i++)tuneis.push([(l[i-1][0]-origem[0])*kx,(l[i-1][1]-origem[1])*M_LAT,(l[i][0]-origem[0])*kx,(l[i][1]-origem[1])*M_LAT]);
+    }
     for(const f of feats){
       const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[],ponte=f.properties.brunnel==='bridge';
       if(f.properties.brunnel==='tunnel')continue;
@@ -203,6 +208,28 @@ function viasElevadas(m){
     }
     return h;
   }
+  // dentro de um túnel: em cima de um trecho em túnel e no mesmo sentido dele
+  function tunel(lng,lat,graus){
+    if(!origem||!tuneis.length)return false;
+    const x=(lng-origem[0])*kx,y=(lat-origem[1])*M_LAT,rad=Number.isFinite(graus)?graus*Math.PI/180:null;
+    return tuneis.some(([ax,ay,bx,by])=>{const dx=bx-ax,dy=by-ay,n=dx*dx+dy*dy;if(!n)return false;const t=((x-ax)*dx+(y-ay)*dy)/n;
+      if(t<0||t>1||Math.hypot(x-ax-dx*t,y-ay-dy*t)>8)return false;return rad===null||Math.abs(Math.sin(rad)*dx+Math.cos(rad)*dy)/Math.sqrt(n)>.75});
+  }
+  // a pista elevada (ou o aterro) está entre a câmera e o ponto? vale o ângulo de onde se olha
+  function tapa(lng,lat,z,olhoLng,olhoLat,olhoZ){
+    if(!origem||!pecas.length)return false;
+    const x=(lng-origem[0])*kx,y=(lat-origem[1])*M_LAT,ex=(olhoLng-origem[0])*kx-x,ey=(olhoLat-origem[1])*M_LAT-y,ez=olhoZ-z,dist=Math.hypot(ex,ey);
+    const passo=Math.min(1.5,.5*dist/Math.max(.1,ez)); // no máximo meio metro de altura por passo: não salta a laje
+    for(let d=.3;d<Math.min(dist,220);d+=passo){
+      const t=d/dist,px=x+ex*t,py=y+ey*t,pz=z+ez*t;if(pz>ELEV.alto+1.1)return false;
+      const i=Math.floor(px/CEL),j=Math.floor(py/CEL);
+      for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++)for(const q of grade.get(a+','+b)||[]){
+        const dx=px-q.x,dy=py-q.y;if(Math.abs(dx*q.ux+dy*q.uy)>q.len/2+.4||Math.abs(dx*q.uy-dy*q.ux)>q.larg/2)continue;
+        if(pz<q.h-.05&&pz>(q.ponte?q.h-1.2:0))return true;
+      }
+    }
+    return false;
+  }
   // trilha da corrida e linhas de cura: repetidas em cima da pista, senão ficariam escondidas debaixo dela
   function pinta(){
     const f=[];
@@ -221,7 +248,7 @@ function viasElevadas(m){
     m.getSource('elev-trilha').setData({type:'FeatureCollection',features:f});
   }
   return {
-    altura,
+    altura,tunel,tapa,
     trilha(lista){trilhas=lista;if(m.getSource('elev-trilha'))pinta()},
     // refaz quando a câmera se afasta, quando muda dia/noite e enquanto os blocos do mapa ainda estão chegando
     atualiza(agoraNoite){
@@ -231,7 +258,7 @@ function viasElevadas(m){
       if(longe){origem=[ct.lng,ct.lat];kx=mLon(ct.lat);vez=0}
       noite=agoraNoite;feito=Date.now();vez++;camadas();levanta();desenha();pinta();
     },
-    zera(){origem=null;pecas=[];grade=new Map();trilhas=[]},
+    zera(){origem=null;pecas=[];tuneis=[];grade=new Map();trilhas=[]},
     get total(){return pecas.length}
   };
 }
@@ -335,16 +362,33 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       dx=cx+(g.x-cx)*k-g.x;dy=cy+(g.y-cy-ppm*rel*Math.sin(pi))*k-g.y}
     if(Math.abs(dx-(r.dx||0))>.3||Math.abs(dy-(r.dy||0))>.3){r.dx=dx;r.dy=dy;r.mk.setOffset([dx,dy])}
   }
+  const escondido=(h,ll,graus,olho,v)=>elev.tunel(ll.lng,ll.lat,graus)||elev.tapa(ll.lng,ll.lat,h+.9,v.c[0]+olho[0]/v.kx,v.c[1]+olho[1]/v.ky,olho[2]);
+  // na rampa o carro visto de lado inclina junto com a pista
+  function rampa(r,ll,ppm,pi,b){
+    if(!Number.isFinite(r.graus))return 0;
+    const a=r.graus*Math.PI/180,dx=Math.sin(a)*3/mLon(ll.lat),dy=Math.cos(a)*3/M_LAT,frente={lng:ll.lng+dx,lat:ll.lat+dy},tras={lng:ll.lng-dx,lat:ll.lat-dy};
+    const hf=elev.altura(frente.lng,frente.lat,r.graus),ht=elev.altura(tras.lng,tras.lat,r.graus);if(Math.abs(hf-ht)<.08)return 0;
+    const pf=m.project(frente),pt=m.project(tras),sobeY=h=>-ppm*h*Math.sin(pi);
+    const chato=Math.atan2(pf.y-pt.y,pf.x-pt.x),real=Math.atan2(pf.y+sobeY(hf)-pt.y-sobeY(ht),pf.x-pt.x);
+    let d=Math.atan2(Math.sin(real-chato),Math.cos(real-chato))*Math.abs(Math.sin(a-b)); // de frente ou de traseira não se vê inclinação
+    return Math.max(-.17,Math.min(.17,d));
+  }
   function ajusta(now,oclusao){
     const v=cerca(now);if(!v.c)return;
     const c=m.getCenter(),b=m.getBearing()*Math.PI/180,pi=m.getPitch()*Math.PI/180,d=1.5*el.clientHeight*mpp(c.lat,m.getZoom()); // distância da câmera ao centro
-    const ox=(c.lng-v.c[0])*v.kx-Math.sin(b)*d*Math.sin(pi),oy=(c.lat-v.c[1])*v.ky-Math.cos(b)*d*Math.sin(pi),olho=[ox,oy,d*Math.cos(pi)];
+    const ox=(c.lng-v.c[0])*v.kx-Math.sin(b)*d*Math.sin(pi),oy=(c.lat-v.c[1])*v.ky-Math.cos(b)*d*Math.sin(pi),olho=[ox,oy,d*Math.cos(pi)+(cam&&cam.visto||0)];
     const fator=Math.max(.25,Math.min(1.2,2**(m.getZoom()-18))).toFixed(2);
     // o seu carro nunca fica menor que 38 px; os outros ganham a mesma ampliação, para todos continuarem na mesma proporção
     for(const r of [...marks.values()].sort((a,b)=>(b.meu?1:0)-(a.meu?1:0))){
       if(!r.vol){
         if(r.cura&&r.k!==fator){r.k=fator;r.cura.style.scale=fator}
-        const q=r.mk.getLngLat(),alt=cam&&cam.visto||0;if(alt||r.dy)sobe(r,q,porMetro(q,b),pi,r.cura?elev.altura(q.lng,q.lat,NaN):0); // radares e brilhos também saem do plano da câmera
+        const q=r.mk.getLngLat(),alt=cam&&cam.visto||0,moeda=r.moeda,graus=moeda?+moeda.dataset.g:NaN,chao=r.cura||moeda?elev.altura(q.lng,q.lat,graus):0;
+        if(moeda||chao||alt||r.dy){
+          const ppm=porMetro(q,b);sobe(r,q,ppm,pi,chao);
+          if(moeda){const k=(Math.max(14,Math.min(ppm*3.2,44))/26).toFixed(2);if(k!==r.k){r.k=k;moeda.style.scale=k}
+            if(oclusao){const x=(q.lng-v.c[0])*v.kx,y=(q.lat-v.c[1])*v.ky,some=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b))<=2||tapado(olho,[x,y],v.l)||escondido(r.h||0,q,graus,olho,v);
+              if(some!==r.some){r.some=some;r.mk.getElement().style.display=some?'none':''}}}
+        }
         continue}
       const ll=r.mk.getLngLat(),x=(ll.lng-v.c[0])*v.kx,y=(ll.lat-v.c[1])*v.ky,meu=r.meu;
       // pixels por metro no lugar do carro: mede 4 m atravessados em relação à câmera
@@ -353,11 +397,15 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const px=Math.max(meu?38:12,Math.min(ppm*CARRO_M*ampl,el.clientHeight*.3)),esc=px/(r.alt||50);
       if(!(Math.abs(esc-r.esc)<.005)){r.esc=esc;r.vol.style.transform=`${r.turn||''} scale3d(${esc},${esc},${esc})`;r.box.style.setProperty('--k',esc.toFixed(3))}
       r.ppm=ppm;r.tam=px;
-      const chao=sc0(r)?elev.altura(ll.lng,ll.lat,r.graus):0;sobe(r,ll,ppm,pi,chao);
-      // quem passa por baixo do viaduto não aparece por cima da pista
-      const baixo=!meu&&!chao&&!r.some&&sc0(r)&&elev.altura(ll.lng,ll.lat,NaN)>3;
-      if(baixo!==!!r.baixo){r.baixo=baixo;r.mk.getElement().style.visibility=baixo?'hidden':'';if(r.pe)r.pe.style.visibility=baixo?'hidden':''}
-      if(oclusao){const some=!meu&&(fundo<=2||tapado(olho,[x,y],v.l));if(some!==r.some){r.some=some;r.mk.getElement().style.display=some?'none':''}}
+      const carro=sc0(r);
+      sobe(r,ll,ppm,pi,carro?elev.altura(ll.lng,ll.lat,r.graus):0);
+      r.tomba=carro?rampa(r,ll,ppm,pi,b):0;
+      if(oclusao){ // some o que está atrás de prédio, debaixo de viaduto ou dentro de túnel, conforme o lugar da câmera
+        const some=!meu&&(fundo<=2||tapado(olho,[x,y],v.l))||escondido(r.h||0,ll,r.graus,olho,v);
+        // o seu carro não some de todo: fica apagado, para você não se perder
+        if(meu){const fosco=some;if(fosco!==!!r.fosco){r.fosco=fosco;r.mk.setOpacity(fosco?'.3':'1','.3');if(r.pe)r.pe.style.opacity=fosco?'.3':''}}
+        else if(some!==r.some){r.some=some;r.mk.getElement().style.display=some?'none':''}
+      }
       vista(r,ll,meu);
     }
   }
@@ -375,7 +423,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     // largura na tela pela geometria: comprimento visto de lado, menos da metade disso visto de trás ou de frente
     const [w,h]=dados[q],a=ang*Math.PI/180,larg=r.tam*(Math.abs(Math.sin(a))+.48*Math.abs(Math.cos(a))),e=larg/w,p=m.project(ll);
     r.pe.hidden=false;r.pe.style.width=r.pe.style.height=(QUADRO*e).toFixed(1)+'px';
-    r.pe.style.transform=`translate(${(p.x+(r.dx||0)-QUADRO*e/2).toFixed(1)}px,${(p.y+(r.dy||0)-QUADRO*e+h*e*.22).toFixed(1)}px)`;
+    r.pe.style.transform=`translate(${(p.x+(r.dx||0)-QUADRO*e/2).toFixed(1)}px,${(p.y+(r.dy||0)-QUADRO*e+h*e*.22).toFixed(1)}px) rotate(${(r.tomba||0).toFixed(3)}rad)`;
     r.pe.style.zIndex=meu?2:1;
     r.pe.classList.toggle('freio',!!(sc&&sc.classList.contains('brake')));
   }
@@ -540,6 +588,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   // a pilha acompanha o desenho (troca de modelo ou cor) e o rumo que o app grava no .gh-car
   function lift(r){
     const car=r.box.querySelector('.gh-car'),svg=car&&car.querySelector('svg'),img=svg&&svg.querySelector(':scope>image:not(.gc-fire)');
+    r.moeda=r.box.querySelector('.coin');
     if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
     r.sc=sc;r.meu=!!sc&&sc.classList.contains('me');r.corre=!!document.querySelector('#timeAttack[data-state="running"]')&&!r.meu;r.gc=null;
     if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.id=href.match(/cars\/([rt]\d)-(\d)/);r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
@@ -613,7 +662,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const {andou,meu}=markers(now,detalhes);
     if(now-lastShapes>180){lastShapes=now;elev.atualiza(noite);shapes();vidro();veste()}
     camera(dt||.016,meu);
-    const oclusao=now-oclusaoEm>120;if(oclusao)oclusaoEm=now;
+    const oclusao=now-oclusaoEm>120&&(movendo||andou||detalhes);if(oclusao)oclusaoEm=now;
     if(movendo||andou||detalhes){ajusta(now,oclusao);traseira()}
     if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}
     ritmo(now,dt);
