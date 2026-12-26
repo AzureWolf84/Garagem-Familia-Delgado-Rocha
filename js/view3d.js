@@ -722,7 +722,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const tras=document.createElement('div');tras.className='ta-tras';tras.hidden=true;tras.innerHTML=TRASEIRA;
   tras.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:3';el.appendChild(tras);
   function traseira(){
-    const s=state(),on=s.cam==='pista'&&s.follow&&!livre;let meu=null;
+    const s=state(),on=s.cam==='pista'&&s.follow&&!livre&&!vis.giro;let meu=null;
     for(const r of marks.values()){const g=r.box.querySelector('.gh.me');if(g)meu={r,g}}
     if(meu&&meu.r.box.classList.contains('com-vista'))meu=null;
     for(const r of marks.values())r.box.style.visibility=on&&meu&&r===meu.r?'hidden':'';
@@ -733,6 +733,24 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     tras.style.transform=`translate(${(p.x+(meu.r.dx||0)-w/2).toFixed(1)}px,${(p.y+(meu.r.dy||0)-w*.4).toFixed(1)}px)`;
     tras.style.setProperty('--gc',getComputedStyle(meu.g).getPropertyValue('--gc')||'#e33');
     tras.querySelector('.lz').style.filter=meu.g.classList.contains('brake')?'brightness(1.6) drop-shadow(0 0 7px #ff3030)':noite?'drop-shadow(0 0 5px #ff3030)':'';
+  }
+  // 4.16.2: Atrás e Pista voam a poucos metros do chão. Com prédio na frente: parado, a câmera gira até um ângulo livre
+  // (o rumo do GPS parado não vale muito); andando, ou se nenhum ângulo serve, sobe. Só volta a descer após 1,5 s livre
+  let vis={quando:0,pitch:0,giro:0,folga:0,alvo:0};
+  const GIROS=[0,30,-30,60,-60,90,-90,120,-120,150,-150,180];
+  function desimpede(t,parado){
+    const agora=performance.now();if(agora-vis.quando<150&&vis.alvo===t.pitch)return vis;
+    const v=cerca(agora),novo=vis.alvo!==t.pitch;vis.quando=agora;vis.alvo=t.pitch;if(!v.c){vis.pitch=t.pitch;vis.giro=0;return vis}
+    const x=(t.lng-v.c[0])*v.kx,y=(t.lat-v.c[1])*v.ky,d=1.5*el.clientHeight*mpp(t.lat,t.z);
+    const livreDe=(giro,p,soCarro)=>{const br=(t.b+giro)*Math.PI/180,s=Math.sin(br),c=Math.cos(br),pi=p*Math.PI/180,olho=[x-s*d*Math.sin(pi),y-c*d*Math.sin(pi),d*Math.cos(pi)];
+      // o carro, os dois lados dele e 15 m à frente; bem de cima, basta o carro aparecer
+      const pontos=p>55&&!soCarro?[[x,y],[x+c*2.5,y-s*2.5],[x-c*2.5,y+s*2.5],[x+s*15,y+c*15]]:[[x,y]];
+      return !pontos.some(q=>tapado(olho,q,v.l))};
+    if(parado){const g=GIROS.find(g=>livreDe(g,t.pitch))??GIROS.find(g=>livreDe(g,t.pitch,true));if(g!==undefined){ // sem ângulo com folga, basta o carro
+      vis.giro=g;vis.pitch=t.pitch;vis.folga=agora;return vis}}
+    vis.giro=0;let p=t.pitch;while(p>6&&!livreDe(0,p))p-=6;
+    if(novo||p<=vis.pitch){vis.pitch=p;vis.folga=agora}else if(agora-vis.folga>1500)vis.pitch=p;
+    return vis;
   }
   function camera(dt,meu){
     const s=state(),q=meu&&meu.mk.getLngLat(),p=s.follow&&q?[q.lat,q.lng]:s.pos,k=1-Math.pow(.02,dt); // aproxima suavemente, igual em qualquer taxa de quadros
@@ -750,6 +768,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const slower=Math.min(1,Math.max(0,((s.speed||0)-40)/80)); // quanto mais rápido, mais longe a câmera
       const cm=CAMS[s.cam]||CAMS.normal;
       t={lng:p[1],lat:p[0],z:z+ZOOM_EXTRA+cm.z-.7*slower,b:bearing,pitch:cm.pitch,top:cm.top};
+      if(cm.pitch>PITCH){const v=desimpede(t,!(s.speed>=8));t.pitch=v.pitch;t.b+=v.giro}else vis.giro=0; // câmeras baixas não ficam atrás de prédio
     }else{const c=lmap.getCenter();t={lng:c.lng,lat:c.lat,z:lmap.getZoom()-1,b:0,pitch:30,top:0}}
     if(!cam||Math.abs(cam.lng-t.lng)+Math.abs(cam.lat-t.lat)>.02)cam={...t};
     else{cam.lng+=(t.lng-cam.lng)*k;cam.lat+=(t.lat-cam.lat)*k;cam.z+=(t.z-cam.z)*k;cam.pitch+=(t.pitch-cam.pitch)*k;cam.top+=(t.top-cam.top)*k;cam.b+=((((t.b-cam.b)%360)+540)%360-180)*k}
