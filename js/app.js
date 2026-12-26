@@ -483,8 +483,8 @@ const placeNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
 const runDate=r=>isoDate(new Date(r.startAt));
 // --- recordes: os 10 melhores tempos de cada trajeto, com nome; os 3 primeiros com percurso gravado viram fantasmas ---
 const TOP_N=10,PLAYER_KEY='garagemTaPlayer';
-// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +3 km/h esvazia em 4 min, +10 km/h em 72 s (no limite estimado, o dobro do tempo)
-const TOL_BUDGET=720,TOL_EST=.5; // 4.11.1: 16x mais lento, a pedido do dono (3 km/h acima = 4 min). Limite estimado pelo CTB gasta a metade
+// 4.0.0: barra de tolerância. Gasta (km/h acima do limite) × segundos e não recarrega: +3 km/h esvazia em 3 min, +10 km/h em 54 s (no limite estimado, o dobro do tempo)
+const TOL_BUDGET=540,TOL_EST=.5; // 4.27.0: 25% mais rápida, a pedido do dono (3 km/h acima = 3 min). Limite estimado pelo CTB gasta a metade
 // 4.9.4: o limite não tem tolerância. Passou do limite (pelo número que o velocímetro mostra, já arredondado), a barra começa a gastar.
 const overAt=lim=>lim+.5;
 // campeonatos: cada um abre quando o anterior termina; o Bronze, quando uma pista tem 10 fantasmas
