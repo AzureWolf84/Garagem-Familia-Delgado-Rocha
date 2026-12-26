@@ -519,7 +519,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const sd=noite?0:.12; // de dia a sombra cai para um lado, como o sol; à noite fica embaixo
       oval(-sd,sd,.62,.34,'rgba(0,0,0,.2)');oval(-sd*.6,sd*.6,.52,.26,'rgba(0,0,0,.28)');
       g.globalCompositeOperation='lighter';
-      const freio=cls.contains('brake'),feito=cls.contains('done'),correndo=!feito&&!transito&&(cls.contains('run')||r.corre);
+      const freio=cls.contains('brake'),feito=cls.contains('done'),correndo=!feito&&!transito&&(cls.contains('run')||r.corre)&&!(r.meu&&!(state().speed>=3)); // o seu carro parado não solta chama
       if(!transito){const cor=r.gc||(r.gc=getComputedStyle(sc).getPropertyValue('--gc').trim()||'#38d6ff');const c=P(0,0),q=P(0,.6),px=Math.max(3,Math.hypot(q.x-c.x,q.y-c.y)*1.25),gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,px),hex=/^#[0-9a-f]{6}$/i.test(cor);
         gr.addColorStop(0,cor);gr.addColorStop(.45,hex?cor+'99':cor);gr.addColorStop(1,hex?cor+'00':'rgba(0,0,0,0)');g.save();g.translate(c.x,c.y);g.scale(1,Math.max(.45,Math.cos(m.getPitch()*Math.PI/180)));g.translate(-c.x,-c.y);
         g.globalAlpha=noite?.5:.28;g.fillStyle=gr;g.fillRect(c.x-px,c.y-px,px*2,px*2);g.restore()}
@@ -722,7 +722,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const tras=document.createElement('div');tras.className='ta-tras';tras.hidden=true;tras.innerHTML=TRASEIRA;
   tras.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:3';el.appendChild(tras);
   function traseira(){
-    const s=state(),on=s.cam==='pista'&&s.follow&&!livre&&!vis.giro;let meu=null;
+    const s=state(),on=s.cam==='pista'&&s.follow&&!livre&&!vis.giro&&m.getPitch()>=70;let meu=null; // 4.16.4: só de perto do chão
     for(const r of marks.values()){const g=r.box.querySelector('.gh.me');if(g)meu={r,g}}
     if(meu&&meu.r.box.classList.contains('com-vista'))meu=null;
     for(const r of marks.values())r.box.style.visibility=on&&meu&&r===meu.r?'hidden':'';
