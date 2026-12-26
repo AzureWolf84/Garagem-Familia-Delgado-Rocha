@@ -853,41 +853,53 @@ function updateMapFresh(){
 // cada fala é [texto na língua, tradução para o balão]
 const TF_CHARS=[
   {lang:'pt-BR',flag:'🇧🇷',
-    pass:[['Ô Você, meu consagrado! Vai tirar o pai da forca?',''],['Eita, Você! Deixou o feijão no fogo?','']],
-    passed:[['Licença aí, Você! Tô indo pro churrasco!',''],['Falou, Você! É nóis!','']],
-    angry:[['Ô Você! Tá doido, sô? Tira o pé!',''],['Aí não, Você! Depois a multa chega e chora!','']]},
+    pass:[['Ô Antelmo, meu consagrado! Vai tirar o pai da forca?',''],['Eita, Antelmo! Deixou o feijão no fogo?','']],
+    passed:[['Licença aí, Antelmo! Tô indo pro churrasco!',''],['Falou, Antelmo! É nóis!','']],
+    angry:[['Ô Antelmo! Tá doido, sô? Tira o pé!',''],['Aí não, Antelmo! Depois a multa chega e chora!','']]},
   {lang:'en-GB',flag:'🇬🇧',
-    pass:[['Oh, jolly good overtake, Você!','Que ultrapassagem esplêndida, Você!'],['In a hurry for tea, Você?','Com pressa para o chá, Você?']],
-    passed:[['Pardon me, Você. Terribly sorry!','Com licença, Você. Mil desculpas!'],['Cheerio, Você!','Até logo, Você!']],
-    angry:[['Excuse me! That is rather too fast, Você!','Com licença! Está um tanto rápido demais, Você!'],['Good heavens, Você! Slow down!','Céus, Você! Devagar!']]},
+    pass:[['Oh, jolly good overtake, Antelmo!','Que ultrapassagem esplêndida, Antelmo!'],['In a hurry for tea, Antelmo?','Com pressa para o chá, Antelmo?']],
+    passed:[['Pardon me, Antelmo. Terribly sorry!','Com licença, Antelmo. Mil desculpas!'],['Cheerio, Antelmo!','Até logo, Antelmo!']],
+    angry:[['Excuse me! That is rather too fast, Antelmo!','Com licença! Está um tanto rápido demais, Antelmo!'],['Good heavens, Antelmo! Slow down!','Céus, Antelmo! Devagar!']]},
   {lang:'de-DE',flag:'🇩🇪',
-    pass:[['Sehr effizient, Você!','Muito eficiente, Você!'],['Sie sind drei Sekunden zu früh, Você!','Você está três segundos adiantado!']],
-    passed:[['Pünktlich wie immer. Tschüss, Você!','Pontual como sempre. Tchau, Você!'],['Achtung, Você! Ich komme!','Atenção, Você! Lá vou eu!']],
-    angry:[['Halt, Você! Das ist verboten!','Pare, Você! Isso é proibido!'],['Die Regeln, Você! Langsamer!','As regras, Você! Mais devagar!']]},
+    pass:[['Sehr effizient, Antelmo!','Muito eficiente, Antelmo!'],['Sie sind drei Sekunden zu früh, Antelmo!','Antelmo, você está três segundos adiantado!']],
+    passed:[['Pünktlich wie immer. Tschüss, Antelmo!','Pontual como sempre. Tchau, Antelmo!'],['Achtung, Antelmo! Ich komme!','Atenção, Antelmo! Lá vou eu!']],
+    angry:[['Halt, Antelmo! Das ist verboten!','Pare, Antelmo! Isso é proibido!'],['Die Regeln, Antelmo! Langsamer!','As regras, Antelmo! Mais devagar!']]},
   {lang:'fr-FR',flag:'🇫🇷',
-    pass:[['Oh là là, Você! Quelle élégance!','Uau, Você! Que elegância!'],['Vous êtes pressé, Você? Et le fromage?','Com pressa, Você? E o queijo?']],
-    passed:[['Pardon, Você! Ma baguette refroidit!','Desculpe, Você! Minha baguete está esfriando!'],['Au revoir, mon cher Você!','Até mais, meu caro Você!']],
-    angry:[['Mon Dieu, Você! Trop vite!','Meu Deus, Você! Rápido demais!'],['C’est un scandale, Você! Ralentissez!','É um escândalo, Você! Devagar!']]},
+    pass:[['Oh là là, Antelmo! Quelle élégance!','Uau, Antelmo! Que elegância!'],['Vous êtes pressé, Antelmo? Et le fromage?','Com pressa, Antelmo? E o queijo?']],
+    passed:[['Pardon, Antelmo! Ma baguette refroidit!','Desculpe, Antelmo! Minha baguete está esfriando!'],['Au revoir, mon cher Antelmo!','Até mais, meu caro Antelmo!']],
+    angry:[['Mon Dieu, Antelmo! Trop vite!','Meu Deus, Antelmo! Rápido demais!'],['C’est un scandale, Antelmo! Ralentissez!','É um escândalo, Antelmo! Devagar!']]},
   {lang:'ja-JP',flag:'🇯🇵',
-    pass:[['すごいですね、Vocêさん！','Que incrível, Você-san!'],['お先にどうぞ、Vocêさん。','Pode ir na frente, Você-san.']],
-    passed:[['すみません、Vocêさん！失礼します！','Desculpe, Você-san! Com sua licença!'],['がんばって、Vocêさん！','Força, Você-san!']],
-    angry:[['危ないですよ、Vocêさん！','Isso é perigoso, Você-san!'],['スピードを落としてください！','Por favor, reduza a velocidade!']]},
+    pass:[['すごいですね、Antelmoさん！','Que incrível, Antelmo-san!'],['お先にどうぞ、Antelmoさん。','Pode ir na frente, Antelmo-san.']],
+    passed:[['すみません、Antelmoさん！失礼します！','Desculpe, Antelmo-san! Com sua licença!'],['がんばって、Antelmoさん！','Força, Antelmo-san!']],
+    angry:[['危ないですよ、Antelmoさん！','Isso é perigoso, Antelmo-san!'],['スピードを落としてください！','Por favor, reduza a velocidade!']]},
   {lang:'pt-PT',flag:'🇵🇹',
-    pass:[['Ó Você, ultrapassou-me, ora pois!',''],['Vai com os azeites, ó Você?','']],
-    passed:[['Com licença, ó Você, que o pastel de nata não espera!',''],['Adeusinho, Você! Vemo-nos na rotunda!','']],
-    angry:[['Ó pá, Você! Abrande lá, que isto não é o autódromo!',''],['Ai Jesus, Você! Olhe o radar!','']]},
+    pass:[['Ó Antelmo, ultrapassou-me, ora pois!',''],['Vai com os azeites, ó Antelmo?','']],
+    passed:[['Com licença, ó Antelmo, que o pastel de nata não espera!',''],['Adeusinho, Antelmo! Vemo-nos na rotunda!','']],
+    angry:[['Ó pá, Antelmo! Abrande lá, que isto não é o autódromo!',''],['Ai Jesus, Antelmo! Olhe o radar!','']]},
   {id:'vovo',lang:'pt-BR',flag:'👴',
-    pass:[['Uai, Você! No meu tempo ninguém corria desse jeito, não.',''],['Êta, Você! Passou que nem assombração!','']],passed:[['Dá licença, Você, que o pão de queijo tá esfriando!',''],['Inté, Você! Vou devagarinho e sempre!','']],angry:[['Trem doido, Você! Freia esse negócio!',''],['Cê tá pensando que é quem, Você? O piloto?','']]},
+    pass:[['Uai, Antelmo! No meu tempo ninguém corria desse jeito, não.',''],['Êta, Antelmo! Passou que nem assombração!','']],passed:[['Dá licença, Antelmo, que o pão de queijo tá esfriando!',''],['Inté, Antelmo! Vou devagarinho e sempre!','']],angry:[['Trem doido, Antelmo! Freia esse negócio!',''],['Cê tá pensando que é quem, Antelmo? O piloto?','']]},
   {id:'tia',lang:'pt-BR',flag:'👵',
-    pass:[['Menino, Você! Vai com Deus, mas vai devagar!',''],['Nossa Senhora, Você, que pressa é essa?','']],passed:[['Tchauzinho, Você! Depois me liga!',''],['Olha a tia passando, Você! Segura a marmita!','']],angry:[['Você! Eu vou contar tudo pra tua mãe!',''],['Ai, meu coração! Tira o pé, criatura!','']]},
+    pass:[['Menino, Antelmo! Vai com Deus, mas vai devagar!',''],['Nossa Senhora, Antelmo, que pressa é essa?','']],passed:[['Tchauzinho, Antelmo! Depois me liga!',''],['Olha a tia passando, Antelmo! Segura a marmita!','']],angry:[['Antelmo! Eu vou contar tudo pra tua mãe!',''],['Ai, meu coração! Tira o pé, criatura!','']]},
   {id:'caminhao',lang:'pt-BR',flag:'🚚',
-    pass:[['Aí sim, Você! Voou baixo, hein, chefia!',''],['Passa, passa, Você, que a carga é pesada!','']],passed:[['Abre o olho, Você, que o bruto chegou!',''],['Fui, Você! Santos me espera!','']],angry:[['Ô loco, Você! Isso aqui não é pista de avião!',''],['Segura a onda, Você! Quer levar meu retrovisor?','']]},
+    pass:[['Aí sim, Antelmo! Voou baixo, hein, chefia!',''],['Passa, passa, Antelmo, que a carga é pesada!','']],passed:[['Abre o olho, Antelmo, que o bruto chegou!',''],['Fui, Antelmo! Santos me espera!','']],angry:[['Ô loco, Antelmo! Isso aqui não é pista de avião!',''],['Segura a onda, Antelmo! Quer levar meu retrovisor?','']]},
   {id:'surfista',lang:'pt-BR',flag:'🏄',
-    pass:[['Caraca, Você! Passou voando, irado!',''],['Suave, Você? Qual é a pressa, parceiro?','']],passed:[['Valeu, Você! A onda tá boa, fui!',''],['Na moral, Você, te vejo na praia!','']],angry:[['Ih, Você! Vai com calma, maluco!',''],['Pô, Você! Assim a vibe vai embora!','']]},
+    pass:[['Caraca, Antelmo! Passou voando, irado!',''],['Suave, Antelmo? Qual é a pressa, parceiro?','']],passed:[['Valeu, Antelmo! A onda tá boa, fui!',''],['Na moral, Antelmo, te vejo na praia!','']],angry:[['Ih, Antelmo! Vai com calma, maluco!',''],['Pô, Antelmo! Assim a vibe vai embora!','']]},
   {id:'italiano',lang:'it-IT',flag:'🇮🇹',
-    pass:[['Mamma mia, Você! Che sorpasso!','Nossa, Você! Que ultrapassagem!'],['Dove vai, Você? A mangiare la pizza?','Aonde vai, Você? Comer pizza?']],passed:[['Ciao, Você! La nonna mi aspetta!','Tchau, Você! A vovó me espera!'],['Permesso, Você! Arrivo!','Licença, Você! Estou chegando!']],angry:[['Ma che fai, Você? Piano, piano!','O que é isso, Você? Devagar!'],['Basta, Você! Sei matto?','Chega, Você! Está louco?']]},
+    pass:[['Mamma mia, Antelmo! Che sorpasso!','Nossa, Antelmo! Que ultrapassagem!'],['Dove vai, Antelmo? A mangiare la pizza?','Aonde vai, Antelmo? Comer pizza?']],passed:[['Ciao, Antelmo! La nonna mi aspetta!','Tchau, Antelmo! A vovó me espera!'],['Permesso, Antelmo! Arrivo!','Licença, Antelmo! Estou chegando!']],angry:[['Ma che fai, Antelmo? Piano, piano!','O que é isso, Antelmo? Devagar!'],['Basta, Antelmo! Sei matto?','Chega, Antelmo! Está louco?']]},
   {id:'argentino',lang:'es-AR',flag:'🇦🇷',
-    pass:[['¡Golazo de Você! ¡Qué maniobra!','Golaço de Você! Que manobra!'],['¡Che, Você! ¿Adónde vas tan apurado?','Ei, Você! Aonde vai com tanta pressa?']],passed:[['¡Permiso, Você! ¡Que se enfría el asado!','Licença, Você! O churrasco esfria!'],['¡Chau, Você! ¡Nos vemos!','Tchau, Você! Até mais!']],angry:[['¡Pará, Você! ¡Estás loco!','Para, Você! Está louco!'],['¡Tarjeta roja para Você! ¡Más despacio!','Cartão vermelho! Mais devagar!']]}
+    pass:[['¡Golazo de Antelmo! ¡Qué maniobra!','Golaço de Antelmo! Que manobra!'],['¡Che, Antelmo! ¿Adónde vas tan apurado?','Ei, Antelmo! Aonde vai com tanta pressa?']],passed:[['¡Permiso, Antelmo! ¡Que se enfría el asado!','Licença, Antelmo! O churrasco esfria!'],['¡Chau, Antelmo! ¡Nos vemos!','Tchau, Antelmo! Até mais!']],angry:[['¡Pará, Antelmo! ¡Estás loco!','Para, Antelmo! Está louco!'],['¡Tarjeta roja para Antelmo! ¡Más despacio!','Cartão vermelho! Mais devagar!']]},
+  {id:'gaucho',lang:'pt-BR',flag:'🧉',
+    pass:[['Bah, Antelmo! Mas que barbaridade de ultrapassagem, tchê!',''],['Capaz, Antelmo! Vai buscar erva pro chimarrão?','']],passed:[['Licença, Antelmo, que o churrasco não espera, tchê!',''],['Até mais ver, Antelmo! Me fui!','']],angry:[['Bah, Antelmo! Segura esse cavalo, vivente!',''],['Ô Antelmo, devagar, que tu não é o Ayrton, tchê!','']]},
+  {id:'nordestina',lang:'pt-BR',flag:'🌵',
+    pass:[['Oxente, Antelmo! Que carreira é essa, meu fi?',''],['Eita, Antelmo, passou igual um foguete de São João!','']],passed:[['Arreda, Antelmo, que o cuscuz tá esperando!',''],['Xêro, Antelmo! Vou me picar!','']],angry:[['Vixe Maria, Antelmo! Tira o pé, cabra!',''],['Ôxe, Antelmo! Tu quer é voar, é?','']]},
+  {id:'locutor',lang:'pt-BR',flag:'🎙️',
+    pass:[['Olha o Antelmo! Passou! Que jogada sensacional!',''],['Haja coração! Antelmo assume a ponta!','']],passed:[['Lá vem ele pela direita! Segura essa, Antelmo!',''],['E o Antelmo ficou pra trás, minha gente!','']],angry:[['É falta! Antelmo acima do limite!',''],['Cartão amarelo pra você, Antelmo! Reduz!','']]},
+  {id:'pamonha',lang:'pt-BR',flag:'🌽',
+    pass:[['Olha a pamonha, Antelmo! Passou tão rápido que nem provou!',''],['Pamonha quentinha, Antelmo! Volta aqui!','']],passed:[['Olha o carro da pamonha passando, Antelmo!',''],['É o puro creme do milho, Antelmo! Tchau!','']],angry:[['Devagar, Antelmo! Vai derrubar minhas pamonhas!',''],['Antelmo, respeita o limite, que o milho é sensível!','']]},
+  {id:'coach',lang:'pt-BR',flag:'💪',
+    pass:[['Isso, Antelmo! Ultrapasse os seus limites! Menos o da via!',''],['Você é um vencedor, Antelmo!','']],passed:[['Enquanto você descansa, Antelmo, eu acelero!',''],['Foco, Antelmo! Te vejo no topo!','']],angry:[['Antelmo, pressa não é produtividade!',''],['Respira, Antelmo! Reduz e mentaliza a multa!','']]},
+  {id:'influencer',lang:'pt-BR',flag:'🤳',
+    pass:[['Gente, o Antelmo me ultrapassou ao vivo!',''],['Antelmo, arrasou! Vai pro meu story!','']],passed:[['Beijo, Antelmo! Segue lá o meu canal!',''],['Partiu, Antelmo! Deixa o like!','']],angry:[['Antelmo, isso vai dar ruim! Vou ter que filmar!',''],['Socorro, Antelmo! Reduz, que eu borrei o batom!','']]}
 ],TF_GAP=12000;
 const TF={cars:[],timer:0,last:0,said:0,bag:{},ahead:0,back:false,next:0},TF_N=8,TF_NEAR=90,TF_FAR=700,TF_GONE=1000;
 const tfDist=(a,b,c,d)=>Math.hypot((c-a)*110540,(d-b)*111320*Math.cos(a*Math.PI/180));
@@ -1811,28 +1823,14 @@ const ghostItems=top=>top.map((run,i)=>({run,tag:`${i+1}º ${run.player||'SEM NO
 function pickGhosts(k,runs){ // todo o Top 10 que tem percurso gravado e começa aqui
   return ghostItems(topRuns(k)).filter(x=>runs.includes(x.run)).slice(0,TOP_N);
 }
-// Escolha automática: trajetos que começam onde você está (até 200 m); durante a viagem ficam só os que combinam com o caminho que você fez.
-function evalGhosts(pos){
-  if(!ta.ghostsOn){setGhosts(null,[]);return}
-  const pi=ta.pistaId&&pistaById(ta.pistaId);
-  if(pi){ // pista escolhida: os fantasmas são os dela, esteja você onde estiver
-    if(ta.champ){const ck=routeKey(pi.from,pi.to);setGhosts(ck,ghostItems(champRivals(ck,ta.champ.player)));return}
-    const k=routeKey(pi.from,pi.to),a=ptOf(runTrack(pi)[0]),runs=ghostable().filter(r=>routeKey(r.from,r.to)===k&&haversine(a,ptOf(runTrack(r)[0]))<=300);
-    setGhosts(runs.length?k:null,runs.length?pickGhosts(k,runs):[]);return;
-  }
-  const mine=(ta.gps&&ta.gps.raw||[]),start=ta.state==='running'&&mine.length?{lat:mine[0][0],lon:mine[0][1]}:pos;if(!start)return;
-  const step=Math.max(1,Math.floor(mine.length/40)),sample=ta.state==='running'?mine.filter((_,i)=>i%step===0||i>=mine.length-3):[];
-  const groups=new Map();
-  for(const r of ghostable()){
-    const tr=runTrack(r);if(haversine(start,{lat:tr[0][0],lon:tr[0][1]})>200)continue;
-    const k=routeKey(r.from,r.to),g=groups.get(k)||{k,runs:[],ok:false};g.runs.push(r);
-    if(!g.ok){const near=sample.map(p=>distToTrack(tr,{lat:p[0],lon:p[1]}).d<=90),last=near.slice(-3);g.ok=!near.length||(near.filter(Boolean).length>=near.length*.8&&(last.length<3||last.some(Boolean)))}
-    groups.set(k,g);
-  }
-  const ok=[...groups.values()].filter(g=>g.ok);
-  let g=ok.find(x=>x.k===ta.ghostRoute&&ta.state==='running');
-  if(!g)g=ok.sort((a,b)=>b.runs.length-a.runs.length||String(b.runs[b.runs.length-1].startAt).localeCompare(String(a.runs[a.runs.length-1].startAt)))[0];
-  setGhosts(g?g.k:null,g?pickGhosts(g.k,g.runs):[]);
+// 4.16.5: fantasma só existe com uma pista escolhida; sem pista, nenhum aparece.
+function evalGhosts(){
+  const pi=ta.ghostsOn&&ta.pistaId&&pistaById(ta.pistaId);
+  if(!pi){setGhosts(null,[]);return}
+  const k=routeKey(pi.from,pi.to);
+  if(ta.champ){setGhosts(k,ghostItems(champRivals(k,ta.champ.player)));return}
+  const a=ptOf(runTrack(pi)[0]),runs=ghostable().filter(r=>routeKey(r.from,r.to)===k&&haversine(a,ptOf(runTrack(r)[0]))<=300);
+  setGhosts(runs.length?k:null,runs.length?pickGhosts(k,runs):[]);
 }
 function setGhosts(route,list){
   const same=route===ta.ghostRoute&&list.map(x=>x.run.id+x.tag).join()===ta.ghosts.map(x=>x.run.id+x.tag).join();
@@ -1914,7 +1912,7 @@ function renderGhostInfo(){
     if(ta.champ)h=`${esc(cupTitle(ta.champ))} · ${ta.ghosts.length} adversários${esc(far)}`;
     else if(!ta.ghostsOn)h='Fantasmas desligados.';
     else if(r&&ta.state!=='running')h=`<button type="button" id="taBoardBtn">${ta.ghosts.length} fantasma(s): ${pi?esc(pi.name):esc(r.from)+' → '+esc(r.to)} · <u>ver Top 10</u></button>`;
-    else h=esc(r?`${ta.ghosts.length} fantasma(s): ${r.from} → ${r.to}`:pi?'Fantasmas: a pista ainda não tem tempo com percurso.':ghostable().length?'Fantasmas: nenhum trajeto gravado começa aqui.':'Fantasmas: grave uma viagem com o percurso para ter o primeiro.');
+    else h=esc(r?`${ta.ghosts.length} fantasma(s): ${r.from} → ${r.to}`:pi?'Fantasmas: a pista ainda não tem tempo com percurso.':'Fantasmas: escolha uma pista para vê-los.');
     info.innerHTML=h;
   }
   if(ta.state!=='running'||!ta.ghosts.length){box.hidden=true;box.innerHTML='';return}
