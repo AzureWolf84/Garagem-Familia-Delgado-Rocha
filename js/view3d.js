@@ -55,6 +55,21 @@ function naRua(ruas,lng,lat,graus,largura){
   }
   return melhor||[0,0];
 }
+// 4.16.6: o rastro do fantasma assenta na mesma rua que o carro dele. Mesma regra de naRua; o rumo de cada ponto sai de um
+// trecho de uns 24 m, para o ruído do GPS não fazer o rastro ziguezaguear. cache: ponto já resolvido não é recalculado.
+function rastroNaRua(ruas,pts,cache){ // pts: [[lng,lat],...]
+  if(!ruas||!ruas.n)return pts;
+  const n=pts.length,dist=(a,b)=>Math.hypot((b[0]-a[0])*ruas.kx,(b[1]-a[1])*M_LAT);let ex=0,ny=0;
+  return pts.map((c,i)=>{
+    let j=i,k=i;while(j>0&&dist(pts[j],c)<12)j--;while(k<n-1&&dist(c,pts[k])<12)k++;
+    if(dist(pts[j],pts[k])>=6){
+      const g=Math.round(Math.atan2((pts[k][0]-pts[j][0])*ruas.kx,(pts[k][1]-pts[j][1])*M_LAT)*180/Math.PI),id=c[0]+','+c[1]+','+g;
+      let d=cache&&cache.get(id);if(!d){d=naRua(ruas,c[0],c[1],g,3);if(cache)cache.set(id,d)}
+      [ex,ny]=d;
+    } // parado não tem rumo: fica com o deslocamento do ponto anterior
+    return [c[0]+ex/mLon(c[1]),c[1]+ny/M_LAT];
+  });
+}
 const chaveR=(x,y)=>x*1e7+y; // número no lugar de texto: bem menos memória
 function indiceRuas(vias,perto,raio=800){
   const g=new Map(),visto=new Set(),lat0=perto?perto[1]:vias.length?vias[0].geometry.coordinates.flat(3)[1]:0,kx=mLon(lat0),ox=perto?perto[0]*kx:0,oy=perto?perto[1]*M_LAT:0;
@@ -660,14 +675,16 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};onReady();raf=requestAnimationFrame(frame)};
   m.on('sourcedata',e=>{if(e.tile&&e.sourceId==='v'&&e.tile.state==='loaded'){bloco=true;assumir()}});
   m.once('load',()=>{carregado=true;assumir()});
+  const assentados=new Map();let assentadosDe=null;
   function shapes(){
     const f=[];
+    if(assentadosDe!==ruas||assentados.size>30000){assentados.clear();assentadosDe=ruas}
     lmap.eachLayer(l=>{
       const o=l.options||{};
       if(l instanceof L.CircleMarker){const p=l.getLatLng();f.push({type:'Feature',properties:{g:'p',c:o.fillColor||o.color||'#fff',w:o.radius||6},geometry:{type:'Point',coordinates:[p.lng,p.lat]}})}
       else if(l instanceof L.Polyline&&!(l instanceof L.Polygon)&&o.className!=='eg-seta'){
         const ll=l.getLatLngs(),parts=ll.length&&Array.isArray(ll[0])?ll:[ll],eg=o.className==='eg',rival=o.pane==='rastro'; // 4.16.4: rastro dos rivais fino no 3D
-        for(const s of parts)if(s.length>1)f.push({type:'Feature',properties:{g:eg?'eg':o.dashArray?'d':'l',c:o.color||'#38d6ff',w:rival?4:(o.weight||3)*(eg?1:1.25),o:rival?.6:o.opacity==null?1:o.opacity},geometry:{type:'LineString',coordinates:s.map(p=>[p.lng,p.lat])}});
+        for(const s of parts)if(s.length>1)f.push({type:'Feature',properties:{g:eg?'eg':o.dashArray?'d':'l',c:o.color||'#38d6ff',w:rival?4:(o.weight||3)*(eg?1:1.25),o:rival?.6:o.opacity==null?1:o.opacity},geometry:{type:'LineString',coordinates:rival?rastroNaRua(ruas,s.map(p=>[p.lng,p.lat]),assentados):s.map(p=>[p.lng,p.lat])}});
       }
     });
     const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+c.length+':'+e[0]+','+e[1]}).join('|');
