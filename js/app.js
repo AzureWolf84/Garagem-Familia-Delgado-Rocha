@@ -710,7 +710,11 @@ function gpsParado(g,fix,c){
       if(fix.acc>SOLTA_ACC||d<8)s=[];else if(ult&&(d<=haversine(P,ult)||dif>SOLTA_RUMO||fix.ts-ult.ts>5000))s=[fix];else s.push(fix);
       g.saida=s;
       // sinal ruim mas já muito longe (túnel, tela apagada): não dá para continuar dizendo que está parado
-      if((s.length>=SOLTA_N&&d>=Math.max(SOLTA_M,fix.acc*2))||d>=150){g.andando=true;g.quieto=[fix];g.saida=[];ta.lastFixForSpeed=null;return [fix,c]}
+      // céu aberto (até 8 m) e velocidade medida pelo próprio GPS: basta o segundo ponto, sem esperar os 25 m
+      const forte=s.length>=2&&fix.acc<=8&&c.speed>=3&&d>=12;
+      if(forte||(s.length>=SOLTA_N&&d>=Math.max(SOLTA_M,fix.acc*2))||d>=150){g.andando=true;g.quieto=[fix];g.saida=[];
+        ta.lastFixForSpeed=s[s.length-2]||null;ta.speed=NaN; // a velocidade sai do ponto anterior real, sem subir devagar a partir do zero
+        return [fix,c]}
     }
   }
   const P=g.parado;
