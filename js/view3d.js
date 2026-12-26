@@ -26,7 +26,7 @@ const VIAS_TX=[['via-menor',''],['via-terciaria',''],['via-secundaria','m'],['vi
 // carro visto de traseira, para a câmera Pista (desenho próprio, na cor escolhida)
 const TRASEIRA='<svg viewBox="0 0 200 112" aria-hidden="true"><ellipse cx="100" cy="102" rx="96" ry="9" fill="#000" opacity=".35"/><g fill="#14161c"><rect x="10" y="62" width="36" height="40" rx="7"/><rect x="154" y="62" width="36" height="40" rx="7"/></g><path d="M52 40 68 12Q71 8 78 8h44q7 0 10 4l16 28z" fill="var(--gc)"/><path d="M62 40 74 18h52l12 22z" fill="#152033"/><path d="M70 36 78 22h16L84 36z" fill="#fff" opacity=".18"/><path d="M14 56Q18 40 40 38h120q22 2 26 18l2 28q0 8-10 8H22q-10 0-10-8z" fill="var(--gc)"/><path d="M14 72h172l1 12q0 8-10 8H23q-10 0-10-8z" fill="#000" opacity=".28"/><path d="M26 30h148l4 9H22z" fill="var(--gc)"/><path d="M26 30h148l4 9H22z" fill="#000" opacity=".25"/><g class="lz" fill="#e0242c"><rect x="24" y="52" width="48" height="14" rx="4"/><rect x="128" y="52" width="48" height="14" rx="4"/></g><g fill="#ffb3a0" opacity=".8"><rect x="28" y="55" width="12" height="4"/><rect x="160" y="55" width="12" height="4"/></g><rect x="80" y="54" width="40" height="17" rx="3" fill="#f4f6fa"/><rect x="84" y="59" width="32" height="6" fill="#39415a"/><g fill="#0b0c10"><rect x="48" y="82" width="22" height="9" rx="4"/><rect x="130" y="82" width="22" height="9" rx="4"/></g></svg>';
 // largura das pistas em metros: o carro e a rua passam a usar a mesma régua
-const LARGURA={menor:8,terciaria:11,secundaria:13,primaria:16,rodovia:22},CARRO_M=7,TRASEIRA_M=3.4; // 4.16.3: carros 25% maiores que antes
+const LARGURA={menor:8,terciaria:11,secundaria:13,primaria:16,rodovia:22},CARRO_M=5.6,TRASEIRA_M=2.7;
 const mpp=(lat,z)=>78271.517*Math.cos(lat*Math.PI/180)/2**z; // metros por pixel no centro
 function ruasEmMetros(m){
   const lat=m.getCenter().lat,w=x=>['interpolate',['exponential',2],['zoom'],14,x/mpp(lat,14),22,x/mpp(lat,22)];
@@ -461,9 +461,9 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const ll=r.mk.getLngLat(),x=(ll.lng-v.c[0])*v.kx,y=(ll.lat-v.c[1])*v.ky,meu=r.meu;
       // pixels por metro no lugar do carro: mede 4 m atravessados em relação à câmera
       const ppm=porMetro(ll,b),fundo=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b));
-      if(meu&&ppm>0)ampl=Math.max(1,Math.min(3,48/(ppm*CARRO_M)));
-      r.larg=3*Math.min(ampl,1.6); // largura que o desenho ocupa na rua
-      const px=Math.max(meu?48:15,Math.min(ppm*CARRO_M*ampl,el.clientHeight*.375)),esc=px/(r.alt||50);
+      if(meu&&ppm>0)ampl=Math.max(1,Math.min(3,38/(ppm*CARRO_M)));
+      r.larg=2.4*Math.min(ampl,1.6); // largura que o desenho ocupa na rua
+      const px=Math.max(meu?38:12,Math.min(ppm*CARRO_M*ampl,el.clientHeight*.3)),esc=px/(r.alt||50);
       if(!(Math.abs(esc-r.esc)<.005)){r.esc=esc;r.vol.style.transform=`${r.turn||''} scale3d(${esc},${esc},${esc})`;r.box.style.setProperty('--k',esc.toFixed(3))}
       r.ppm=ppm;r.tam=px;
       const carro=sc0(r);
@@ -666,8 +666,8 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const o=l.options||{};
       if(l instanceof L.CircleMarker){const p=l.getLatLng();f.push({type:'Feature',properties:{g:'p',c:o.fillColor||o.color||'#fff',w:o.radius||6},geometry:{type:'Point',coordinates:[p.lng,p.lat]}})}
       else if(l instanceof L.Polyline&&!(l instanceof L.Polygon)&&o.className!=='eg-seta'){
-        const ll=l.getLatLngs(),parts=ll.length&&Array.isArray(ll[0])?ll:[ll],eg=o.className==='eg';
-        for(const s of parts)if(s.length>1)f.push({type:'Feature',properties:{g:eg?'eg':o.dashArray?'d':'l',c:o.color||'#38d6ff',w:(o.weight||3)*(eg?1:1.25),o:o.opacity==null?1:o.opacity},geometry:{type:'LineString',coordinates:s.map(p=>[p.lng,p.lat])}});
+        const ll=l.getLatLngs(),parts=ll.length&&Array.isArray(ll[0])?ll:[ll],eg=o.className==='eg',rival=o.pane==='rastro'; // 4.16.4: rastro dos rivais fino no 3D
+        for(const s of parts)if(s.length>1)f.push({type:'Feature',properties:{g:eg?'eg':o.dashArray?'d':'l',c:o.color||'#38d6ff',w:rival?4:(o.weight||3)*(eg?1:1.25),o:rival?.6:o.opacity==null?1:o.opacity},geometry:{type:'LineString',coordinates:s.map(p=>[p.lng,p.lat])}});
       }
     });
     const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+c.length+':'+e[0]+','+e[1]}).join('|');
@@ -696,7 +696,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       }
       if(r.t0){const k=r.dur?Math.min(1,(now-r.t0)/r.dur):1;r.pos=[r.de[1]+(r.alvo[1]-r.de[1])*k,r.de[0]+(r.alvo[0]-r.de[0])*k];if(!r.vol)r.mk.setLngLat(r.pos);andou=true;if(k>=1)r.t0=0}
       if(r.vol){ // carros: desenhados sempre sobre o asfalto, corrigindo aos poucos para não pular
-        const c=r.pos||[r.alvo[1],r.alvo[0]],[ex,ny]=naRua(ruas,c[0],c[1],r.graus,(r.larg||3)),a=r.des||(r.des=[ex,ny]);
+        const c=r.pos||[r.alvo[1],r.alvo[0]],[ex,ny]=naRua(ruas,c[0],c[1],r.graus,(r.larg||2.4)),a=r.des||(r.des=[ex,ny]);
         a[0]+=(ex-a[0])*.15;a[1]+=(ny-a[1])*.15;
         const lng=c[0]+a[0]/mLon(c[1]),lat=c[1]+a[1]/M_LAT,q=r.mk.getLngLat();
         if(Math.abs(q.lng-lng)>2e-7||Math.abs(q.lat-lat)>2e-7){r.mk.setLngLat([lng,lat]);andou=true}
@@ -728,7 +728,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     for(const r of marks.values())r.box.style.visibility=on&&meu&&r===meu.r?'hidden':'';
     tras.hidden=!(on&&meu&&!meu.g.hidden);if(tras.hidden)return;
     const ll=meu.r.mk.getLngLat(),p=m.project(ll),br=m.getBearing()*Math.PI/180,a=m.project([ll.lng-Math.cos(br)*2/mLon(ll.lat),ll.lat+Math.sin(br)*2/M_LAT]),z=m.project([ll.lng+Math.cos(br)*2/mLon(ll.lat),ll.lat-Math.sin(br)*2/M_LAT]);
-    const w=Math.max(75,Math.min(Math.hypot(z.x-a.x,z.y-a.y)/4*TRASEIRA_M,el.clientHeight*.425));
+    const w=Math.max(60,Math.min(Math.hypot(z.x-a.x,z.y-a.y)/4*TRASEIRA_M,el.clientHeight*.34));
     tras.style.width=w+'px';tras.firstChild.style.cssText='display:block;width:100%';
     tras.style.transform=`translate(${(p.x+(meu.r.dx||0)-w/2).toFixed(1)}px,${(p.y+(meu.r.dy||0)-w*.4).toFixed(1)}px)`;
     tras.style.setProperty('--gc',getComputedStyle(meu.g).getPropertyValue('--gc')||'#e33');
