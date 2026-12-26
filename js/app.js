@@ -718,7 +718,7 @@ function gpsOnPos(p){
   updateTaView();
 }
 function gpsOnErr(e){const g=ta.gps;if(!g)return;g.status=e&&e.code===1?'denied':'error';g.error=e&&e.code===1?'permissão negada':e&&e.code===3?'sem sinal':'indisponível';updateTaView()}
-function gpsStart(){gpsReset();if(window.GFSensores)GFSensores.vigia(true);if(!('geolocation' in navigator)){ta.gps.status='error';ta.gps.error='não suportado';return}ta.gps.status='wait';try{ta.watch=navigator.geolocation.watchPosition(gpsOnPos,gpsOnErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000})}catch(e){gpsOnErr(e)}}
+function gpsStart(){gpsReset();NAV.dito=false;for(const m of NAV.man||[])m.avisou=m.agora=false;if(window.GFSensores)GFSensores.vigia(true);if(!('geolocation' in navigator)){ta.gps.status='error';ta.gps.error='não suportado';return}ta.gps.status='wait';try{ta.watch=navigator.geolocation.watchPosition(gpsOnPos,gpsOnErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000})}catch(e){gpsOnErr(e)}}
 function gpsStop(){if(window.GFSensores)GFSensores.vigia(false);if(ta.watch!==null&&navigator.geolocation){try{navigator.geolocation.clearWatch(ta.watch)}catch(e){}}ta.watch=null}
 
 // --- trilha gravada (3.5.0): simplificação e desenho local, sem internet (opção A) ---
@@ -2127,13 +2127,13 @@ async function rtGraph(pts,max=24){ // junta as ruas dos blocos que cobrem os po
   if(names.length>max)throw new Error('Trecho longo demais: marque pontos mais próximos ou divida a rota.');
   const key=names.join();if(RT.graph&&RT.graph.key===key)return RT.graph;
   const nodes=new Map(),seen=new Set();
-  const node=(a,b)=>{const k=Math.round(a*1e5)+','+Math.round(b*1e5);let n=nodes.get(k);if(!n)nodes.set(k,n={p:[a,b],e:[]});return n};
+  const node=(a,b)=>{const k=Math.round(a*1e5)+','+Math.round(b*1e5);let n=nodes.get(k);if(!n)nodes.set(k,n={p:[a,b],e:[],v:new Map()});return n};
   for(const name of names){
     if(!PACK.mem.has(name))await loadPack(name);
     for(const list of PACK.mem.get(name).values())for(const w of list){
       if(seen.has(w))continue;seen.add(w);
       const v=(RT_SPEED[String(w.t.highway).replace('_link','')]||30)/3.6,one=w.t.oneway==='yes';
-      for(let i=2;i<w.g.length;i+=2){const a=node(w.g[i-2],w.g[i-1]),b=node(w.g[i],w.g[i+1]),d=rtM(a.p,b.p);a.e.push([b,d/v]);if(!one)b.e.push([a,d/v])}
+      for(let i=2;i<w.g.length;i+=2){const a=node(w.g[i-2],w.g[i-1]),b=node(w.g[i],w.g[i+1]),d=rtM(a.p,b.p);a.e.push([b,d/v]);if(!one)b.e.push([a,d/v]);a.v.set(b,w.t.name||'');b.v.set(a,w.t.name||'')}
     }
   }
   return RT.graph={key,nodes:[...nodes.values()]};
@@ -2249,7 +2249,7 @@ function rtSave(){
 }
 function openRouteSheet(){
   if(ta.state!=='idle')return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e, se você sair do caminho, calcula outra rota até o destino, sem internet. Não há instruções de curva por voz.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Endereço ou nome da rua" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho (SP e Baixada Santista) e leva até a rua, sem o número da casa.</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e, se você sair do caminho, calcula outra rota até o destino, sem internet. Com o cronômetro rodando, uma voz avisa as curvas: a distância, o lado e o nome da rua.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Endereço ou nome da rua" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho (SP e Baixada Santista) e leva até a rua, sem o número da casa.</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
   b.querySelector('[data-rt-q]').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addrSearch()}});
 }
@@ -2285,21 +2285,47 @@ async function navRecalc(fix){
       if(path)break;
     }
     if(NAV.r!==r)return;if(!path)throw new Error('não achei caminho a partir daqui.');
-    const line=[from,...path,...resto];NAV.r={...r,line,km:Math.round(rtKm(line)*10)/10};NAV.off=0;NAV.state='';NAV.left=NAV.r.km*1000;navDraw();navUi();
+    const line=[from,...path,...resto];NAV.r={...r,line,km:Math.round(rtKm(line)*10)/10};NAV.off=0;NAV.state='';NAV.left=NAV.r.km*1000;navDraw();navPrep(NAV.r);navUi();navSpeak('recalc');
     notify('Rota recalculada até o destino.');
   }catch(e){if(!NAV.avisou){NAV.avisou=true;notify('Não foi possível recalcular a rota: '+(e.message||'sem ruas gravadas aqui.'))}}
   finally{NAV.busy=false}
 }
+// onde virar e o nome de cada rua: sai das ruas gravadas no app, em cima do traçado da rota
+async function navPrep(r){
+  NAV.man=null;NAV.total=0;if(!r||!window.GFNav)return;
+  for(let i=1;i<r.line.length;i++)NAV.total+=window.GFNav.metros(r.line[i-1],r.line[i]);
+  let info=[];
+  try{const pts=r.line.filter((_,i)=>!(i%12)).concat([r.line[r.line.length-1]]),g=await rtGraph(pts,90),k=p=>Math.round(p[0]*1e5)+','+Math.round(p[1]*1e5),mapa=new Map(g.nodes.map(n=>[k(n.p),n]));
+    info=r.line.map((p,i)=>{const n=mapa.get(k(p)),q=r.line[i+1]&&mapa.get(k(r.line[i+1]));return {grau:n?n.v.size:2,nome:n&&q&&n.v.get(q)||''}});
+  }catch(e){}
+  if(NAV.r!==r)return;NAV.man=window.GFNav.manobras(r.line,info);if(ta.lastFix)navFix(ta.lastFix);
+}
+const navProxima=()=>{if(!NAV.r||!NAV.man)return null;const s=NAV.total-NAV.left,m=NAV.man.find(x=>x.s>s-8)||NAV.man[NAV.man.length-1];return {m,dist:m.s-s}};
+function navGuia(){
+  const p=navProxima();navMarca(p);if(!p||ta.state!=='running'||NAV.state==='off')return;
+  if(!NAV.dito){if(navSpeak('inicio'))NAV.dito=true;return}
+  const antes=[p.m.avisou,p.m.agora],c=window.GFNav.fala(p.m,p.dist,ta.speed);
+  if(c&&!navSpeak(c,p.m.tipo!=='fim'?p.m.nome:''))[p.m.avisou,p.m.agora]=antes; // voz ocupada: tenta na próxima leitura
+}
+// placa com a seta no ponto da próxima curva
+function navMarca(p){
+  const m=p&&p.m.tipo!=='fim'&&ta.map?p.m:null;if(NAV.marca&&NAV.marca.man===m)return;
+  if(NAV.marca){NAV.marca.remove();NAV.marca=null}if(!m)return;const L=window.L;
+  NAV.marca=L.marker(m.p,{icon:L.divIcon({className:'gh-icon',html:`<div class="nav-manobra"><svg viewBox="0 0 48 48"><path d="${window.GFNav.SETA[m.tipo]}"/></svg></div>`,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-200}).addTo(ta.map);NAV.marca.man=m;
+}
 function navSet(r){
-  NAV.avisou=false;NAV.recalc=0;
-  NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();
+  NAV.avisou=false;NAV.recalc=0;NAV.dito=false;NAV.man=null;
+  NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();navPrep(NAV.r);
   if(NAV.r&&ta.lastFix)navFix(ta.lastFix);else navUi();
   if(NAV.r&&ta.map&&ta.state==='idle'){ta.follow=false;$('#taRecenter').hidden=false;ta.map.fitBounds(window.L.latLngBounds(NAV.r.line),{padding:[40,40],maxZoom:16,animate:false})}
 }
 function navDraw(){
-  if(NAV.line){NAV.line.remove();NAV.end.remove();NAV.line=NAV.end=null}
-  if(!ta.map||!NAV.r)return;const L=window.L;
-  NAV.line=L.polyline(NAV.r.line,{color:'#e0329b',weight:7,opacity:.85,dashArray:'12 8',interactive:false}).addTo(ta.map);
+  if(NAV.line){NAV.line.remove();NAV.borda.remove();NAV.setas.remove();NAV.end.remove();NAV.line=NAV.end=null}
+  if(NAV.marca){NAV.marca.remove();NAV.marca=null}
+  if(!ta.map||!NAV.r)return;const L=window.L,o={interactive:false,lineCap:'round',lineJoin:'round',renderer:ta.map.egSvg||(ta.map.egSvg=L.svg())}; // em SVG, para as setas poderem andar
+  NAV.borda=L.polyline(NAV.r.line,{...o,color:'#fff',weight:15,opacity:.95,className:'nav-aux'}).addTo(ta.map);
+  NAV.line=L.polyline(NAV.r.line,{...o,color:'#8a2bff',weight:10,opacity:1,className:'nav-rota'}).addTo(ta.map);
+  NAV.setas=L.polyline(NAV.r.line,{...o,color:'#fff',weight:4,opacity:.95,dashArray:'1 22',className:'nav-aux nav-anda'}).addTo(ta.map);
   NAV.end=L.circleMarker(NAV.r.line[NAV.r.line.length-1],{radius:10,color:'#fff',weight:4,fillColor:'#ff2d55',fillOpacity:1,interactive:false}).addTo(ta.map);
 }
 function navFix(fix){
@@ -2311,7 +2337,7 @@ function navFix(fix){
   if(rtM(p,l[l.length-1])<40)NAV.state='arrived';
   else if(best>Math.max(60,(fix.acc||0)*1.5)){if(++NAV.off>=3&&NAV.state!=='off'){NAV.state='off';try{navigator.vibrate&&navigator.vibrate([250,120,250])}catch(e){}}}
   else{NAV.off=0;NAV.state=''}
-  navUi();
+  navGuia();navUi();
   if(NAV.state==='off'&&ta.state==='running'&&!(ta.speed<8))navRecalc(fix);
 }
 function navUi(){
@@ -2319,6 +2345,11 @@ function navUi(){
   el.classList.toggle('off',NAV.state==='off');
   el.querySelector('b').textContent=NAV.state==='off'?'Fora da rota':NAV.state==='arrived'?'Você chegou':NAV.left>=1000?`${fmtKm(Math.round(NAV.left/100)/10)} km`:`${Math.round(NAV.left/10)*10} m`;
   el.querySelector('small').textContent=NAV.r.name;
+  let g=el.querySelector('.nv-curva');if(!g){el.insertAdjacentHTML('afterbegin','<div class="nv-curva"><svg viewBox="0 0 48 48" aria-hidden="true"><path/></svg><div><strong></strong><span></span></div></div>');g=el.querySelector('.nv-curva')}
+  const p=NAV.state===''?navProxima():null;g.hidden=!p;el.classList.toggle('guia',!!p);if(!p)return;
+  g.querySelector('path').setAttribute('d',window.GFNav.SETA[p.m.tipo]);
+  g.querySelector('strong').textContent=p.dist>=1000?`${fmtKm(Math.round(p.dist/100)/10)} km`:p.dist>25?`${Math.round(p.dist/10)*10} m`:'Agora';
+  g.querySelector('span').textContent=p.m.nome||window.GFNav.TEXTO[p.m.tipo];
 }
 
 // --- corrida ao vivo (4.9.0): só liga se você ativar. Passa pelo canal de mensagens do Supabase, sem gravar nada em banco.
@@ -2684,7 +2715,8 @@ function openCarSheet(){
 
 // --- vozes: arquivos do app, tocados sem internet. Só as de velocidade e radar abaixam a música ---
 const VOICES={over:['acima-1','acima-2','acima-3','acima-4','acima-5'],behind:['atras-1','atras-2'],pos1:['pos-1'],pos2:['pos-2'],pos3:['pos-3'],
-  fly:['voando-1','voando-2','voando-3'],empty:['tolerancia-vazia'],good:['final-bom'],bad:['final-ruim'],cancel:['corrida-cancelada']};
+  fly:['voando-1','voando-2','voando-3'],empty:['tolerancia-vazia'],good:['final-bom'],bad:['final-ruim'],cancel:['corrida-cancelada'],
+  nav:['nav/dir-ja','nav/dir-50','nav/dir-100','nav/dir-200','nav/dir-300','nav/dir-500','nav/esq-ja','nav/esq-50','nav/esq-100','nav/esq-200','nav/esq-300','nav/esq-500','nav/mdir-ja','nav/mdir-50','nav/mdir-100','nav/mdir-200','nav/mdir-300','nav/mdir-500','nav/mesq-ja','nav/mesq-50','nav/mesq-100','nav/mesq-200','nav/mesq-300','nav/mesq-500','nav/ret-ja','nav/ret-50','nav/ret-100','nav/ret-200','nav/ret-300','nav/ret-500','nav/fim-ja','nav/fim-50','nav/fim-100','nav/fim-200','nav/fim-300','nav/fim-500','nav/recalc','nav/inicio']}; // 4.23.0: instruções de curva
 const FLY_KMH=100,FLY_REARM=95; // "voando": toca ao passar de 100 km/h e só volta a tocar depois de cair a 95
 const VO={buf:new Map(),raw:new Map(),bag:{},until:0,prio:0,stop:null,seq:0};
 function loadVoices(){Object.values(VOICES).flat().forEach(n=>{if(VO.raw.has(n))return;VO.raw.set(n,fetch(`audio/${n}.mp3`).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).catch(()=>{VO.raw.delete(n);return null}))})}
@@ -2696,8 +2728,22 @@ function nextVoice(kind){ // sorteio sem repetir até tocar todas
   let g=VO.bag[kind];if(!g||!g.length){g=VOICES[kind].slice();for(let i=g.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[g[i],g[j]]=[g[j],g[i]]}if(g.length>1&&g[g.length-1]===VO.last)g.unshift(g.pop());VO.bag[kind]=g}
   return VO.last=g.pop();
 }
-function voiceStop(){tfHush();VO.seq++;if(VO.stop){try{VO.stop()}catch(e){}}VO.stop=null;VO.until=0;VO.prio=0;if(VO.ducked){VO.ducked=false;musicDuck(false)}}
-function voiceEnd(seq){if(seq===VO.seq)voiceStop()}
+function voiceStop(){VO.depois=null;VO.falando=false;tfHush();VO.seq++;if(VO.stop){try{VO.stop()}catch(e){}}VO.stop=null;VO.until=0;VO.prio=0;if(VO.ducked){VO.ducked=false;musicDuck(false)}}
+function voiceEnd(seq,fim){
+  if(seq!==VO.seq||VO.falando&&!fim)return;const d=VO.depois;VO.depois=null;if(d&&d(seq))return; // depois da frase gravada vem o nome da rua
+  voiceStop();
+}
+// --- 4.23.0: fala das curvas. A frase é gravada; o nome da rua é dito pela voz do próprio Android, se houver uma instalada em português.
+// Abaixa a música só enquanto fala. O aviso de velocidade e a chegada continuam na frente
+function navSpeak(clip,nome){
+  if(!ta.sound||CALL.quiet)return true;
+  if(VO.until>Date.now()&&VO.prio>=2.5)return false;
+  voiceStop();const seq=VO.seq;VO.prio=2.5;VO.until=Date.now()+6000;VO.ducked=true;musicDuck(true);
+  if(nome)VO.depois=()=>{const S=window.speechSynthesis,v=S&&S.getVoices().find(v=>/^pt/i.test(v.lang)&&v.localService);if(!v)return false;
+    const u=new SpeechSynthesisUtterance(window.GFNav.rua(nome));u.voice=v;u.lang=v.lang;u.rate=1.05;VO.falando=true;VO.stop=()=>S.cancel();u.onend=u.onerror=()=>voiceEnd(seq,true);VO.until=Date.now()+5000;setTimeout(()=>voiceEnd(seq,true),5000);S.speak(u);return true};
+  playVoice('nav/'+clip,seq).catch(()=>voiceEnd(seq,true));
+  return true;
+}
 // prio: 5 chegada, 4 barra vazia, 3 velocidade, 2 posição, 1.5 voando, 1 atrás. Uma fala só interrompe outra de prioridade menor. Devolve false se não pôde falar agora
 function say(kind,prio,{force,duck,fallback}={}){
   if(!ta.sound&&!force)return false;

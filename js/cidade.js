@@ -99,13 +99,13 @@ void main(){int t=int(vT+.5);vec2 q=vUV*2.-1.;float a=0.;
   a=clamp(a,0.,1.)*vC.a;o=vec4(mix(vC.rgb,vec3(1.),a*a*.55)*a,a*.72);}`;
 // linha de cura: faixa de energia com setas correndo no sentido da rua. a = [lado -1..1, metros ao longo, comprimento]
 const VS_CURA=CAB+`layout(location=0) in vec2 p;layout(location=1) in vec3 a;layout(location=2) in vec2 n;uniform mat4 uM;uniform vec3 uCam;out vec3 vA;out vec2 vP;void main(){vA=a;vec2 q=p+n*a.x*clamp(distance(vec3(p,0.),uCam)/75.,1.,3.6);vP=q;gl_Position=uM*vec4(q,.12,1.);}`;
-const FS_CURA=CAB+`in vec3 vA;in vec2 vP;uniform float uHora;uniform float uNoite;out vec4 o;
+const FS_CURA=CAB+`in vec3 vA;in vec2 vP;uniform float uHora;uniform float uNoite;uniform float uTom;out vec4 o;
 void main(){float u=vA.x,s=vA.y,x=abs(u),ponta=smoothstep(0.,4.,s)*smoothstep(0.,4.,vA.z-s),f=max(fwidth(u),1e-3);
   float k=fract((s-x*2.6-uHora*9.)/7.),seta=smoothstep(.0,.06,k)*smoothstep(.40,.34,k)*smoothstep(.70+f,.70-f,x);
   float borda=smoothstep(.13+f,.0,abs(x-.80)),halo=smoothstep(1.,.80,x),pulso=.5+.5*sin(uHora*5.);
   float veia=.5+.5*sin(s*.9-uHora*6.+sin(u*7.+uHora*2.)*1.6),energia=halo*(.50+.22*veia+.12*pulso);
-  vec3 c=mix(vec3(.0,.55,.24),vec3(.10,.95,.46),veia*.7+pulso*.2);float a=energia*.86;
-  c=mix(c,vec3(.93,1.,.95),max(seta,borda*(.72+.28*pulso)));a=max(a,max(seta*.96,borda));a*=smoothstep(1.,.92,x)*ponta;
+  vec3 c=mix(vec3(.0,.55,.24),vec3(.10,.95,.46),veia*.7+pulso*.2);if(uTom>.5){c=mix(vec3(.36,.05,.90),vec3(.55,.20,1.),veia*.5);}float a=uTom>.5?halo*.93:energia*.86;
+  c=mix(c,uTom>.5?vec3(1.):vec3(.93,1.,.95),max(seta,borda*(.72+.28*pulso)));a=max(a,max(seta*.96,borda));a*=smoothstep(1.,.92,x)*ponta;
   c*=mix(.95,1.12,uNoite);o=vec4(c*a,a*.95);}`;
 const VS_MOB=CAB+`layout(location=0) in vec3 p;layout(location=1) in vec4 a;uniform mat4 uM;uniform vec2 uDir;uniform vec3 uCam;uniform vec2 uAlc;out vec2 vUV;out vec3 vP;out float vD;
 void main(){ // a = [lado, altura, u, v]; o desenho gira em torno do pé para ficar de frente para a câmera
@@ -125,7 +125,7 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
   // ---- placa de vídeo ----
   const compila=(v,f,un)=>{const p=gl.createProgram();for(const [t,s] of [[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(h));gl.attachShader(p,h);gl.deleteShader(h)}
     gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));const u={};for(const n of un)u[n]=gl.getUniformLocation(p,n);return {p,u}};
-  const NEB=['uM','uCam','uNeb','uDist','uNoite','uT','uSol','uFase','uBase','uHora'];
+  const NEB=['uM','uCam','uNeb','uDist','uNoite','uT','uSol','uFase','uBase','uHora','uTom'];
   function monta(g){
     gl=g;prog={chao:compila(VS_CHAO,FS_CHAO,NEB),tinta:compila(VS_CHAO,FS_TINTA,NEB),agua:compila(VS_CHAO,FS_AGUA,NEB),pred:compila(VS_PRED,FS_PRED,[...NEB,'uGrade']),som:compila(VS_SOMBRA,FS_SOMBRA,NEB),mob:compila(VS_MOB,FS_MOB,[...NEB,'uDir','uAlc']),
       moeda:compila(VS_MOEDA,FS_MOEDA,[...NEB,'uPos','uGiro','uDir','uCor','uCel']),luz:compila(VS_LUZ,FS_LUZ,NEB),cura:compila(VS_CURA,FS_CURA,NEB)};
@@ -174,7 +174,7 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
     if(malha.base){
       const chao=(x,p=prog.chao)=>{if(x){usa(p,M,x.o);pinta(x)}};gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,4);chao(malha.asf);gl.polygonOffset(2,8);chao(malha.cal);
       gl.polygonOffset(3,12);chao(malha.agua,prog.agua);
-      gl.polygonOffset(4,16);chao(malha.solo);gl.polygonOffset(5,20);chao(malha.base);
+      gl.polygonOffset(4,16);chao(malha.solo);gl.polygonOffset(5,20);if(malha.base){usa(prog.chao,M,malha.base.o);gl.uniform1f(prog.chao.u.uBase,-.4);pinta(malha.base);gl.uniform1f(prog.chao.u.uBase,0)} // o fundo vai um pouco abaixo: de ângulo rasante, um quadrado deste tamanho passava na frente das ruas
       mistura(true);gl.polygonOffset(0,0);chao(malha.tinta,prog.tinta);
       if(nivel>1){ // sombra: o próprio prédio achatado no chão; a profundidade garante que cada ponto escurece uma vez só
         gl.enable(gl.BLEND);gl.depthMask(true);gl.polygonOffset(-1,-6);for(const x of blocos.values())if(x&&Math.hypot(...camDe(x.o).slice(0,2))<1500){usa(prog.som,M,x.o);pinta(x)}}
@@ -191,11 +191,12 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
   function fazDisco(){const s=new Saco(),N=40,E=.13;for(const z of [E,-E]){const c=s.n;s.v.push(0,0,z,.5,.5,0);s.n++;for(let i=0;i<=N;i++){const t=i/N*2*Math.PI,x=Math.cos(t),y=Math.sin(t);s.v.push(x,y,z,.5+x*.5*(z>0?1:-1),.5-y*.5,0);s.n++;if(i)s.i.push(c,c+i,c+i+1)}}
     for(let i=0;i<N;i++){const p=(k,z)=>{const t=k/N*2*Math.PI;return [Math.cos(t),Math.sin(t),z,k/N,z>0?1:0,1]};s.quad(p(i,-E),p(i+1,-E),p(i+1,E),p(i,E))}return s.fecha(null,'moeda',null)}
   function jogo(M,dir){
-    const t=performance.now()/1000;festa=festa.filter(f=>t-f.t<.9);if(!moedas.length&&!malha.cura&&!festa.length)return;
+    const t=performance.now()/1000;festa=festa.filter(f=>t-f.t<.9);if(!moedas.length&&!malha.cura&&!malha.rota&&!festa.length)return;
     const o=malha.base?malha.base.o:[cam.lng,cam.lat],kx=mLon(o[1]),mx=(lng,lat)=>[(lng-o[0])*kx,(lat-o[1])*M_LAT],L=new Saco(),tras=[dir[1],-dir[0]];
     const placa=(x,y,z,w,h,tipo,c)=>{const v=(l,k)=>[x+dir[0]*w*l,y+dir[1]*w*l,z+h*k,l*.5+.5,tipo===3||tipo===2?1-k:k,tipo,0,...c];L.quad(v(-1,0),v(1,0),v(1,1),v(-1,1))};
     const chao=(x,y,z,r,tipo,c)=>{const v=(a,b)=>[x+a*r,y+b*r,z,a*.5+.5,b*.5+.5,tipo,0,...c];L.quad(v(-1,-1),v(1,-1),v(1,1),v(-1,1))};
     mistura(true);
+    if(malha.rota){usa(prog.cura,M,malha.rota.o);gl.uniform1f(prog.cura.u.uTom,1);pinta(malha.rota);gl.uniform1f(prog.cura.u.uTom,0)}
     if(malha.cura){usa(prog.cura,M,malha.cura.o);pinta(malha.cura);
       for(const [lng,lat,i] of malha.cura.emb){const [x,y]=mx(lng,lat),d=Math.hypot(x-(cam.lng-o[0])*kx,y-(cam.lat-o[1])*M_LAT);if(d>500)continue;const k=Math.max(1.5,Math.min(5,d/48)),z=1.1+Math.sin(t*2.6+i)*.35;
         chao(x,y,.2,k*1.5*(1+.12*Math.sin(t*5+i)),1,[.2,1,.55,.85]);placa(x,y,z,k*(1+.06*Math.sin(t*5+i)),k*2,3,[1,1,1,1]);
@@ -349,6 +350,14 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
     moedas(l){moedas=l},estoura(c){festa.push({...c,h:c.h||0,t:performance.now()/1000})},get vivas(){ // de quanto em quanto tempo redesenhar com o carro parado (ms): moeda, cura ou festa por perto, 50; só água, 100; nada, 0
       if(!on)return 0;if(festa.length)return 50;const c=m.getCenter(),k=mLon(c.lat),perto=q=>Math.hypot((q[0]-c.lng)*k,(q[1]-c.lat)*M_LAT)<180;
       return moedas.some(q=>perto([q.lng,q.lat]))||malha.cura&&malha.cura.emb.some(perto)?50:malha.agua?100:0},
+    rota(linhas){ // o traçado escolhido: faixa violeta com setas correndo no sentido do destino
+      if(!prog)return;if(!linhas.length){solta(malha.rota);malha.rota=null;return}
+      const o=linhas[0][0].slice(0,2),kx=mLon(o[1]),s=new Saco(),W=2.4;
+      for(const l of linhas){const p=l.map(c=>[(c[0]-o[0])*kx,(c[1]-o[1])*M_LAT]),n=p.length,ac=[0];for(let i=1;i<n;i++)ac.push(ac[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]));const tot=ac[n-1];
+        const lado=p.map((_,i)=>{const a=p[Math.max(0,i-1)],b=p[Math.min(n-1,i+1)],d=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [-(b[1]-a[1])/d*W,(b[0]-a[0])/d*W]});
+        for(let i=1;i<n;i++){const v=(j,u)=>[p[j][0],p[j][1],u,ac[j],tot,lado[j][0],lado[j][1]];s.quad(v(i-1,-1),v(i-1,1),v(i,1),v(i,-1))}}
+      malha.rota=s.fecha(malha.rota,'cura',o);
+    },
     cura(linhas){ // linhas: [[lng,lat],...] já assentadas na rua
       if(!prog)return;if(!linhas.length){solta(malha.cura);malha.cura=null;return}
       const o=linhas[0][0].slice(0,2),kx=mLon(o[1]),s=new Saco(),W=2.7,emb=[];

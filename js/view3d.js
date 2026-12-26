@@ -426,7 +426,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   let baixa='',tex=false,vestido=null;
   // 4.18.0: cidade em alta definição (js/cidade.js). Sem WebGL2 ou se os programas não compilarem, fica o desenho de antes
   const cid=window.GFCidade&&window.earcut?window.GFCidade.cria(m,{noite,asfalto:ASFALTO,postes:c=>postesDe(m.querySourceFeatures('v',{sourceLayer:'transportation'}),c,450)}):null;
-  const PLANAS=['menor','terciaria','secundaria','primaria','rodovia'].flatMap(k=>['borda-'+k,'via-'+k]).concat('faixa','caminho','fundo','terreno','escola','hospital','grama','mata','areia','parque','agua','mar','margem','sombra-predio3d','clarao','miolo','cura-borda','cura-miolo','cura-setas');
+  const PLANAS=['menor','terciaria','secundaria','primaria','rodovia'].flatMap(k=>['borda-'+k,'via-'+k]).concat('rota','rota-borda','faixa','caminho','fundo','terreno','escola','hospital','grama','mata','areia','parque','agua','mar','margem','sombra-predio3d','clarao','miolo','cura-borda','cura-miolo','cura-setas');
   let hdOn=false,sinaisVer=-1,vivoEm=0; // parado, a animação (água, moedas, cura) corre a 10 ou 20 quadros por segundo para poupar bateria
   function poeCidade(){
     if(!cid||m.getLayer('hd-cidade'))return;m.addLayer(cid.camadas[0],['brilho'].find(x=>m.getLayer(x)));hdOn=false;cid.aoFicarPronto(()=>{if(!dead)vesteHD()});
@@ -716,6 +716,8 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     // linha de cura: borda, miolo e tracejado que trocam de cor (pisca sem sumir)
     for(const [id,w,extra] of [['cura-borda',46],['cura-miolo',32],['cura-setas',11,{'line-dasharray':[1,1]}]])line(id,['==',g,'eg'],{'line-width':larg(w,2),'line-color':CURA[id][0],'line-color-transition':{duration:0},...extra},extra?{'line-join':'round'}:cap);
     piscaFase=-1;
+    // rota traçada, no mapa simples (com a cidade em alta definição quem desenha é a faixa com setas)
+    line('rota-borda',['==',g,'r'],{'line-color':'#fff','line-width':larg(62,9)});line('rota',['==',g,'r'],{'line-color':['get','c'],'line-width':larg(44,6)});
     line('tracejada',['==',g,'d'],{'line-color':['get','c'],'line-width':larg(['get','w']),'line-opacity':['get','o'],'line-dasharray':[1.6,1.2]},{'line-join':'round'});
     m.addLayer({id:'ponto',type:'circle',source:'jogo',filter:['==',g,'p'],paint:{'circle-color':['get','c'],'circle-radius':['get','w'],'circle-stroke-width':3,'circle-stroke-color':'#fff','circle-pitch-alignment':'map'}});
     sig='';
@@ -734,6 +736,9 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     lmap.eachLayer(l=>{
       const o=l.options||{};
       if(l instanceof L.CircleMarker){const p=l.getLatLng();f.push({type:'Feature',properties:{g:'p',c:o.fillColor||o.color||'#fff',w:o.radius||6},geometry:{type:'Point',coordinates:[p.lng,p.lat]}})}
+      else if(l instanceof L.Polyline&&!(l instanceof L.Polygon)&&/nav-/.test(o.className||'')){ // rota traçada: faixa própria no 3D
+        if(/nav-rota/.test(o.className)){const c=l.getLatLngs().map(p=>[p.lng,p.lat]);if(c.length>1)f.push({type:'Feature',properties:{g:'r',c:o.color},geometry:{type:'LineString',coordinates:c}})}
+      }
       else if(l instanceof L.Polyline&&!(l instanceof L.Polygon)&&o.className!=='eg-seta'){
         const ll=l.getLatLngs(),parts=ll.length&&Array.isArray(ll[0])?ll:[ll],eg=o.className==='eg',rival=o.pane==='rastro'; // 4.16.4: rastro dos rivais fino no 3D
         for(const s of parts)if(s.length>1)f.push({type:'Feature',properties:{g:eg?'eg':o.dashArray?'d':'l',c:o.color||'#38d6ff',w:rival?4:(o.weight||3)*(eg?1:1.25),o:rival?.6:o.opacity==null?1:o.opacity},geometry:{type:'LineString',coordinates:rival?rastroNaRua(ruas,s.map(p=>[p.lng,p.lat]),assentados):s.map(p=>[p.lng,p.lat])}});
@@ -741,7 +746,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     });
     const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+c.length+':'+e[0]+','+e[1]}).join('|');
     temCura=f.some(x=>x.properties.g==='eg');
-    if(k!==sig&&m.getSource('jogo')){sig=k;if(cid)cid.cura(f.filter(x=>x.properties.g==='eg').map(x=>x.geometry.coordinates));m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'))}
+    if(k!==sig&&m.getSource('jogo')){sig=k;if(cid){cid.cura(f.filter(x=>x.properties.g==='eg').map(x=>x.geometry.coordinates));cid.rota(f.filter(x=>x.properties.g==='r').map(x=>x.geometry.coordinates))}m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'&&x.properties.g!=='r'))}
   }
   // carrinhos, radares e brilhos: o próprio desenho muda de casa, e o app continua mexendo nele como antes
   function markers(now,detalhes){

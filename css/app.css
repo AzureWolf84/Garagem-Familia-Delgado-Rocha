@@ -1388,3 +1388,14 @@ path.eg-seta{stroke-dasharray:8 10;animation:egSeta .8s steps(1) infinite}
 #sensNum{font-size:min(28vw,40vh);line-height:1;font-variant-numeric:tabular-nums;color:#dfe9f5}#sensTxt{margin:0;min-height:2.6em;max-width:36ch;font-size:16px}
 #sensParar{position:relative;overflow:hidden;min-width:240px;min-height:64px;border:2px solid #ff5a4f;border-radius:16px;background:#1a0505;color:#ffd9d6;font:700 18px/1 inherit;touch-action:none;user-select:none}
 #sensParar span{position:relative}#sensParar::before{content:'';position:absolute;inset:0;background:#c8281e;transform:scaleX(0);transform-origin:left}#sensParar.seg::before{transform:scaleX(1);transition:transform 1.5s linear}
+
+/* ===== 4.23.0: navegação curva a curva ===== */
+.ta-nav .nv-curva{display:flex;align-items:center;gap:8px;text-align:left}.ta-nav .nv-curva[hidden]{display:none}
+.ta-nav .nv-curva svg{flex:0 0 40px;width:40px;height:40px;fill:#fff}
+.ta-nav .nv-curva strong{display:block;font-size:22px;line-height:1.1}.ta-nav .nv-curva span{display:block;max-width:170px;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ta-nav.guia{max-width:250px;background:#3d0f8c;border-color:#fff;box-shadow:0 0 14px rgba(138,43,255,.8)}
+.ta-nav.guia b{font-size:12px;display:inline}.ta-nav.guia small{display:inline;margin-left:6px}
+@media (orientation:landscape) and (max-height:520px){.ta-nav.guia{max-width:270px}}
+path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke-dashoffset:-23}}
+.nav-manobra{width:44px;height:44px;border-radius:50%;background:#3d0f8c;border:3px solid #fff;box-shadow:0 0 12px rgba(138,43,255,.95);display:grid;place-items:center;box-sizing:border-box}
+.nav-manobra svg{width:28px;height:28px;fill:#fff}
