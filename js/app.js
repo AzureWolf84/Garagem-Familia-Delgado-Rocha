@@ -1063,12 +1063,23 @@ function coHud(classe){
   if(classe){h.classList.remove('ganhou','perdeu');void h.offsetWidth;h.classList.add(classe)}
 }
 function coGanho(v){const e=$('#taCoins em');if(e)e.textContent=`+${v}`;coHud('ganhou')}
-function coSom(v){ // sintetizado na hora: não abaixa a música
-  if(!ta.sound||!taAudio)return;
-  const t=taAudio.currentTime,g=taAudio.createGain();g.connect(taAudio.destination);
-  g.gain.setValueAtTime(.16,t);g.gain.exponentialRampToValueAtTime(.001,t+(v>=25?.5:.28));
-  const o=taAudio.createOscillator();o.type='square';o.frequency.setValueAtTime(v>=25?1175:988,t);o.frequency.setValueAtTime(v>=25?1568:1319,t+.08);o.connect(g);o.start(t);o.stop(t+(v>=25?.5:.28));
+// sons sintetizados na hora: tocam por cima da música, sem abaixá-la
+function coNotas(notas){ // [frequência, início, duração, volume, onda, frequência final]
+  if(!ta.sound)return;taAudioUnlock();if(!taAudio)return;
+  const t=taAudio.currentTime+.01;
+  for(const [f,d,dur,vol,onda,fim] of notas){
+    const o=taAudio.createOscillator(),g=taAudio.createGain(),a=t+d;o.type=onda;o.frequency.setValueAtTime(f,a);if(fim)o.frequency.exponentialRampToValueAtTime(fim,a+dur);
+    g.gain.setValueAtTime(0,a);g.gain.linearRampToValueAtTime(vol,a+.006);g.gain.exponentialRampToValueAtTime(.001,a+dur);o.connect(g).connect(taAudio.destination);o.start(a);o.stop(a+dur+.02);
+  }
 }
+// pegou: tilintar de moeda subindo; as de 25 e 50 ganham uma cascata
+function coSom(v){
+  const n=[[988,0,.09,.3,'square'],[1319,.08,.34,.3,'square'],[2637,.08,.28,.12,'sine']];
+  if(v>=25)n.push([1568,.2,.14,.24,'square'],[1976,.29,.14,.24,'square'],[2637,.38,.45,.24,'square'],[3951,.38,.4,.1,'sine']);
+  coNotas(n);
+}
+// perdeu: duas quedas graves, bem diferentes do bipe de excesso
+function coSomPerde(){coNotas([[660,0,.14,.3,'sawtooth',330],[440,.13,.3,.3,'sawtooth',147]])}
 const coDrop=c=>c.mk.remove();
 function coClear(){CO.list.forEach(coDrop);CO.list=[];CO.next=0;CO.ant=null}
 function coMake(ways,at){
@@ -1093,7 +1104,7 @@ function coTick(dt){
   const lm=currentLimit(),kmh=Number.isFinite(ta.speed)?ta.speed:0;
   // penalidade: 1 moeda por segundo enquanto estiver acima (mesma regra que gasta a barra)
   if(lm&&ta.speedAt&&Date.now()-ta.speedAt<6000&&kmh>overAt(lm.value)){
-    CO.seg+=dt;while(CO.seg>=1){CO.seg-=1;if(ta.coins>0){ta.coins--;const e=$('#taCoins em');if(e)e.textContent='−1';coHud('perdeu')}}
+    CO.seg+=dt;while(CO.seg>=1){CO.seg-=1;if(ta.coins>0){ta.coins--;const e=$('#taCoins em');if(e)e.textContent='−1';coHud('perdeu');coSomPerde()}}
   }else CO.seg=0;
   if((ta.tol||0)>=1){if(!CO.fim){CO.fim=true;coClear();coHud();notify('Barra de tolerância vazia: nada de moedas até o fim desta corrida.')}return}
   const fix=ta.lastFix,now=Date.now();if(!fix||!ta.map)return;
