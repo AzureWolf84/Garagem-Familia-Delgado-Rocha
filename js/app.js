@@ -639,6 +639,7 @@ function psCard(pi,slot,all){
 function renderPistaScreen(){
   const all=pistas(),n=all.length,el=$('#psCards');PS.n=n;PS.i=((PS.i%n)+n)%n;
   el.innerHTML=Array.from({length:Math.min(3,n)},(_,k)=>psCard(all[(PS.i+k)%n],k,all)).join('');
+  $('#psNone').hidden=!pistaById(ta.pistaId); // 4.16.7: desmarca a pista escolhida (e, com ela, os fantasmas)
   const dots=Math.min(n,12),gap=42,x0=825-(dots-1)*gap/2;
   $('#psDots').innerHTML=Array.from({length:dots},(_,k)=>`<i class="${k===PS.i%dots?'on':''}" style="${psBox(x0+k*gap-13,697)}"></i>`).join('');
   // texto longo é condensado na largura, como a letra da arte; nada é cortado
@@ -661,6 +662,7 @@ function installPistaScreen(){
   const r=$('#pistaScreen');
   r.addEventListener('click',e=>{const q=a=>e.target.closest('['+a+']');let x;
     if(q('data-ps-close'))closePistaScreen();else if(x=q('data-pista-arm'))armPista(x.dataset.pistaArm);
+    else if(q('data-ps-none'))armPista(null);
     else if(x=q('data-ps-step')){if(PS.n>1){PS.i+=Number(x.dataset.psStep);renderPistaScreen()}}
     else if(x=q('data-ps-front')){const k=Number(x.dataset.psFront);if(k){PS.i+=k;renderPistaScreen()}}});
   addEventListener('resize',fitPistaScreen);if(window.ResizeObserver)new ResizeObserver(fitPistaScreen).observe(r); // no giro do aparelho o tamanho final pode chegar depois do 'resize'

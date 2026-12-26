@@ -1072,6 +1072,7 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ps-stage img{max-width:none;pointer-events:none}
 .ps-hit{z-index:2;margin:0;padding:0;border:0;border-radius:40px;background:transparent;cursor:pointer}
 .ps-hit:active{background:rgba(255,255,255,.22)}
+.ps-none{background:linear-gradient(#10306a,#061433);border:3px solid #2fb4ff;box-shadow:0 0 14px rgba(47,180,255,.7);color:#fff;font-family:inherit;font-size:30px;font-weight:800;transform:scale(var(--ux,1),var(--uy,1))}
 .ps-hit:focus-visible{outline:4px solid #fff;outline-offset:2px}
 .ps-card>img{position:absolute}
 .ps-stage .ps-card{transform:scale(var(--ux,1),var(--uy,1))}
