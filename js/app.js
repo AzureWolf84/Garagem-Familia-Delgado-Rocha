@@ -793,7 +793,7 @@ async function denRota(){
       if(!Array.isArray(q.to)||!q.to.every(Number.isFinite))throw new Error('A rota pedida não existe mais.');
       notify('Traçando a rota…');
       const from=await myPosition();if(!from)throw new Error('Sem a sua posição. Libere a localização.');
-      const g=await rtGraph([from,q.to],90),s=rtSnap(g,from),d=rtSnap(g,q.to),path=s&&d&&rtPath(s,d);
+      const g=await rtGraph([from,q.to],90),path=rtRota(g,from,q.to,NaN);
       if(!path||path.length<2)throw new Error('Não achei caminho até essa rua.');
       r={id:uid(),name:String(q.name||'Destino').slice(0,30),addr:'',km:Math.round(rtKm(path)*10)/10,line:path,at:new Date().toISOString()};
     }
@@ -1094,11 +1094,11 @@ function egTick(dt,at){
   }
   const lim=currentLimit(),ok=!lim||Math.round(kmh)<=lim.value;let on=false;
   const pos=egPos(),folga=Math.max(10,Math.min(15,(ta.lastFix&&ta.lastFix.acc)||10));
-  if(kmh>=5&&ta.tol>0)for(const e of EG.list){
+  if(kmh>=5)for(const e of EG.list){ // 4.30.0: o efeito vale também com a barra cheia (só não há o que recuperar)
     if(e.left<=0||!egSobre(e.pts,pos,folga,ta.head))continue;
     if(!ok){if(!e.avisado){e.avisado=true;notify('Linha de cura: volte ao limite para recuperar a barra.')}break}
-    const gain=Math.min(e.left,ta.tol,e.value*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
-    ta.tol-=gain;if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
+    const gain=Math.min(e.left,ta.tol||0,e.value*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
+    ta.tol=Math.max(0,(ta.tol||0)-gain);if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
   }
   if(on)EG.seen=now;
   const vivo=on||now-EG.seen<600; // 0,6 s de folga para uma oscilação do GPS não picotar o áudio
@@ -2193,24 +2193,48 @@ function rtBico(p,n,q){
   if(!p||n.v.size<3)return false;const k=Math.cos(n.p[0]*Math.PI/180),ax=(n.p[1]-p.p[1])*k,ay=n.p[0]-p.p[0],bx=(q.p[1]-n.p[1])*k,by=q.p[0]-n.p[0],t=Math.hypot(ax,ay)*Math.hypot(bx,by);
   return t>0&&(ax*bx+ay*by)/t<-.9; // mais de 154°
 }
-// A*: menor tempo, respeitando mão única, conversões proibidas e sem meia-volta. O estado é (nó, de onde veio), porque o que se pode fazer depende da chegada
-function rtPath(a,b,nivel=0){
-  const heap=[],h=n=>rtM(n.p,b.p)/25,cost=new Map(),ini={n:a,p:null,de:null};
+// A*: menor tempo, respeitando mão única, conversões proibidas e sem meia-volta. O estado é (nó, de onde veio), porque o que se pode fazer depende da chegada.
+// inicios: [{n,p,c}] estados de partida; fins: nó -> [{b,c}] trechos em que o destino fica (anda-se de n rumo a b por mais c segundos)
+function rtBusca(inicios,fins,alvo,nivel){
+  const heap=[],h=n=>rtM(n.p,alvo)/25,cost=new Map();
   const push=x=>{let i=heap.push(x)-1;while(i){const j=(i-1)>>1;if(heap[j][0]<=heap[i][0])break;[heap[i],heap[j]]=[heap[j],heap[i]];i=j}};
   const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){let k=2*i+1;if(k>=heap.length)break;if(k+1<heap.length&&heap[k+1][0]<heap[k][0])k++;if(heap[i][0]<=heap[k][0])break;[heap[i],heap[k]]=[heap[k],heap[i]];i=k}}return top};
-  push([0,0,ini]);
+  for(const x of inicios)push([x.c+h(x.n),x.c,{n:x.n,p:x.p,de:null,ini:x}]);
   while(heap.length){
-    const [,c,st]=pop(),n=st.n;if(n===b){const out=[];for(let q=st;q;q=q.de)out.push(q.n.p);return out.reverse()}
-    if(st.p&&c>cost.get(n).get(st.p))continue;
+    const [,c,st]=pop();if(st.fim)return st;
+    const n=st.n;if(st.p&&cost.has(n)&&c>cost.get(n).get(st.p))continue;
+    for(const f of fins.get(n)||[])if(!(nivel<1&&f.b===st.p)&&!(nivel<2&&f.b&&rtProibido(st.p,n,f.b)))push([c+f.c,c+f.c,{fim:f,de:st}]);
     for(const [m,w] of n.e){
       if(nivel<1&&(m===st.p||rtBico(st.p,n,m)))continue; // nem voltar pela mesma rua: o app não manda entrar numa ponta só para virar
       if(nivel<2&&rtProibido(st.p,n,m))continue;
-      let por=cost.get(m);if(!por)cost.set(m,por=new Map());const nc=c+w;if(por.has(n)&&nc>=por.get(n))continue;
+      // conversão em cruzamento custa tempo (a da esquerda mais): evita o ziguezague que "economiza" poucos metros
+      let custo=w;if(st.p&&n.v.size>2){const g=((rtRumo(n,m)-rtRumo(st.p,n))%360+540)%360-180;if(Math.abs(g)>45)custo+=g>0?9:5}
+      let por=cost.get(m);if(!por)cost.set(m,por=new Map());const nc=c+custo;if(por.has(n)&&nc>=por.get(n))continue;
       por.set(n,nc);push([nc+h(m),nc,{n:m,p:n,de:st}]);
     }
   }
   // sem caminho: primeiro libera a meia-volta; só em último caso ignora as proibições (o mapa pode estar errado naquele ponto)
-  return nivel<2?rtPath(a,b,nivel+1):null;
+  return nivel<2?rtBusca(inicios,fins,alvo,nivel+1):null;
+}
+const rtTrilha=st=>{const out=[];for(let q=st;q;q=q.de)out.push(q.n.p);return out.reverse()};
+function rtPath(a,b,nivel=0){const st=rtBusca([{n:a,p:null,c:0}],new Map([[b,[{b:null,c:0}]]]),b.p,nivel);return st&&rtTrilha(st.de)}
+// trechos de rua junto de um ponto (cada mão é um trecho): quanto do trecho já passou (t), a distância (d) e o ponto no eixo (q)
+function rtTrechos(g,p,raio=300,folga=25){
+  const out=[],kx=111320*Math.cos(p[0]*Math.PI/180),ky=110540;
+  for(const n of g.nodes){if(Math.abs(n.p[0]-p[0])>.008||Math.abs(n.p[1]-p[1])>.008)continue;
+    for(const [m,w] of n.e){const ax=(n.p[1]-p[1])*kx,ay=(n.p[0]-p[0])*ky,dx=(m.p[1]-n.p[1])*kx,dy=(m.p[0]-n.p[0])*ky,q=dx*dx+dy*dy;
+      const t=q?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/q)):0,d=Math.hypot(ax+dx*t,ay+dy*t);
+      if(d<=raio)out.push({a:n,b:m,w,t,d,q:[n.p[0]+(m.p[0]-n.p[0])*t,n.p[1]+(m.p[1]-n.p[1])*t]})}}
+  out.sort((a,b)=>a.d-b.d);return out.filter(x=>x.d<=out[0].d+folga).slice(0,12);
+}
+// caminho mais rápido entre dois pontos quaisquer. head (graus da bússola, se o carro anda) desencoraja sair para trás
+function rtRota(g,de,para,head){
+  const ida=rtTrechos(g,de),fim=rtTrechos(g,para,300,6); // o destino é o que foi pedido: não vale parar numa rua vizinhaif(!ida.length||!fim.length)return null;
+  const inicios=ida.map(x=>({n:x.b,p:x.a,q:x.q,c:(1-x.t)*x.w+x.d/4+(Number.isFinite(head)&&rtAng(90-head,rtRumo(x.a,x.b))>100?90:0)})),fins=new Map();
+  for(const x of fim){if(!fins.has(x.a))fins.set(x.a,[]);fins.get(x.a).push({b:x.b,q:x.q,c:x.t*x.w+x.d})}
+  const st=rtBusca(inicios,fins,para,0);if(!st)return null;
+  let q=st.de;while(q.de)q=q.de;
+  const nos=rtTrilha(st.de);return [q.ini.q,...nos,st.fim.q].filter((v,i,a)=>!i||rtM(v,a[i-1])>.5);
 }
 const rtLine=()=>RT.legs.flat();
 const rtKm=line=>line.reduce((s,p,i)=>i?s+rtM(line[i-1],p):0,0)/1000;
@@ -2274,10 +2298,10 @@ async function addrRoute(hit,typed){
   try{
     const from=await myPosition();if(!from)throw new Error('Sem a sua posição. Libere a localização e tente de novo.');
     await new Promise(r=>setTimeout(r,30)); // deixa o aviso aparecer antes da conta
-    const g=await rtGraph([from,hit.to],90),s=rtSnap(g,from),d=rtSnap(g,hit.to);
-    if(!s)throw new Error('Não há rua gravada perto de onde você está.');
-    const path=d&&rtPath(s,d);if(!path)throw new Error('Não achei caminho até essa rua.');
-    ADDR.busy=false;await rtOpen({pts:[s.p,d.p],leg:path,name:hit.name.slice(0,30),addr:String(typed||hit.name).slice(0,80)});
+    const g=await rtGraph([from,hit.to],90);
+    if(!rtTrechos(g,from).length)throw new Error('Não há rua gravada perto de onde você está.');
+    const path=rtRota(g,from,hit.to,ta.speed>=8?ta.head:NaN);if(!path||path.length<2)throw new Error('Não achei caminho até essa rua.');
+    ADDR.busy=false;await rtOpen({pts:[path[0],path[path.length-1]],leg:path,name:hit.name.slice(0,30),addr:String(typed||hit.name).slice(0,80)});
   }catch(e){ADDR.busy=false;addrStatus(e.message||'Não foi possível calcular.')}
 }
 async function rtOpen(preset){
@@ -2332,20 +2356,9 @@ async function navRecalc(fix){
     const from=[fix.lat,fix.lon],fim=r.line[r.line.length-1];let to=fim,resto=[];
     // destino longe: recalcula até um ponto do caminho original uns 8 km à frente e mantém o restante
     if(rtM(from,fim)>35000){let j=0;r.line.forEach((q,i)=>{if(rtM(from,q)<rtM(from,r.line[j]))j=i});for(let m=0;j<r.line.length-1&&m<8000;j++)m+=rtM(r.line[j],r.line[j+1]);to=r.line[j];resto=r.line.slice(j+1)}
-    const h=Number.isFinite(ta.head)?ta.head*Math.PI/180:null;
-    // parte de um ponto um pouco à frente, para não mandar você voltar de ré
-    const ahead=h===null?from:[from[0]+Math.cos(h)*40/110540,from[1]+Math.sin(h)*40/(111320*Math.cos(from[0]*Math.PI/180))];
-    const g=await rtGraph([from,to],90),d=rtSnap(g,to);if(!d)throw new Error('não há rua gravada no destino.');
-    // o ponto mais próximo pode ser um trecho sem saída para o destino: tenta os seguintes, até 400 m
-    const perto=g.nodes.filter(n=>Math.abs(n.p[0]-from[0])<.004&&rtM(from,n.p)<400).sort((a,b)=>rtM(ahead,a.p)-rtM(ahead,b.p));
-    let path=null,usados=[];
-    for(const s of perto){
-      if(usados.length>=6)break;if(usados.some(u=>rtM(u.p,s.p)<60))continue;usados.push(s);
-      const todas=s.e,frente=h===null?todas:todas.filter(([n])=>Math.cos(Math.atan2((n.p[1]-s.p[1])*Math.cos(s.p[0]*Math.PI/180),n.p[0]-s.p[0])-h)>=-.5);
-      if(frente.length){s.e=frente;path=rtPath(s,d);s.e=todas}
-      if(!path)path=rtPath(s,d);
-      if(path)break;
-    }
+    const g=await rtGraph([from,to],90);if(!rtTrechos(g,to).length)throw new Error('não há rua gravada no destino.');
+    // sai do trecho em que o carro está, no rumo dele, pelo caminho de menor tempo (voltar só se compensar)
+    const path=rtRota(g,from,to,ta.head);
     if(NAV.r!==r)return;if(!path)throw new Error('não achei caminho a partir daqui.');
     const line=[from,...path,...resto];NAV.r={...r,line,km:Math.round(rtKm(line)*10)/10};NAV.off=0;NAV.state='';NAV.left=NAV.r.km*1000;navDraw();navPrep(NAV.r);navUi();navSpeak('recalc');
     notify('Rota recalculada até o destino.');
