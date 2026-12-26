@@ -107,5 +107,25 @@ async function toque(e){
   else if(k.sensApaga){if(b.dataset.certo){await banco(o=>o.delete(+k.sensApaga),'readwrite');lista()}else{b.dataset.certo='1';b.textContent='Apagar mesmo?';setTimeout(()=>{if(b.isConnected){delete b.dataset.certo;b.textContent='Apagar'}},4000)}}
 }
 document.addEventListener('click',e=>{if(e.target.closest('[data-sens-abre]'))abre()});
-window.GFSensores={analisa,palpite,apagaTudo:()=>banco(o=>o.clear(),'readwrite').catch(()=>{})};
+// ---- durante o trajeto: o celular está imóvel? (4.22.0) ----
+// Limite provisório e apertado de propósito: celular apoiado, sem vibração nem giro. Na mão, no bolso ou num veículo ele não vale,
+// e o app segue só com o GPS, como antes. Os limites definitivos saem das gravações do diagnóstico.
+const IMOVEL_RMS=.08,IMOVEL_GIRO=2.5,IMOVEL_MS=3000,V={ouve:null,q:[],agitado:0,ultimo:0};
+function vigiaMov(e){
+  const a=e.accelerationIncludingGravity;if(!a||a.x===null)return;const t=performance.now();if(t-V.ultimo<MINIMO)return;
+  if(t-V.ultimo>1000){V.q=[];V.agitado=t} // o sensor parou um tempo: recomeça a contar
+  V.ultimo=t;const r=e.rotationRate||{};V.q.push([t,Math.hypot(a.x,a.y,a.z),Math.hypot(r.alpha||0,r.beta||0,r.gamma||0)]);while(V.q.length&&t-V.q[0][0]>1500)V.q.shift();
+  if(V.q.length<10)return;const n=V.q.length,m=V.q.reduce((s,x)=>s+x[1],0)/n,rms=Math.sqrt(V.q.reduce((s,x)=>s+(x[1]-m)**2,0)/n),giro=V.q.reduce((s,x)=>s+x[2],0)/n;
+  if(rms>IMOVEL_RMS||giro>IMOVEL_GIRO)V.agitado=t;
+}
+// liga no toque de "Iniciar" (o navegador só pede a permissão a partir de um toque) e desliga no fim do trajeto
+async function vigia(on){
+  if(!on){if(V.ouve){removeEventListener('devicemotion',V.ouve);V.ouve=null}return}
+  if(!('DeviceMotionEvent' in window)||V.ouve)return;
+  if(typeof DeviceMotionEvent.requestPermission==='function')try{if(await DeviceMotionEvent.requestPermission()!=='granted')return}catch(e){return}
+  V.q=[];V.ultimo=0;V.agitado=performance.now();V.ouve=vigiaMov;addEventListener('devicemotion',V.ouve);
+}
+// null: sem leitura do sensor; true: imóvel há pelo menos 3 s
+const imovel=()=>{const t=performance.now();return !V.ouve||!V.ultimo||t-V.ultimo>1000?null:t-V.agitado>=IMOVEL_MS};
+window.GFSensores={analisa,palpite,vigia,imovel,apagaTudo:()=>banco(o=>o.clear(),'readwrite').catch(()=>{})};
 })();

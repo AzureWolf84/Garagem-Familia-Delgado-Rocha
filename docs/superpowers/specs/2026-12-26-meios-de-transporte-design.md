@@ -69,3 +69,9 @@ Veículos já cadastrados viram "carro" automaticamente. O backup antigo continu
 
 ## A cargo de quem constrói
 Formato da gravação do diagnóstico, filtros do sinal, limiares finais e arte dos desenhos.
+
+## Etapa 2a (4.22.0), feita antes da calibração
+- Durante o trajeto, com o celular imóvel (variação da aceleração abaixo de 0,08 m/s² e giro abaixo de 2,5°/s por 3 s), o carro não se mexe.
+- Qualquer vibração solta. Mesmo quieto, um afastamento consistente do GPS também solta.
+- Limites provisórios, a confirmar com as gravações. Não cobre o celular na mão ou no bolso.
+- Ainda não separa trechos a pé, não altera recordes nem odômetro.

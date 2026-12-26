@@ -690,11 +690,22 @@ function knownPlaces(){const seen=new Map();[...timedRuns()].sort((a,b)=>String(
 // --- distância pelo GPS (fica no aparelho; nada é enviado) ---
 function haversine(a,b){const R=6371000,r=x=>x*Math.PI/180;const dLat=r(b.lat-a.lat),dLon=r(b.lon-a.lon);const h=Math.sin(dLat/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 function gpsReset(){ta.gps={status:'off',meters:0,anchor:null,lastTs:0,acc:null,fixes:0,gapMs:0,gaps:0,error:'',raw:[]}}
+// 4.22.0: celular imóvel, carro imóvel. Dentro de casa o GPS passeia dezenas de metros e inventa velocidade; o acelerômetro desempata.
+// Só trava com o sensor quieto, e solta na hora em que ele mexe. Se mesmo quieto o GPS se afastar de modo consistente, o GPS vence.
+function seImovel(g,fix,c){
+  const S=window.GFSensores;if(!S||S.imovel()!==true){g.preso=null;g.fuga=[];return [fix,c]}
+  if(!g.preso){g.preso=g.anchor||fix;g.fuga=[]}
+  const P=g.preso,d=haversine(P,fix),f=g.fuga,ult=f[f.length-1];
+  if(d<Math.max(60,fix.acc*3)||ult&&d<=ult)f.length=0;else f.push(d);
+  if(f.length>=3){g.preso=null;g.fuga=[];return [fix,c]}
+  return [{...fix,lat:P.lat,lon:P.lon,head:NaN},{speed:0,heading:null,accuracy:c.accuracy}];
+}
 function gpsOnPos(p){
   const g=ta.gps;if(!g||ta.state!=='running')return;
-  const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now(),head:Number.isFinite(c.heading)&&c.speed>2?c.heading:NaN};
+  let c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now(),head:Number.isFinite(c.heading)&&c.speed>2?c.heading:NaN};
   g.acc=c.accuracy;g.status='on';
   if(!(c.accuracy<=50)){g.status='weak';updateTaView();return}           // precisão ruim: ignora o ponto
+  [fix,c]=seImovel(g,fix,c);
   g.fixes++;taMapFix(fix);if(!ta.map)navFix(fix);limitOnFix(fix);speedOnFix(fix,c);radarOnFix(fix);if(Date.now()-(ta.ghostEval||0)>4000){ta.ghostEval=Date.now();evalGhosts(fix)}
   if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000),(currentLimit()||{}).value||0,0];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
   const dt=(fix.ts-g.lastTs)/1000;
@@ -707,8 +718,8 @@ function gpsOnPos(p){
   updateTaView();
 }
 function gpsOnErr(e){const g=ta.gps;if(!g)return;g.status=e&&e.code===1?'denied':'error';g.error=e&&e.code===1?'permissão negada':e&&e.code===3?'sem sinal':'indisponível';updateTaView()}
-function gpsStart(){gpsReset();if(!('geolocation' in navigator)){ta.gps.status='error';ta.gps.error='não suportado';return}ta.gps.status='wait';try{ta.watch=navigator.geolocation.watchPosition(gpsOnPos,gpsOnErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000})}catch(e){gpsOnErr(e)}}
-function gpsStop(){if(ta.watch!==null&&navigator.geolocation){try{navigator.geolocation.clearWatch(ta.watch)}catch(e){}}ta.watch=null}
+function gpsStart(){gpsReset();if(window.GFSensores)GFSensores.vigia(true);if(!('geolocation' in navigator)){ta.gps.status='error';ta.gps.error='não suportado';return}ta.gps.status='wait';try{ta.watch=navigator.geolocation.watchPosition(gpsOnPos,gpsOnErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000})}catch(e){gpsOnErr(e)}}
+function gpsStop(){if(window.GFSensores)GFSensores.vigia(false);if(ta.watch!==null&&navigator.geolocation){try{navigator.geolocation.clearWatch(ta.watch)}catch(e){}}ta.watch=null}
 
 // --- trilha gravada (3.5.0): simplificação e desenho local, sem internet (opção A) ---
 function sanitizeTimedRuns(a){
@@ -1457,7 +1468,7 @@ function updateGauge(force){
   $('#gMax').textContent=mx>0?`MAX ${Math.round(mx)}`:'MAX --';
   const g=ta.gps,acc=g&&g.acc,bars=Number.isFinite(acc)?(acc<=8?4:acc<=15?3:acc<=30?2:1):0;
   $$('#taCompass .cp-bars rect').forEach((r,i)=>r.classList.toggle('on',i<bars));
-  if($('#gGpsTxt'))$('#gGpsTxt').textContent=g&&g.status==='denied'?'NEGADO':'';
+  if($('#gGpsTxt'))$('#gGpsTxt').textContent=g&&g.status==='denied'?'NEGADO':g&&g.preso?'PARADO':'';
   if($('#gHeading'))$('#gHeading').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
   $('#gLimitTxt').textContent=lim?String(lim.value):'--';
   $('#gLimitSrc').textContent=lim?({osm:'OSM',ctb:'ESTIMADO',manual:'MANUAL',radar:'RADAR'}[lim.src]||''):limitStatusText();
