@@ -477,7 +477,10 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const ox=(c.lng-v.c[0])*v.kx-Math.sin(b)*d*Math.sin(pi),oy=(c.lat-v.c[1])*v.ky-Math.cos(b)*d*Math.sin(pi),olho=[ox,oy,d*Math.cos(pi)+(cam&&cam.visto||0)];
     const fator=Math.max(.25,Math.min(1.2,2**(m.getZoom()-18))).toFixed(2);
     // o seu carro nunca fica menor que 38 px; os outros ganham a mesma ampliação, para todos continuarem na mesma proporção
+    // com a câmera inclinada, o que está atrás dela ou a mais de 450 m não é desenhado: a projeção jogava carros e placas no céu
+    const baixa=m.getPitch()>=50,kx=mLon(c.lat),longe=(r,q)=>{const x=(q.lng-c.lng)*kx,y=(q.lat-c.lat)*M_LAT,fora=baixa&&(Math.hypot(x,y)>450||x*Math.sin(b)+y*Math.cos(b)+d*Math.sin(pi)<=4);if(fora!==!!r.fora){r.fora=fora;r.box.classList.toggle('longe',fora);if(r.pe&&fora)r.pe.hidden=true}return fora};
     for(const r of [...marks.values()].sort((a,b)=>(b.meu?1:0)-(a.meu?1:0))){
+      if(longe(r,r.mk.getLngLat()))continue;
       if(!r.vol){
         if(r.cura&&r.k!==fator){r.k=fator;r.cura.style.scale=fator}
         const q=r.mk.getLngLat(),alt=cam&&cam.visto||0,moeda=r.moeda,graus=moeda?+moeda.dataset.g:NaN,chao=r.cura||moeda?elev.altura(q.lng,q.lat,graus):0;
@@ -511,7 +514,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   // com a câmera inclinada, o carro que tem vistas vira um desenho em pé, escolhido pelo ângulo entre o rumo dele e o da câmera
   function vista(r,ll,meu){
     const id=r.id,dados=id&&VISTAS[id[1]],sc=r.sc,pitch=m.getPitch();
-    const folha=dados&&pitch>=50&&!r.some&&!r.vol.hidden&&!(sc&&sc.hidden)&&pintado(id[1],+id[2]);
+    const folha=dados&&pitch>=50&&!r.some&&!r.fora&&!r.vol.hidden&&!(sc&&sc.hidden)&&pintado(id[1],+id[2]);
     r.box.classList.toggle('com-vista',!!folha);
     if(!folha){if(r.pe)r.pe.hidden=true;return}
     if(!r.pe){r.pe=document.createElement('canvas');r.pe.className='ta-vista';el.appendChild(r.pe)}
@@ -737,7 +740,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       }
       if(novo||detalhes){lift(r);reflete(r,l)}
       if(r.meu)meu=r;
-      if(hdOn&&r.moeda){const q=r.mk.getLngLat();if(r.some!==true)moedasHd.push({lng:q.lng,lat:q.lat,v:+r.moeda.textContent||10,raio:r.raioHd||1.8,h:r.h||0,f:(q.lng*1e4%3+3)%3})}
+      if(hdOn&&r.moeda){const q=r.mk.getLngLat();if(r.some!==true&&!r.fora)moedasHd.push({lng:q.lng,lat:q.lat,v:+r.moeda.textContent||10,raio:r.raioHd||1.8,h:r.h||0,f:(q.lng*1e4%3+3)%3})}
     });
     if(cid)cid.moedas(moedasHd);
     for(const [l,r] of marks)if(!seen.has(l))drop(l,r);
@@ -760,7 +763,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   function traseira(){
     const s=state(),on=s.cam==='pista'&&s.follow&&!livre&&!vis.giro&&m.getPitch()>=70;let meu=null; // 4.16.4: só de perto do chão
     for(const r of marks.values()){const g=r.box.querySelector('.gh.me');if(g)meu={r,g}}
-    if(meu&&meu.r.box.classList.contains('com-vista'))meu=null;
+    if(meu&&(meu.r.fora||meu.r.box.classList.contains('com-vista')))meu=null;
     for(const r of marks.values())r.box.style.visibility=on&&meu&&r===meu.r?'hidden':'';
     tras.hidden=!(on&&meu&&!meu.g.hidden);if(tras.hidden)return;
     const ll=meu.r.mk.getLngLat(),p=m.project(ll),br=m.getBearing()*Math.PI/180,a=m.project([ll.lng-Math.cos(br)*2/mLon(ll.lat),ll.lat+Math.sin(br)*2/M_LAT]),z=m.project([ll.lng+Math.cos(br)*2/mLon(ll.lat),ll.lat-Math.sin(br)*2/M_LAT]);
@@ -782,7 +785,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       // o carro, os dois lados dele e 15 m à frente; bem de cima, basta o carro aparecer
       const pontos=p>55&&!soCarro?[[x,y],[x+c*2.5,y-s*2.5],[x-c*2.5,y+s*2.5],[x+s*15,y+c*15]]:[[x,y]];
       return !pontos.some(q=>tapado(olho,q,v.l))};
-    if(parado){const g=GIROS.find(g=>livreDe(g,t.pitch))??GIROS.find(g=>livreDe(g,t.pitch,true));if(g!==undefined){ // sem ângulo com folga, basta o carro
+    if(parado){if(vis.alvo===t.pitch&&vis.pitch===t.pitch&&livreDe(vis.giro,t.pitch,vis.giro!==0))return vis;const g=GIROS.find(g=>livreDe(g,t.pitch))??GIROS.find(g=>livreDe(g,t.pitch,true));if(g!==undefined){ // sem ângulo com folga, basta o carro
       vis.giro=g;vis.pitch=t.pitch;vis.folga=agora;return vis}}
     vis.giro=0;let p=t.pitch;while(p>6&&!livreDe(0,p))p-=6;
     if(novo||p<=vis.pitch){vis.pitch=p;vis.folga=agora}else if(agora-vis.folga>1500)vis.pitch=p;
@@ -793,7 +796,11 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     gestos(!!s.parado&&!s.girado);
     const z=lmap.getZoom(),dz=z-zPlano;zPlano=z;
     if(livre){
-      if(!s.follow&&!s.geral&&s.parado){if(dz)m.easeTo({zoom:m.getZoom()+dz,duration:200});return} // os botões + e − continuam valendo
+      if(!s.follow&&!s.geral&&s.parado){
+        // o passeio pelo mapa fica perto do carro: longe dali não há cenário montado
+        if(q&&!tocando&&!m.isMoving()){const c=m.getCenter(),dx=(c.lng-q.lng)*mLon(q.lat),dy=(c.lat-q.lat)*M_LAT,d=Math.hypot(dx,dy),zmin=cam?cam.z-1.6:0;
+          if(d>260||m.getZoom()<zmin-.05||m.getPitch()>76.5){const k=d>250?250/d:1;m.easeTo({center:[q.lng+dx*k/mLon(q.lat),q.lat+dy*k/M_LAT],zoom:Math.max(m.getZoom(),zmin),pitch:Math.min(m.getPitch(),76),duration:300})}}
+        if(dz)m.easeTo({zoom:m.getZoom()+dz,duration:200});return} // os botões + e − continuam valendo
       livre=false;if(!s.follow&&!s.geral&&onVolta)onVolta(); // o carro andou: volta a seguir
       const c=m.getCenter();cam={lng:c.lng,lat:c.lat,z:m.getZoom(),b:m.getBearing(),pitch:m.getPitch(),top:m.getPadding().top/(el.clientHeight||1)};
     }

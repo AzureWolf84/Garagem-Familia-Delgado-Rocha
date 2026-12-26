@@ -132,3 +132,5 @@
 @keyframes egPulsa{to{scale:1.28}}
 #taCoins i{width:22px;height:22px;background:url(../tex/moedas.webp) 40% 0/600% 100%}
 @media (prefers-reduced-motion:reduce){.coin b,.eg-fx{animation:none}}
+/* 4.19.0: longe ou atrás da câmera */
+.ta-3d .longe{display:none!important}

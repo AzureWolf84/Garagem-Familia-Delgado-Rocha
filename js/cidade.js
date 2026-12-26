@@ -172,10 +172,10 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
     mistura(false);gl.depthFunc(gl.LESS);gl.bindTexture(gl.TEXTURE_2D_ARRAY,texT);
     let grade=false;for(const x of blocos.values()){if(!x)continue;usa(prog.pred,M,x.o);if(!grade){grade=true;gl.uniform4fv(prog.pred.u.uGrade,[5,6,7,8].flatMap(k=>{const f=Object.values(FACH).find(q=>q[0]===k);return [f[3],f[2],0,0]}))}pinta(x)}
     if(malha.base){
-      const o=malha.base.o;gl.enable(gl.POLYGON_OFFSET_FILL);usa(prog.chao,M,o);gl.polygonOffset(1,4);pinta(malha.asf);gl.polygonOffset(2,8);pinta(malha.cal);
-      if(malha.agua){usa(prog.agua,M,o);gl.polygonOffset(3,12);pinta(malha.agua);usa(prog.chao,M,o)}
-      gl.polygonOffset(4,16);pinta(malha.solo);gl.polygonOffset(5,20);pinta(malha.base);
-      mistura(true);usa(prog.tinta,M,o);gl.polygonOffset(0,0);pinta(malha.tinta);
+      const chao=(x,p=prog.chao)=>{if(x){usa(p,M,x.o);pinta(x)}};gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,4);chao(malha.asf);gl.polygonOffset(2,8);chao(malha.cal);
+      gl.polygonOffset(3,12);chao(malha.agua,prog.agua);
+      gl.polygonOffset(4,16);chao(malha.solo);gl.polygonOffset(5,20);chao(malha.base);
+      mistura(true);gl.polygonOffset(0,0);chao(malha.tinta,prog.tinta);
       if(nivel>1){ // sombra: o próprio prédio achatado no chão; a profundidade garante que cada ponto escurece uma vez só
         gl.enable(gl.BLEND);gl.depthMask(true);gl.polygonOffset(-1,-6);for(const x of blocos.values())if(x&&Math.hypot(...camDe(x.o).slice(0,2))<1500){usa(prog.som,M,x.o);pinta(x)}}
       gl.disable(gl.POLYGON_OFFSET_FILL);
@@ -221,8 +221,8 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
       const t=cortar(f,h.length?h:null),n=this.n;for(let k=0;k<f.length;k+=2)this.v.push(...vert(f[k],f[k+1]));for(const k of t)this.i.push(n+k);this.n+=f.length/2;return {f,t}}
     fecha(velha,tipo,o){return sobe(velha,tipo,new Float32Array(this.v),new Uint32Array(this.i),o)}}
   function* solo(o,L){ // chão geral, gramados, praias
-    const s=new Saco(),ag=new Saco(),ba=new Saco(),R=2600,kx=mLon(o[1]),z=[0,0,0,1],parques=[],esp=[];
-    ba.quad([-R,-R,...z],[R,-R,...z],[R,R,...z],[-R,R,...z]);
+    const s=new Saco(),ag=new Saco(),ba=new Saco(),R=2600,H=20000,kx=mLon(o[1]),z=[0,0,0,1],parques=[],esp=[];
+    ba.quad([-H,-H,...z],[H,-H,...z],[H,H,...z],[-H,H,...z]);
     for(const [sl,tipoDe] of [['water',()=>9],['landcover',p=>p.class==='sand'?3:/grass|farmland|wood|wetland/.test(p.class)?2:-1],['park',()=>2]])for(const f of m.querySourceFeatures('v',{sourceLayer:sl})){
       const t=tipoDe(f.properties);if(t<0||(t===9&&f.properties.brunnel==='tunnel'))continue;const g=f.geometry,ps=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
       yield;for(const p of ps){const an=p.map(r=>r.slice(0,-1).map(c=>[(c[0]-o[0])*kx,(c[1]-o[1])*M_LAT]));if(!an[0]||an[0].length<3)continue;
@@ -232,11 +232,16 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
         if(t===9)for(const q of an){let ac=0;for(let i=0;i<q.length;i++){const a=q[i],b=q[(i+1)%q.length],dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy);if(l<.5)continue;if((Math.abs(dx)<.05||Math.abs(dy)<.05)&&l>3||Math.min(Math.hypot(...a),Math.hypot(...b))>900){ac+=l;continue}
           esp.push([a,b,-dy/l,dx/l,ac,ac+l]);ac+=l}}}
     }
-    malha.solo=s.fecha(malha.solo,'chao',o);malha.agua=ag.fecha(malha.agua,'chao',o);malha.base=ba.fecha(malha.base,'chao',o);L.parques=parques;L.esp=esp;
+    L.novo.solo=s.fecha(null,'chao',o);L.novo.agua=ag.fecha(null,'chao',o);L.novo.base=ba.fecha(null,'chao',o);L.parques=parques;L.esp=esp;
+  }
+  function maisFinas(f){
+    let Z=0;for(const x of f)if(x._z>Z)Z=x._z;const tem=new Set();for(const x of f)if(x._z===Z)tem.add(x._x+'/'+x._y);
+    return f.filter(x=>{if(x._z===undefined||x._z===Z)return true;const l=linhas(x.geometry)[0];if(!l)return false;const [lng,lat]=l[l.length>>1],s=Math.sin(lat*Math.PI/180),n=2**Z;
+      return !tem.has(Math.floor((lng+180)/360*n)+'/'+Math.floor((.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n))});
   }
   function* vias(o,ruas,L){
     const kx=mLon(o[1]),fx=o[0]*ruas.kx,fy=o[1]*M_LAT,cel=30,chave=(x,y)=>x*1e7+y,R=1000,cal=new Saco(),asf=new Saco(),tin=new Saco(),visto=new Set();
-    const vias=m.querySourceFeatures('v',{sourceLayer:'transportation'});L.lados=[];
+    const vias=maisFinas(m.querySourceFeatures('v',{sourceLayer:'transportation'}));L.lados=[];
     const fita=(s,p,w,t)=>{ // faixa contínua com juntas preenchidas
       for(let i=1;i<p.length;i++){const [ax,ay]=p[i-1],[bx,by]=p[i],l=Math.hypot(bx-ax,by-ay);if(l<.05)continue;const nx=-(by-ay)/l*w,ny=(bx-ax)/l*w,k=(x,y,u)=>[x,y,u,0,w,t];
         s.quad(k(ax+nx,ay+ny,-w),k(ax-nx,ay-ny,w),k(bx-nx,by-ny,w),k(bx+nx,by+ny,-w));
@@ -301,7 +306,7 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
     for(const [{f,t},mata] of L.parques){yield;for(let i=0;i<t.length&&n<2200;i+=3){
       const a=[f[t[i]*2],f[t[i]*2+1]],b=[f[t[i+1]*2],f[t[i+1]*2+1]],c=[f[t[i+2]*2],f[t[i+2]*2+1]],area=Math.abs((b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]))/2,q=Math.min(400,area/(mata?90:420)),nq=Math.floor(q)+(sorte(a[0],b[1])<q%1?1:0);
       for(let k=0;k<nq;k++){let u=sorte(a[0]+k*3.1,c[1]),v=sorte(b[0]-k*1.7,a[1]);if(u+v>1){u=1-u;v=1-v}const x=a[0]+(b[0]-a[0])*u+(c[0]-a[0])*v,y=a[1]+(b[1]-a[1])*u+(c[1]-a[1])*v;if(Math.hypot(x,y)>480||!cabe(x,y,5)||naRua(x,y,1.5))continue;n++;poe(x,y,sorte(x,y)<praia*.5?MOB.palmeira:MOB.arvore,.8+u*.5,false,2.4)}}}
-    malha.mob=s.fecha(malha.mob,'mob',o);L.n=n;
+    L.novo.mob=s.fecha(null,'mob',o);L.n=n;
   }
   function bloco(k,feitos){ // prédios de um bloco: paredes com fachada e telhado
     if(!feitos||!feitos.length){solta(blocos.get(k));blocos.delete(k);return}
@@ -343,10 +348,10 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
     zera(){solta(disco);disco=null;for(const k in malha){solta(malha[k]);malha[k]=null}for(const x of blocos.values())solta(x);blocos.clear();if(gl&&!gl.isContextLost()){for(const k in prog||{})gl.deleteProgram(prog[k].p);gl.deleteTexture(texT);gl.deleteTexture(texM);gl.deleteTexture(texC)}prog=texT=texM=texC=null;pronto=false;feito=null;clearTimeout(fila);fila=null},
     // refaz o chão em etapas, uma por quadro ocioso, para não prender o movimento
     refaz(ruas,centro){
-      if(!prog||!ruas||!ruas.n||fila)return;const o=[centro[0],centro[1]],L={};
-      const obra=(function*(){yield* solo(o,L);yield;yield* vias(o,ruas,L);yield;yield* mobilia(o,ruas,L);yield;malha.cal=L.cal.fecha(malha.cal,'chao',o);malha.asf=L.asf.fecha(malha.asf,'chao',o);yield;malha.tinta=L.tinta.fecha(malha.tinta,'chao',o);m.triggerRepaint()})();
+      if(!prog||!ruas||!ruas.n)return;if(fila){this.prox=[ruas,centro];return}const o=[centro[0],centro[1]],L={};
+      const obra=(function*(){L.novo={};yield* solo(o,L);yield;yield* vias(o,ruas,L);yield;yield* mobilia(o,ruas,L);yield;L.novo.cal=L.cal.fecha(null,'chao',o);L.novo.asf=L.asf.fecha(null,'chao',o);yield;L.novo.tinta=L.tinta.fecha(null,'chao',o);for(const k in L.novo){solta(malha[k]);malha[k]=L.novo[k]}m.triggerRepaint()})();
       let pior=0,total=0;const roda=()=>{if(morto||!prog){fila=null;return}const a=performance.now();let fim;do fim=obra.next().done;while(!fim&&performance.now()-a<4);const t=performance.now()-a;pior=Math.max(pior,t);total+=t;
-        if(fim){fila=null;this.tempos=[+pior.toFixed(1),+total.toFixed(1)];this.arvores=L.n}else fila=setTimeout(roda,12)};fila=setTimeout(roda,0);
+        if(fim){fila=null;this.tempos=[+pior.toFixed(1),+total.toFixed(1)];this.arvores=L.n;const p=this.prox;if(p){this.prox=null;this.refaz(...p)}}else fila=setTimeout(roda,12)};fila=setTimeout(roda,0);
     },
     para(){morto=true;clearTimeout(fila);if(gl&&!gl.isContextLost()){vazio();for(const k in prog||{})gl.deleteProgram(prog[k].p);gl.deleteTexture(texT);gl.deleteTexture(texM);gl.deleteTexture(texC)}},
   };
