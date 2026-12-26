@@ -690,42 +690,11 @@ function knownPlaces(){const seen=new Map();[...timedRuns()].sort((a,b)=>String(
 // --- distância pelo GPS (fica no aparelho; nada é enviado) ---
 function haversine(a,b){const R=6371000,r=x=>x*Math.PI/180;const dLat=r(b.lat-a.lat),dLon=r(b.lon-a.lon);const h=Math.sin(dLat/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLon/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 function gpsReset(){ta.gps={status:'off',meters:0,anchor:null,lastTs:0,acc:null,fixes:0,gapMs:0,gaps:0,error:'',raw:[]}}
-// 4.16.7: com o carro parado (sobretudo dentro de casa) o GPS passeia dezenas de metros e inventa velocidade. O carro nasce
-// travado e só solta com deslocamento coerente: 4 leituras seguidas, com precisão de até 20 m, cada uma mais longe e no mesmo
-// rumo, somando 25 m ou o dobro da precisão. Volta a travar quando passa 10 s sem sair de um círculo de 20 m.
-const SOLTA_N=4,SOLTA_ACC=20,SOLTA_M=25,SOLTA_RUMO=35,TRAVA_MS=10000,TRAVA_R=20;
-function gpsParado(g,fix,c){
-  if(!g.parado&&!g.andando)g.parado=fix; // primeira leitura: parado até prova em contrário
-  if(g.andando){
-    const q=g.quieto=(g.quieto||[]).filter(x=>fix.ts-x.ts<=TRAVA_MS+2000);q.push(fix);
-    if(fix.ts-q[0].ts<TRAVA_MS)return [fix,c];
-    const lat=q.reduce((a,x)=>a+x.lat,0)/q.length,lon=q.reduce((a,x)=>a+x.lon,0)/q.length;
-    if(q.some(x=>haversine(x,{lat,lon})>TRAVA_R))return [fix,c];
-    g.andando=false;g.parado=fix;g.saida=[];
-  }else{
-    const P=g.parado;let s=g.saida||[];const d=haversine(P,fix);
-    if(!g.meters&&!s.length&&fix.acc<P.acc*.6){g.parado=fix;g.anchor=fix} // o sinal melhorou logo no começo: corrige o ponto de partida
-    else{
-      const ult=s[s.length-1],dif=ult?Math.abs(((bearing(P,fix)-bearing(P,ult)+540)%360)-180):0;
-      if(fix.acc>SOLTA_ACC||d<8)s=[];else if(ult&&(d<=haversine(P,ult)||dif>SOLTA_RUMO||fix.ts-ult.ts>5000))s=[fix];else s.push(fix);
-      g.saida=s;
-      // sinal ruim mas já muito longe (túnel, tela apagada): não dá para continuar dizendo que está parado
-      // céu aberto (até 8 m) e velocidade medida pelo próprio GPS: basta o segundo ponto, sem esperar os 25 m
-      const forte=s.length>=2&&fix.acc<=8&&c.speed>=3&&d>=12;
-      if(forte||(s.length>=SOLTA_N&&d>=Math.max(SOLTA_M,fix.acc*2))||d>=150){g.andando=true;g.quieto=[fix];g.saida=[];
-        ta.lastFixForSpeed=s[s.length-2]||null;ta.speed=NaN; // a velocidade sai do ponto anterior real, sem subir devagar a partir do zero
-        return [fix,c]}
-    }
-  }
-  const P=g.parado;
-  return [{...fix,lat:P.lat,lon:P.lon,head:NaN},{speed:0,heading:null,accuracy:c.accuracy}];
-}
 function gpsOnPos(p){
   const g=ta.gps;if(!g||ta.state!=='running')return;
-  let c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now(),head:Number.isFinite(c.heading)&&c.speed>2?c.heading:NaN};
+  const c=p.coords,fix={lat:c.latitude,lon:c.longitude,acc:c.accuracy,ts:p.timestamp||Date.now(),head:Number.isFinite(c.heading)&&c.speed>2?c.heading:NaN};
   g.acc=c.accuracy;g.status='on';
   if(!(c.accuracy<=50)){g.status='weak';updateTaView();return}           // precisão ruim: ignora o ponto
-  [fix,c]=gpsParado(g,fix,c);
   g.fixes++;taMapFix(fix);if(!ta.map)navFix(fix);limitOnFix(fix);speedOnFix(fix,c);radarOnFix(fix);if(Date.now()-(ta.ghostEval||0)>4000){ta.ghostEval=Date.now();evalGhosts(fix)}
   if(!g.anchor){g.anchor=fix;g.lastTs=fix.ts;const p0=[fix.lat,fix.lon,Math.max(0,(fix.ts-ta.startAt)/1000),(currentLimit()||{}).value||0,0];g.raw.push(p0);taMapTrackPoint(p0);updateTaView();return}
   const dt=(fix.ts-g.lastTs)/1000;
