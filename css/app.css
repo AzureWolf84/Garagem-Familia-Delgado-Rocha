@@ -1373,3 +1373,18 @@ path.eg-seta{stroke-dasharray:8 10;animation:egSeta .8s steps(1) infinite}
 #timeAttack[data-state="running"]:not([data-gauge="mini"]):not([data-map="off"]) .ta-stage .ta-gauge{left:calc(var(--u)*30 + env(safe-area-inset-left,0px));bottom:calc(var(--u)*var(--gb));width:calc(var(--u)*var(--gw));height:calc(var(--u)*var(--gw))}
 #timeAttack[data-state="running"]:not([data-gauge="mini"]):not([data-map="off"]) .ta-stage:not(.ta-land) .ta-gauge{left:calc(var(--u)*16)}
 #timeAttack[data-state="running"][data-map="on"][data-gauge="mini"] .ta-stage .ta-gauge{left:calc(var(--u)*24 + env(safe-area-inset-left,0px))}
+
+/* ===== 4.19.0: diagnóstico dos sensores ===== */
+#sens{position:fixed;inset:0;z-index:300;overflow-y:auto;background:var(--bg);color:var(--text)}#sens[hidden],#sensRun[hidden]{display:none}
+.sens-box{max-width:640px;margin:0 auto;padding:16px 16px calc(32px + env(safe-area-inset-bottom,0px))}
+.sens-box header{display:flex;align-items:center;justify-content:space-between;gap:12px}.sens-box h2{margin:0;font-size:22px}.sens-box h3{margin:20px 0 8px;font-size:15px}
+.sens-op{display:flex;flex-wrap:wrap;gap:8px}.sens-op button{min-height:44px;padding:0 14px;border:2px solid var(--line-strong);border-radius:12px;background:var(--surface);color:inherit;font:600 15px/1 inherit}
+.sens-op button[aria-pressed="true"]{border-color:var(--accent-text);background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--accent-text)}
+.sens-seg{margin:16px 0;padding:12px;border-radius:12px;background:var(--surface-2)}#sensIr{width:100%;min-height:52px;font-size:17px}#sensAviso{margin:12px 0 0;font-weight:700}
+#sensLista{list-style:none;margin:0;padding:0}#sensLista li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line-strong)}#sensLista small{display:block;margin-top:2px;color:var(--muted)}
+.sens-fim{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+/* gravando: tela preta, que gasta e esquenta menos */
+#sens.on{overflow:hidden}#sensRun{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;background:#000;color:#8fa3b8;text-align:center}
+#sensNum{font-size:min(28vw,40vh);line-height:1;font-variant-numeric:tabular-nums;color:#dfe9f5}#sensTxt{margin:0;min-height:2.6em;max-width:36ch;font-size:16px}
+#sensParar{position:relative;overflow:hidden;min-width:240px;min-height:64px;border:2px solid #ff5a4f;border-radius:16px;background:#1a0505;color:#ffd9d6;font:700 18px/1 inherit;touch-action:none;user-select:none}
+#sensParar span{position:relative}#sensParar::before{content:'';position:absolute;inset:0;background:#c8281e;transform:scaleX(0);transform-origin:left}#sensParar.seg::before{transform:scaleX(1);transition:transform 1.5s linear}
