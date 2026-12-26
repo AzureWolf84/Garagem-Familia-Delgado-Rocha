@@ -420,7 +420,7 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta-note{margin-top:18px;max-width:40ch;font-size:13px;line-height:1.4;color:#9fc3e4}
 .ta[data-state]:not([data-state="idle"]) .ta-note,.ta[data-map="on"] .ta-note{display:none}
 .ta-map{position:absolute;inset:0;z-index:0;display:none;background:#0b1622}
-.ta[data-map="on"] .ta-map{display:block}
+.ta[data-map="on"] .ta-map{display:block;touch-action:none}
 .ta-map.noite:not(.mv) .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.8)}
 .ta-map .leaflet-container{background:#0b1622;font:inherit}
 .ta-top,.ta-main,.ta-actions{position:relative;z-index:2}
@@ -1347,3 +1347,7 @@ path.eg-seta{stroke-dasharray:8 10;animation:egSeta .8s steps(1) infinite}
 #timeAttack[data-state="running"][data-map="on"] .ta-stage.ta-land .ta-texbtn.ta-texbtn:not([hidden]){right:calc(var(--u)*167 + env(safe-area-inset-right,0px))}
 #timeAttack[data-state="running"][data-map="on"][data-media="on"] .ta-stage.ta-land .ta-texbtn.ta-texbtn:not([hidden]){right:calc(var(--u)*260)}
 #timeAttack[data-state="running"][data-map="on"] .ta-stage:not(.ta-land) .ta-texbtn.ta-texbtn:not([hidden]){right:calc(var(--u)*167)}
+/* os vãos do painel de opções deixam o toque chegar ao mapa */
+.ta[data-map="on"] .ta-options,.ta[data-map="on"] .ta-opt-grid{pointer-events:none}
+.ta[data-map="on"] .ta-options>:not(.ta-opt-grid),.ta[data-map="on"] .ta-opt-grid>*{pointer-events:auto}
+.ta[data-map="on"] .ta-3d{touch-action:none}

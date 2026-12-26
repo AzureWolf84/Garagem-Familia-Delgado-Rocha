@@ -736,7 +736,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   }
   function camera(dt,meu){
     const s=state(),q=meu&&meu.mk.getLngLat(),p=s.follow&&q?[q.lat,q.lng]:s.pos,k=1-Math.pow(.02,dt); // aproxima suavemente, igual em qualquer taxa de quadros
-    gestos(!!s.parado);
+    gestos(!!s.parado&&!s.girado);
     const z=lmap.getZoom(),dz=z-zPlano;zPlano=z;
     if(livre){
       if(!s.follow&&!s.geral&&s.parado){if(dz)m.easeTo({zoom:m.getZoom()+dz,duration:200});return} // os botões + e − continuam valendo
@@ -794,6 +794,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const api={
     setNight(n){n=!!n;if(n===noite||dead)return;noite=n;el.style.background=ceu(n);m.setStyle(window.GFMap.style(n,true),{diff:false})},
     get ready(){return ready},map:m,carro:()=>euEm,
+    arrasta(dx,dy,dz){livre=true;m.panBy([-dx,-dy],{duration:0});if(dz)m.setZoom(m.getZoom()+dz)},
     stop(){if(dead)return;dead=true;clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const e of ['touchend','touchcancel','mouseup'])window.removeEventListener(e,soltou,{capture:true});for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},
   };
   return api;

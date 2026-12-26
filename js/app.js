@@ -788,7 +788,7 @@ function view3dApply(){
   if(!ta.map||viewPref()!=='3d'||Date.now()<V3.retryAt||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(V3.ctl)view3dOff();else view3dUi();return}
   if(V3.ctl){view3dUi();return}
   V3.ctl=window.GF3D.start(window.L,ta.map,{host:$('#taMap'),night:nightNow(),
-    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),fps:fpsPref(),parado:!(Number.isFinite(ta.speed)&&ta.speed>=8)&&!$('#timeAttack').classList.contains('ta-map-rot')}},
+    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),fps:fpsPref(),parado:!(Number.isFinite(ta.speed)&&ta.speed>=8),girado:$('#timeAttack').classList.contains('ta-map-rot')}},
     // toque no mapa 3D (só parado): a câmera fica onde você deixar até o alvo ser tocado ou o carro andar
     onLivre:()=>{setOverview(false,true);ta.follow=false;$('#taRecenter').hidden=false},
     onVolta:()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:false})},
@@ -1256,10 +1256,31 @@ function taMapLayout(){
   const rot=st.classList.contains('ta-rot-cw')||st.classList.contains('ta-rot-ccw');
   root.classList.toggle('ta-map-rot',rot&&!!ta.map);
   if(ta.map){
-    // com o desenho girado por CSS (iPhone), os gestos do Leaflet erram os eixos: usa só seguir + botões de zoom
+    // com o desenho girado por CSS, os gestos da biblioteca erram os eixos: desligam, e quem arrasta é taGestoGirado
+    taGestoGirado();
     ['dragging','touchZoom','doubleClickZoom','scrollWheelZoom','boxZoom'].forEach(h=>{if(ta.map[h])ta.map[h][rot?'disable':'enable']()});
     setTimeout(()=>{if(ta.map)ta.map.invalidateSize({animate:false})},60);
   }
+}
+// arrastar e pinçar com o desenho girado: converte o movimento do dedo na tela para os eixos do mapa (só com o carro parado)
+function taGestoGirado(){
+  const el=$('#taMap')&&$('#taMap').parentNode;if(!el||el.dataset.gesto)return;el.dataset.gesto='1'; // o mapa 3D é irmão do 2D: ouve no pai
+  const dedos=new Map();let andou=false,soma=0;
+  const vale=()=>$('#timeAttack').classList.contains('ta-map-rot')&&!(Number.isFinite(ta.speed)&&ta.speed>=8);
+  const medida=()=>{const p=[...dedos.values()];return p.length>1?{x:(p[0][0]+p[1][0])/2,y:(p[0][1]+p[1][1])/2,d:Math.hypot(p[0][0]-p[1][0],p[0][1]-p[1][1])}:{x:p[0][0],y:p[0][1],d:0}};
+  el.addEventListener('pointerdown',e=>{if(!vale()||dedos.size>1||!e.target.closest('#taMap,.ta-3d'))return;if(!dedos.size){andou=false;soma=0}dedos.set(e.pointerId,[e.clientX,e.clientY])},true);
+  window.addEventListener('pointermove',e=>{
+    if(!dedos.has(e.pointerId))return;
+    const a=medida();dedos.set(e.pointerId,[e.clientX,e.clientY]);const b=medida();
+    if(!vale()||!ta.map)return;
+    const sx=b.x-a.x,sy=b.y-a.y,z=a.d>20&&b.d>20?Math.log2(b.d/a.d):0;
+    soma+=Math.hypot(sx,sy)+Math.abs(z)*100;if(!andou&&soma<6)return; // um toque parado não solta a câmera
+    const cw=$('#taStage').classList.contains('ta-rot-cw'),dx=cw?sy:-sy,dy=cw?-sx:sx;
+    if(!andou){andou=true;setOverview(false,true);ta.follow=false;$('#taRecenter').hidden=false}
+    if(V3.ctl&&V3.ctl.ready)V3.ctl.arrasta(dx,dy,z);
+    else{ta.map.panBy([-dx,-dy],{animate:false});if(z)ta.map.setZoom(ta.map.getZoom()+z,{animate:false})}
+  },true);
+  for(const t of ['pointerup','pointercancel'])window.addEventListener(t,e=>dedos.delete(e.pointerId),true);
 }
 function taMapApplyUi(){
   const root=$('#timeAttack'),b=$('#taMapToggle');
