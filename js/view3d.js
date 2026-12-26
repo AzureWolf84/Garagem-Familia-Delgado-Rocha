@@ -209,9 +209,22 @@ function viasElevadas(m){
   let origem=null,feito=0,kx=1,pecas=[],tuneis=[],grade=new Map(),noite=false,trilhas=[],vez=0;
   const CEL=25,chave=(x,y)=>Math.floor(x/CEL)+','+Math.floor(y/CEL);
   const geo=(x,y)=>[origem[0]+x/kx,origem[1]+y/M_LAT];
-  // retângulo ao longo da peça: de "de" a "ate" metros para o lado, da base ao topo
-  const fatia=(q,de,ate,base,topo,cor)=>{const [ux,uy]=[q.ux,q.uy],a=q.len/2+.35,pt=(f,l)=>geo(q.x+ux*f+uy*l,q.y+uy*f-ux*l);
-    return {type:'Feature',properties:{b:+base.toFixed(2),t:+topo.toFixed(2),cor},geometry:{type:'Polygon',coordinates:[[pt(-a,de),pt(a,de),pt(a,ate),pt(-a,ate),pt(-a,de)]]}}};
+  // trecho da peça entre "de" e "ate" metros para o lado, da base ao topo. As pontas seguem o ângulo da junta (q.a e q.b),
+  // para a curva não abrir fresta nem um bloco passar por cima do outro
+  const fatia=(q,de,ate,base,topo,cor)=>{const h=q.len/2+.03,reto=[q.uy,-q.ux],p=(sinal,n,l)=>geo(q.x+q.ux*h*sinal+(n||reto)[0]*l,q.y+q.uy*h*sinal+(n||reto)[1]*l); // sem junta (o rastro): pontas retas
+    return {type:'Feature',properties:{b:+base.toFixed(2),t:+topo.toFixed(2),cor},geometry:{type:'Polygon',coordinates:[[p(-1,q.a,de),p(1,q.b,de),p(1,q.b,ate),p(-1,q.a,ate),p(-1,q.a,de)]]}}};
+  // cada bloco do mapa traz uma sobra além da própria borda: recortando na borda, os pedaços de blocos vizinhos se encontram sem repetir
+  function recorta(f,l){
+    if(f._z===undefined)return [l];const n=2**f._z,lat=y=>Math.atan(Math.sinh(Math.PI*(1-2*y/n)))*180/Math.PI;
+    const x0=f._x/n*360-180,x1=(f._x+1)/n*360-180,y0=lat(f._y+1),y1=lat(f._y),partes=[];let atual=null;
+    for(let i=1;i<l.length;i++){
+      const [ax,ay]=l[i-1],dx=l[i][0]-ax,dy=l[i][1]-ay;let t0=0,t1=1,fora=false;
+      for(const [p,q] of [[-dx,ax-x0],[dx,x1-ax],[-dy,ay-y0],[dy,y1-ay]]){if(!p){if(q<0){fora=true;break}continue}const t=q/p;if(p<0){if(t>t0)t0=t}else if(t<t1)t1=t}
+      if(fora||t0>=t1){atual=null;continue}
+      const de=[ax+dx*t0,ay+dy*t0],ate=[ax+dx*t1,ay+dy*t1];if(!atual||t0>0){atual=[de];partes.push(atual)}atual.push(ate);if(t1<1)atual=null;
+    }
+    return partes;
+  }
   const FONTES=['elev','elev-trilha'];
   function camadas(){
     for(const id of FONTES){
@@ -225,40 +238,57 @@ function viasElevadas(m){
     }
   }
   function levanta(){
-    const feats=m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],['motorway','trunk'],true,false]});
-    const pontes=[],vias=[];
+    let feats=m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],['motorway','trunk'],true,false]});
+    let Z=0;for(const f of feats)if(f._z>Z)Z=f._z;feats=feats.filter(f=>f._z===undefined||f._z===Z); // blocos de longe repetem a via, mais tortos
     tuneis=[];
     for(const f of m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['all',['==',['get','brunnel'],'tunnel'],['match',['get','class'],['motorway','trunk','primary','secondary','tertiary','minor','service'],true,false]]})){
       const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
       for(const l of ls)for(let i=1;i<l.length;i++)tuneis.push([(l[i-1][0]-origem[0])*kx,(l[i-1][1]-origem[1])*M_LAT,(l[i][0]-origem[0])*kx,(l[i][1]-origem[1])*M_LAT]);
     }
+    // rede: pontos a menos de 1,5 m são o mesmo ponto; cada trecho liga dois pontos
+    const nos=[],casa=new Map(),arestas=new Map();
+    const no=(x,y)=>{const i=Math.round(x/1.5),j=Math.round(y/1.5);for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(const k of casa.get((i+a)+','+(j+b))||[])if(Math.hypot(nos[k].x-x,nos[k].y-y)<1.5)return k;
+      const k=nos.push({x,y,d:1e9,v:[]})-1,c=i+','+j;(casa.get(c)||casa.set(c,[]).get(c)).push(k);return k};
     for(const f of feats){
-      const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[],ponte=f.properties.brunnel==='bridge';
       if(f.properties.brunnel==='tunnel')continue;
-      for(const l of ls)for(let i=1;i<l.length;i++){
-        const ax=(l[i-1][0]-origem[0])*kx,ay=(l[i-1][1]-origem[1])*M_LAT,bx=(l[i][0]-origem[0])*kx,by=(l[i][1]-origem[1])*M_LAT,len=Math.hypot(bx-ax,by-ay);
-        if(len<.5||Math.min(Math.abs(ax),Math.abs(bx))>ELEV.raio||Math.min(Math.abs(ay),Math.abs(by))>ELEV.raio)continue;
-        const s={ax,ay,len,ux:(bx-ax)/len,uy:(by-ay)/len,ponte,larg:ELEV.largura[f.properties.class]};(ponte?pontes:vias).push(s);
+      const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[],ponte=f.properties.brunnel==='bridge';
+      const larg=+f.properties.ramp===1?7:ELEV.largura[f.properties.class],mao=f.properties.class==='motorway'||f.properties.oneway!=null&&+f.properties.oneway!==0;
+      for(const linha of ls)for(const l of recorta(f,linha))for(let i=1;i<l.length;i++){
+        const ax=(l[i-1][0]-origem[0])*kx,ay=(l[i-1][1]-origem[1])*M_LAT,bx=(l[i][0]-origem[0])*kx,by=(l[i][1]-origem[1])*M_LAT;
+        if(Math.min(Math.abs(ax),Math.abs(bx))>ELEV.raio||Math.min(Math.abs(ay),Math.abs(by))>ELEV.raio)continue;
+        const a=no(ax,ay),b=no(bx,by);if(a===b)continue;const k=a<b?a+'_'+b:b+'_'+a,velha=arestas.get(k);
+        if(velha){velha.ponte=velha.ponte||ponte;continue}
+        const e={a,b,len:Math.hypot(nos[b].x-nos[a].x,nos[b].y-nos[a].y),ponte,larg,mao};arestas.set(k,e);nos[a].v.push(e);nos[b].v.push(e);
       }
     }
-    pecas=[];grade=new Map();const vistas=new Set();
-    const suave=t=>t*t*(3-2*t);
-    for(const s of pontes.concat(vias)){ // as pontes primeiro: na repetição entre blocos do mapa, vale o trecho em viaduto
-      const n=Math.ceil(s.len/ELEV.passo),len=s.len/n;
+    // distância de cada ponto até o viaduto, andando pela própria via: a altura desce por igual, sem degraus
+    const fila=[];for(const e of arestas.values())if(e.ponte)for(const k of [e.a,e.b])if(nos[k].d){nos[k].d=0;fila.push(k)}
+    while(fila.length){const k=fila.shift();for(const e of nos[k].v){const o=e.a===k?e.b:e.a,d=nos[k].d+e.len;if(d<nos[o].d-.01&&d<ELEV.rampa){nos[o].d=d;fila.push(o)}}}
+    const suave=t=>t*t*(3-2*t),alt=d=>d<ELEV.rampa?ELEV.alto*suave(1-d/ELEV.rampa):0;
+    // lado direito de um trecho, na direção a -> b, e a junta com o trecho vizinho que continua mais reto
+    const rumo=(e,de)=>{const p=nos[de],q=nos[e.a===de?e.b:e.a];return [(q.x-p.x)/e.len,(q.y-p.y)/e.len]};
+    const junta=(e,k)=>{const [ix,iy]=rumo(e,e.a===k?e.b:e.a); // direção de quem chega neste ponto por este trecho
+      let melhor=null,c=.5;for(const o of nos[k].v){if(o===e)continue;const [ox,oy]=rumo(o,k),dot=ix*ox+iy*oy;if(dot>c){c=dot;melhor=[ox,oy]}}
+      const seg=[(nos[e.b].x-nos[e.a].x)/e.len,(nos[e.b].y-nos[e.a].y)/e.len],n=[seg[1],-seg[0]];if(!melhor)return n;
+      const s2=e.b===k?melhor:[-melhor[0],-melhor[1]],n2=[s2[1],-s2[0]];let mx=n[0]+n2[0],my=n[1]+n2[1];const L=Math.hypot(mx,my);if(L<.5)return n;mx/=L;my/=L;const esc=1/Math.max(.6,mx*n[0]+my*n[1]);return [mx*esc,my*esc]};
+    pecas=[];grade=new Map();
+    for(const e of arestas.values()){
+      const p=nos[e.a],q=nos[e.b],ux=(q.x-p.x)/e.len,uy=(q.y-p.y)/e.len,n=Math.ceil(e.len/ELEV.passo),len=e.len/n,ja=junta(e,e.a),jb=junta(e,e.b),reto=[uy,-ux];
       for(let k=0;k<n;k++){
-        const x=s.ax+s.ux*len*(k+.5),y=s.ay+s.uy*len*(k+.5),id=Math.round(x/2.5)+','+Math.round(y/2.5)+','+Math.round(Math.abs(s.ux)*4);
-        if(vistas.has(id))continue;
-        let h=s.ponte?ELEV.alto:0;
-        if(!s.ponte)for(const b of pontes){ // distância até o viaduto seguindo a mesma pista
-          if(Math.abs(s.ux*b.ux+s.uy*b.uy)<.94)continue;
-          const dx=x-b.ax,dy=y-b.ay,ao=dx*b.ux+dy*b.uy,lado=Math.abs(dx*b.uy-dy*b.ux),fora=ao<0?-ao:Math.max(0,ao-b.len);
-          if(fora<ELEV.rampa&&lado<5+fora*.08)h=Math.max(h,ELEV.alto*suave(1-fora/ELEV.rampa));
-        }
-        if(h<.2)continue;
-        vistas.add(id);const q={x,y,len,ux:s.ux,uy:s.uy,h,ponte:s.ponte,larg:s.larg,i:Math.floor((x*s.ux+y*s.uy)/8)};pecas.push(q);
-        const c=chave(x,y);(grade.get(c)||grade.set(c,[]).get(c)).push(q);
+        const s=len*(k+.5),h=e.ponte?ELEV.alto:alt(Math.min(p.d+s,q.d+e.len-s));if(h<.2)continue;
+        const x=p.x+ux*s,y=p.y+uy*s,pc={x,y,len,ux,uy,h,ponte:e.ponte,larg:e.larg,mao:e.mao,i:Math.floor((x*ux+y*uy)/8),a:k?reto:ja,b:k<n-1?reto:jb,e};pecas.push(pc);
+        const c=chave(x,y);(grade.get(c)||grade.set(c,[]).get(c)).push(pc);
       }
     }
+  }
+  // a beirada desta peça cai dentro de outra pista na mesma altura? então não leva mureta nem linha ali
+  function invade(q,l){
+    const x=q.x+q.uy*l,y=q.y-q.ux*l,i=Math.floor(x/CEL),j=Math.floor(y/CEL);
+    for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++)for(const o of grade.get(a+','+b)||[]){
+      if(o.e===q.e||Math.abs(o.h-q.h)>1.2||Math.abs(q.ux*o.ux+q.uy*o.uy)<.8)continue;
+      const dx=x-o.x,dy=y-o.y;if(Math.abs(dx*o.ux+dy*o.uy)<=o.len/2+.1&&Math.abs(dx*o.uy-dy*o.ux)<o.larg/2-.7)return true;
+    }
+    return false;
   }
   function desenha(){
     const c=noite?{asfalto:'#242a3b',talude:'#1b3124',talude2:'#17291e',sombra:'#04060c',mureta:'#4a5c8a',borda:'#c9d6ff',meio:'#d9b23c',baixo:'#161c2c'}:{asfalto:'#5f6166',talude:'#6f9a52',talude2:'#5f8a45',sombra:'#3c3b38',mureta:'#c9c4b8',borda:'#f4f4ee',meio:'#f2c230',baixo:'#8d8a84'};
@@ -270,9 +300,11 @@ function viasElevadas(m){
         const topo=Math.max(.05,h-.5);
         f.push(fatia(q,-w-2.2,w+2.2,0,topo*.34,c.talude),fatia(q,-w-1.4,w+1.4,topo*.34,topo*.67,c.talude2),fatia(q,-w-.7,w+.7,topo*.67,topo,c.talude),fatia(q,-w,w,topo,h,c.asfalto));
       }
-      if(h>1)f.push(fatia(q,-w-.1,-w+.4,h,h+1,c.mureta),fatia(q,w-.4,w+.1,h,h+1,c.mureta));
-      f.push(fatia(q,-w+.8,-w+1.1,h,h+.03,c.borda),fatia(q,w-1.1,w-.8,h,h+.03,c.borda));
-      if(q.i%2===0)f.push(fatia(q,-.15,.15,h,h+.03,c.meio));
+      for(const lado of [-1,1]){if(invade(q,lado*w))continue;
+        if(h>1)f.push(fatia(q,lado<0?-w-.1:w-.4,lado<0?-w+.4:w+.1,h,h+1,c.mureta));
+        f.push(fatia(q,lado<0?-w+.8:w-1.1,lado<0?-w+1.1:w-.8,h,h+.03,c.borda))}
+      // mão única: duas divisórias brancas, como no chão; mão dupla: eixo amarelo
+      if(q.i%2===0){if(q.mao&&w>4)f.push(fatia(q,-w/3-.12,-w/3+.12,h,h+.03,c.borda),fatia(q,w/3-.12,w/3+.12,h,h+.03,c.borda));else f.push(fatia(q,-.15,.15,h,h+.03,q.mao?c.borda:c.meio))}
     }
     m.getSource('elev').setData({type:'FeatureCollection',features:f});
   }
