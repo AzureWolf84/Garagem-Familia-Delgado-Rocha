@@ -1752,7 +1752,7 @@ async function downloadPacks(){ // Grande SP e Baixada, uma vez (cerca de 12 MB 
   if(PACK.downloading)return;PACK.downloading=true;
   try{
     const ix=await packIndex();if(!ix){limitInfo('Limites: sem internet para gravar a região.');return}
-    const list=[...PACK.core,'nomes'];PACK.total=list.length;PACK.done=0;let fail=0,at=0;
+    const list=[...PACK.core,'nomes','proib'];PACK.total=list.length;PACK.done=0;let fail=0,at=0;
     await Promise.all([0,1,2,3].map(async()=>{while(at<list.length){const n=list[at++];try{await (await packFile(n)).arrayBuffer()}catch(e){fail++}PACK.done++;if(PACK.done%5===0)limitInfo(`Limites: gravando no aparelho ${PACK.done}/${PACK.total}`)}}));
     limitInfo(fail?`Limites: ${PACK.total-fail} de ${PACK.total} blocos gravados; o restante será tentado de novo.`:'Limites da Grande SP e Baixada gravados; o resto do estado é gravado conforme você passa.');
   }finally{PACK.downloading=false}
@@ -1761,7 +1761,8 @@ function limitInfo(msg){const e=$('#taLimitInfo');if(e)e.textContent=msg}
 async function autoPacks(){
   if(!ta.limitOnline){limitInfo('');return}
   const st=await packStatus();
-  if(st.total&&st.have>=st.total){limitInfo('');return} // já gravado: nada a avisar
+  if(st.total&&st.have>=st.total){packFile('proib').catch(()=>{}); // quem já tinha as ruas gravadas recebe também as proibições
+limitInfo('');return} // já gravado: nada a avisar
   if(navigator.onLine===false||(navigator.connection&&navigator.connection.saveData)){limitInfo(`Limites: ${st.have} de ${st.total||'?'} blocos gravados. Abra com internet uma vez.`);return}
   downloadPacks();
 }
@@ -2128,6 +2129,7 @@ async function rtGraph(pts,max=24){ // junta as ruas dos blocos que cobrem os po
   const key=names.join();if(RT.graph&&RT.graph.key===key)return RT.graph;
   const nodes=new Map(),seen=new Set();
   const node=(a,b)=>{const k=Math.round(a*1e5)+','+Math.round(b*1e5);let n=nodes.get(k);if(!n)nodes.set(k,n={p:[a,b],e:[],v:new Map()});return n};
+  const proib=await rtProibicoes();
   for(const name of names){
     if(!PACK.mem.has(name))await loadPack(name);
     for(const list of PACK.mem.get(name).values())for(const w of list){
@@ -2136,16 +2138,28 @@ async function rtGraph(pts,max=24){ // junta as ruas dos blocos que cobrem os po
       for(let i=2;i<w.g.length;i+=2){const a=node(w.g[i-2],w.g[i-1]),b=node(w.g[i],w.g[i+1]),d=rtM(a.p,b.p);a.e.push([b,d/v]);if(!one)b.e.push([a,d/v]);a.v.set(b,w.t.name||'');b.v.set(a,w.t.name||'')}
     }
   }
+  for(const [k,n] of nodes)if(proib[k])n.x=proib[k];
   return RT.graph={key,nodes:[...nodes.values()]};
 }
 function rtSnap(g,p){let best=null,bd=400;for(const n of g.nodes){if(Math.abs(n.p[0]-p[0])>.004)continue;const d=rtM(p,n.p);if(d<bd){bd=d;best=n}}return best}
-// meia-volta: quase 180° num cruzamento. Não se faz numa conversão; só em rua sem saída ou no meio de um trecho sinuoso
+// conversões proibidas (vias/proib.json, gerado junto com as ruas): vão para o aparelho e são lidas só na hora de traçar
+let proibP=null;
+const rtProibicoes=()=>proibP||(proibP=packFile('proib').then(r=>r.json()).then(j=>j.p||{}).catch(()=>{proibP=null;return {}}));
+const rtRumo=(a,b)=>Math.atan2(b.p[0]-a.p[0],(b.p[1]-a.p[1])*Math.cos(a.p[0]*Math.PI/180))*180/Math.PI;
+const rtAng=(a,b)=>Math.abs(((a-b)%360+540)%360-180);
+// n.x: pares [rumo de chegada, rumo proibido]. Vale quando se chega por aquele lado e a saída é a rua que aponta para o rumo proibido
+function rtProibido(p,n,q){
+  if(!p||!n.x)return false;const i=rtRumo(p,n),o=rtRumo(n,q);
+  for(let k=0;k<n.x.length;k+=2){if(rtAng(i,n.x[k])>35)continue;const d=rtAng(o,n.x[k+1]);if(d<35&&n.e.every(([m])=>rtAng(rtRumo(n,m),n.x[k+1])>=d))return true}
+  return false;
+}
+// meia-volta: quase 180° num cruzamento. Não se faz numa conversão; só quando não há nenhum outro caminho
 function rtBico(p,n,q){
   if(!p||n.v.size<3)return false;const k=Math.cos(n.p[0]*Math.PI/180),ax=(n.p[1]-p.p[1])*k,ay=n.p[0]-p.p[0],bx=(q.p[1]-n.p[1])*k,by=q.p[0]-n.p[0],t=Math.hypot(ax,ay)*Math.hypot(bx,by);
   return t>0&&(ax*bx+ay*by)/t<-.9; // mais de 154°
 }
-// A*: menor tempo, respeitando mão única e sem meia-volta. O estado é (nó, de onde veio), porque o que se pode fazer depende da chegada
-function rtPath(a,b,livre){
+// A*: menor tempo, respeitando mão única, conversões proibidas e sem meia-volta. O estado é (nó, de onde veio), porque o que se pode fazer depende da chegada
+function rtPath(a,b,nivel=0){
   const heap=[],h=n=>rtM(n.p,b.p)/25,cost=new Map(),ini={n:a,p:null,de:null};
   const push=x=>{let i=heap.push(x)-1;while(i){const j=(i-1)>>1;if(heap[j][0]<=heap[i][0])break;[heap[i],heap[j]]=[heap[j],heap[i]];i=j}};
   const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){let k=2*i+1;if(k>=heap.length)break;if(k+1<heap.length&&heap[k+1][0]<heap[k][0])k++;if(heap[i][0]<=heap[k][0])break;[heap[i],heap[k]]=[heap[k],heap[i]];i=k}}return top};
@@ -2153,14 +2167,15 @@ function rtPath(a,b,livre){
   while(heap.length){
     const [,c,st]=pop(),n=st.n;if(n===b){const out=[];for(let q=st;q;q=q.de)out.push(q.n.p);return out.reverse()}
     if(st.p&&c>cost.get(n).get(st.p))continue;
-    const semSaida=!n.e.some(([m])=>m!==st.p);
     for(const [m,w] of n.e){
-      if(!livre&&!semSaida&&rtBico(st.p,n,m))continue;
+      if(nivel<1&&(m===st.p||rtBico(st.p,n,m)))continue; // nem voltar pela mesma rua: o app não manda entrar numa ponta só para virar
+      if(nivel<2&&rtProibido(st.p,n,m))continue;
       let por=cost.get(m);if(!por)cost.set(m,por=new Map());const nc=c+w;if(por.has(n)&&nc>=por.get(n))continue;
       por.set(n,nc);push([nc+h(m),nc,{n:m,p:n,de:st}]);
     }
   }
-  return livre?null:rtPath(a,b,true); // se não houver outro jeito, vale o caminho antigo
+  // sem caminho: primeiro libera a meia-volta; só em último caso ignora as proibições (o mapa pode estar errado naquele ponto)
+  return nivel<2?rtPath(a,b,nivel+1):null;
 }
 const rtLine=()=>RT.legs.flat();
 const rtKm=line=>line.reduce((s,p,i)=>i?s+rtM(line[i-1],p):0,0)/1000;
