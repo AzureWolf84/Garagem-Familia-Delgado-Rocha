@@ -697,7 +697,9 @@ function seImovel(g,fix,c){
   const S=window.GFSensores;if(!S||S.imovel()!==true){g.preso=null;g.fuga=[];return [fix,c]}
   if(!g.preso){g.preso=g.anchor||fix;g.fuga=[]}
   const P=g.preso,d=haversine(P,fix),f=g.fuga,ult=f[f.length-1];
-  if(d<Math.max(60,fix.acc*3)||ult&&d<=ult)f.length=0;else f.push(d);
+  // 4.31.0: com GPS bom (pátio, estacionamento, céu aberto) bastam três leituras a mais de ~20 m, mesmo manobrando em círculo
+  const bom=fix.acc<=12;
+  if(d<(bom?Math.max(18,fix.acc*2.5):Math.max(60,fix.acc*3))||!bom&&ult&&d<=ult)f.length=0;else f.push(d);
   if(f.length>=3){g.preso=null;g.fuga=[];return [fix,c]}
   return [{...fix,lat:P.lat,lon:P.lon,head:NaN},{speed:0,heading:null,accuracy:c.accuracy}];
 }
@@ -1514,6 +1516,16 @@ function updateGauge(force){
   if(mini){mini.querySelector('.v').textContent=Number.isFinite(sp)?String(Math.round(sp)):'--';const ml=mini.querySelector('.lim');ml.textContent=lim?String(lim.value):'--';ml.classList.toggle('is-empty',!lim);mini.classList.toggle('over',!!over);mini.style.setProperty('--tol',left)}
 }
 
+// --- rumo do carro. 4.31.0: devagar (manobra, estacionamento) o rumo do GPS é ruído: só muda depois de andar de verdade ---
+function rumoOnFix(fix,c,kmh){
+  if(kmh>=10&&Number.isFinite(c.heading)){ta.head=c.heading;ta.headDe=fix;return}
+  const a=ta.headDe;if(!a||fix.ts-a.ts>20000){ta.headDe=fix;return}
+  const d=haversine(a,fix);if(d>150){ta.headDe=fix;return} // salto (sinal perdido): não vale como direção
+  if(kmh<3||d<Math.max(10,fix.acc||0))return;
+  const k=Math.PI/180,dl=(fix.lon-a.lon)*k,y=Math.sin(dl)*Math.cos(fix.lat*k),x=Math.cos(a.lat*k)*Math.sin(fix.lat*k)-Math.sin(a.lat*k)*Math.cos(fix.lat*k)*Math.cos(dl);
+  ta.head=(Math.atan2(y,x)/k+360)%360;ta.headDe=fix;
+}
+
 // --- velocidade a partir do GPS ---
 function speedOnFix(fix,c){
   const prev=ta.lastFixForSpeed;ta.lastFixForSpeed=fix;
@@ -1524,7 +1536,7 @@ function speedOnFix(fix,c){
   if(kmh<3)kmh=0;
   // com a velocidade medida pelo próprio GPS (Doppler) não há suavização: ela atrasaria o aviso
   const own=Number.isFinite(c.speed)&&c.speed>=0;ta.speed=!own&&Number.isFinite(ta.speed)?ta.speed*0.4+kmh*0.6:kmh;
-  if(kmh>=5){if(Number.isFinite(c.heading))ta.head=c.heading;else if(prev&&haversine(prev,fix)>4){const k=Math.PI/180,dl=(fix.lon-prev.lon)*k,y1=Math.sin(dl)*Math.cos(fix.lat*k),x1=Math.cos(prev.lat*k)*Math.sin(fix.lat*k)-Math.sin(prev.lat*k)*Math.cos(fix.lat*k)*Math.cos(dl);ta.head=(Math.atan2(y1,x1)/k+360)%360}}
+  rumoOnFix(fix,c,kmh);
   const lm=currentLimit();if(lm&&ta.speedAt&&ta.speed>overAt(lm.value)){const dtO=Math.min(5,(Date.now()-ta.speedAt)/1000);ta.overSec+=dtO;spendTol((Math.round(ta.speed)-lm.value)*dtO/TOL_BUDGET*(lm.src==='ctb'?TOL_EST:1));ta.overMax=Math.max(ta.overMax,ta.speed-lm.value);if(ta.speed>(ta.overPeak||0)){ta.overPeak=ta.speed;ta.overLim=lm.value}}
   ta.speedAt=Date.now();
   if(c.accuracy<=25&&ta.speed>(ta.maxSpeed||0))ta.maxSpeed=ta.speed;
@@ -1622,7 +1634,7 @@ function taOptionsUi(){
 }
 function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;setPref('garagemTaLimit',ta.limitOnline);if(!ta.limitOnline){ta.limit.auto=null;limitInfo('')}else{idlePosition();autoPacks()}taOptionsUi()}
 function resetTaRunState(){
-  ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.beeps=0;
+  ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.headDe=null;ta.beeps=0;
   ta.tol=0;ta.multa=null;ta.exc=null;ta.coins=0;CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
   ta.overSec=0;ta.overMax=0;ta.overPeak=0;ta.overLim=0;ta.limMs=0;ta.limTick=0;ta.ghostEval=0;ta.noLimWarned=false;
   const L0=ta.limit||{};ta.limit={manual:L0.manual||null,auto:ta.limitOnline&&L0.auto||null,status:L0.status||'',wayId:L0.wayId||null,at:L0.at||null,miss:0,cand:null,alerted:false,alertAt:0};

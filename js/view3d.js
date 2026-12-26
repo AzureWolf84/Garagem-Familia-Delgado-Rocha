@@ -43,6 +43,8 @@ const MEIA={motorway:12,trunk:9.2,primary:9.2,secondary:7.7,tertiary:6.7,minor:5
 const ASFALTO={motorway:11,trunk:8,primary:8,secondary:6.5,tertiary:5.5,minor:4,service:2}; // meia largura desenhada
 // carro que o GPS (ou o traçado) pôs na calçada volta para o asfalto, pelo mesmo lado. Só conta rua no rumo dele.
 // devolve o deslocamento em metros [leste, norte]; [0,0] se já está na pista ou longe de qualquer rua
+// 4.31.0: o seu carro devagar e a mais de 6 m do asfalto está num estacionamento ou pátio: fica onde o GPS diz
+const encaixe=(d,meu,vel)=>meu&&!(vel>=15)&&Math.hypot(d[0],d[1])>6?[0,0]:d;
 function naRua(ruas,lng,lat,graus,largura){
   if(!ruas||!ruas.n||!Number.isFinite(graus))return [0,0];
   const x=lng*ruas.kx,y=lat*M_LAT,hx=Math.sin(graus*Math.PI/180),hy=Math.cos(graus*Math.PI/180),ci=Math.floor(x/CEL_R),cj=Math.floor(y/CEL_R);
@@ -770,7 +772,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       }
       if(r.t0){const k=r.dur?Math.min(1,(now-r.t0)/r.dur):1;r.pos=[r.de[1]+(r.alvo[1]-r.de[1])*k,r.de[0]+(r.alvo[0]-r.de[0])*k];if(!r.vol)r.mk.setLngLat(r.pos);andou=true;if(k>=1)r.t0=0}
       if(r.vol){ // carros: desenhados sempre sobre o asfalto, corrigindo aos poucos para não pular
-        const c=r.pos||[r.alvo[1],r.alvo[0]],[ex,ny]=naRua(ruas,c[0],c[1],r.graus,(r.larg||2.4)),a=r.des||(r.des=[ex,ny]);
+        const c=r.pos||[r.alvo[1],r.alvo[0]],[ex,ny]=encaixe(naRua(ruas,c[0],c[1],r.graus,(r.larg||2.4)),r.meu,r.meu?state().speed:NaN),a=r.des||(r.des=[ex,ny]);
         a[0]+=(ex-a[0])*.15;a[1]+=(ny-a[1])*.15;
         const lng=c[0]+a[0]/mLon(c[1]),lat=c[1]+a[1]/M_LAT,q=r.mk.getLngLat();
         if(Math.abs(q.lng-lng)>2e-7||Math.abs(q.lat-lat)>2e-7){r.mk.setLngLat([lng,lat]);andou=true}
