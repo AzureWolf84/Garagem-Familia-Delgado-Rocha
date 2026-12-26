@@ -4,3 +4,4 @@ DERs estaduais e prefeituras. A lista completa das fontes está no README do Par
 Licença desta base: Open Database License (ODbL) 1.0 - https://opendatacommons.org/licenses/odbl/1-0/
 Alterações: só radares ativos; coordenadas com 5 casas; campos resumidos (ver gerar.py).
 Não é fonte oficial. A sinalização da via sempre prevalece.
+Radares das rodovias estaduais de São Paulo conferidos com o cadastro aberto do DER-SP (radares/der.py).
