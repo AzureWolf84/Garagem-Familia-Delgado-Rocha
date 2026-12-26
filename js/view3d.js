@@ -203,7 +203,7 @@ const PASSO=34,VIAS=['motorway','trunk','primary','secondary','tertiary','minor'
 const M_LAT=110540,mLon=lat=>111320*Math.cos(lat*Math.PI/180);
 // 4.16.0: vias elevadas. O mapa diz onde a rodovia passa por cima (viaduto); a altura e o comprimento das subidas são estimados.
 // Só rodovia e via expressa: pontezinhas de canal na cidade são planas na vida real.
-const ELEV={alto:5.5,rampa:110,passo:2.5,raio:600,largura:{motorway:LARGURA.rodovia,trunk:LARGURA.primaria}};
+const ELEV={alto:5.5,rampa:110,passo:2.5,raio:600,largura:{motorway:11.6,trunk:11}}; // cada pista do viaduto é uma via própria: larga demais, uma cobria a outra
 const E_PONTE=['all',['==',['get','brunnel'],'bridge'],['match',['get','class'],['motorway','trunk'],true,false]];
 function viasElevadas(m){
   let origem=null,feito=0,kx=1,pecas=[],tuneis=[],grade=new Map(),noite=false,trilhas=[],vez=0;
@@ -268,7 +268,7 @@ function viasElevadas(m){
       if(q.ponte){f.push(fatia(q,-w-1,w+1,0,.04,c.sombra),fatia(q,-w,w,h-.35,h,c.asfalto),fatia(q,-w,-w+.6,h-1.2,h-.35,c.baixo),fatia(q,w-.6,w,h-1.2,h-.35,c.baixo))}
       else{ // talude gramado em patamares, como o aterro de verdade, e a pista por cima
         const topo=Math.max(.05,h-.5);
-        f.push(fatia(q,-w-4.5,w+4.5,0,topo*.34,c.talude),fatia(q,-w-2.8,w+2.8,topo*.34,topo*.67,c.talude2),fatia(q,-w-1.2,w+1.2,topo*.67,topo,c.talude),fatia(q,-w,w,topo,h,c.asfalto));
+        f.push(fatia(q,-w-2.2,w+2.2,0,topo*.34,c.talude),fatia(q,-w-1.4,w+1.4,topo*.34,topo*.67,c.talude2),fatia(q,-w-.7,w+.7,topo*.67,topo,c.talude),fatia(q,-w,w,topo,h,c.asfalto));
       }
       if(h>1)f.push(fatia(q,-w-.1,-w+.4,h,h+1,c.mureta),fatia(q,w-.4,w+.1,h,h+1,c.mureta));
       f.push(fatia(q,-w+.8,-w+1.1,h,h+.03,c.borda),fatia(q,w-1.1,w-.8,h,h+.03,c.borda));
@@ -797,9 +797,9 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const z=lmap.getZoom(),dz=z-zPlano;zPlano=z;
     if(livre){
       if(!s.follow&&!s.geral&&s.parado){
-        // o passeio pelo mapa fica perto do carro: longe dali não há cenário montado
+        // o passeio pelo mapa fica perto do carro (110 m): o carro continua à vista
         if(q&&!tocando&&!m.isMoving()){const c=m.getCenter(),dx=(c.lng-q.lng)*mLon(q.lat),dy=(c.lat-q.lat)*M_LAT,d=Math.hypot(dx,dy),zmin=cam?cam.z-1.6:0;
-          if(d>260||m.getZoom()<zmin-.05||m.getPitch()>76.5){const k=d>250?250/d:1;m.easeTo({center:[q.lng+dx*k/mLon(q.lat),q.lat+dy*k/M_LAT],zoom:Math.max(m.getZoom(),zmin),pitch:Math.min(m.getPitch(),76),duration:300})}}
+          if(d>115||m.getZoom()<zmin-.05||m.getPitch()>76.5){const k=d>110?110/d:1;m.easeTo({center:[q.lng+dx*k/mLon(q.lat),q.lat+dy*k/M_LAT],zoom:Math.max(m.getZoom(),zmin),pitch:Math.min(m.getPitch(),76),duration:300})}}
         if(dz)m.easeTo({zoom:m.getZoom()+dz,duration:200});return} // os botões + e − continuam valendo
       livre=false;if(!s.follow&&!s.geral&&onVolta)onVolta(); // o carro andou: volta a seguir
       const c=m.getCenter();cam={lng:c.lng,lat:c.lat,z:m.getZoom(),b:m.getBearing(),pitch:m.getPitch(),top:m.getPadding().top/(el.clientHeight||1)};

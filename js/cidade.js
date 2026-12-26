@@ -26,7 +26,7 @@ void main(){int t=int(vA.w+.5);vec2 w=vP.xy+uFase;float esc=t==0?4.:t==1?2.4:t==
   if(t==0)c*=1.12;else if(t==1&&vA.z==0.)c*=vec3(.90,.88,.83);
   c=mix(c,c*vec3(.27,.33,.55),uNoite);o=vec4(longe(c,vP),1.);}`;
 const FS_TINTA=CAB+`in vec3 vP;in vec4 vA;uniform sampler2DArray uT;uniform vec2 uFase;uniform float uHora;out vec4 o;${NEBLINA}
-float traco(float x,float c,float w){float f=fwidth(x);return (1.-smoothstep(w*.5-f*.5,w*.5+f,abs(x-c)))*min(1.,w/max(f,1e-4));}
+float traco(float x,float c,float w){float f=fwidth(x);return (1.-smoothstep(w*.5-f*.5,w*.5+f,abs(x-c)))*clamp(w*2.4/max(f,1e-4),0.,1.);}
 void main(){
   int t=int(vA.w+.5);vec2 w=vP.xy+uFase;float u=vA.x,v=vA.y,m=vA.z,al=0.;vec3 br=vec3(.93),am=vec3(.98,.76,.10),c=br;
   if(t==31){float r=length(vec2(u,v));o=vec4(0.,0.,0.,smoothstep(1.,.25,r)*.42*(1.-uNoite*.5));return;}
@@ -34,12 +34,12 @@ void main(){
   if(t==33){float o1=sin(v*.55+uHora*.9)*.5+sin(v*.21-uHora*.6)*.5,b=u-.5-o1*.16;al=smoothstep(.30,.0,abs(b))*(.55+.45*texture(uT,vec3(vec2(v,u*6.)/5.+uHora*.02,9.)).g)*(1.-u*.35);c=mix(vec3(.96,.99,1.),vec3(.45,.58,.80),uNoite);c=longe(c,vP);o=vec4(c*al,al);return;}
   if(t<30){
     float som=smoothstep(m-.9,m,abs(u))*.35;c=vec3(.05);al=som; // sarjeta
-    if(m>5.){float e=traco(abs(u),m-.45,.16);c=mix(c,br,e);al=max(al,e);}
-    if(t==11){float d=max(traco(u,-.17,.13),traco(u,.17,.13));c=mix(c,am,d);al=max(al,d);}
-    if(t==12){float d=traco(u,0.,.15)*step(fract(v/6.),.5);c=mix(c,am,d);al=max(al,d);}
-    if(t>13){float n=float(t-13),lg=2.*m/n,k=fract((u+m)/lg),x=min(k,1.-k)*lg,borda=step(lg*.5,m-abs(u)),d=traco(x,0.,.15)*step(fract(v/8.),.5)*borda;c=mix(c,br,d);al=max(al,d);}
+    if(m>3.5){float e=traco(abs(u),m-.4,.2);c=mix(c,br,e);al=max(al,e);}
+    if(t==11){float d=max(traco(u,-.2,.18),traco(u,.2,.18));c=mix(c,am,d);al=max(al,d);}
+    if(t==12){float d=traco(u,0.,.22)*step(fract(v/6.),.55);c=mix(c,am,d);al=max(al,d);}
+    if(t>13){float n=float(t-13),lg=2.*m/n,k=fract((u+m)/lg),x=min(k,1.-k)*lg,borda=step(lg*.5,m-abs(u)),d=traco(x,0.,.22)*step(fract(v/8.),.55)*borda;c=mix(c,br,d);al=max(al,d);}
   }else{float f=fwidth(u),k=abs(fract(u/1.1)-.5)*1.1;al=smoothstep(.29+f,.29-f,k)*smoothstep(m,m-.05,abs(v));al=mix(al,.52,smoothstep(.2,.6,f));}
-  float g=texture(uT,vec3(w/4.,0.)).g;al*=(.80+.35*smoothstep(.12,.34,g))*.92; // tinta gasta pelo asfalto
+  float g=texture(uT,vec3(w/4.,0.)).g;al*=(.90+.18*smoothstep(.12,.34,g))*.96; // tinta gasta pelo asfalto
   c=mix(c,c*vec3(.27,.33,.55),uNoite)*(1.+uNoite*.5);c=longe(c,vP);o=vec4(c*al,al);
 }`;
 // água: a mesma textura em duas escalas e direções; o desenho do encontro delas dá as ondas, e a inclinação dá o brilho do sol ou da lua
@@ -239,9 +239,19 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
     return f.filter(x=>{if(x._z===undefined||x._z===Z)return true;const l=linhas(x.geometry)[0];if(!l)return false;const [lng,lat]=l[l.length>>1],s=Math.sin(lat*Math.PI/180),n=2**Z;
       return !tem.has(Math.floor((lng+180)/360*n)+'/'+Math.floor((.5-Math.log((1+s)/(1-s))/(4*Math.PI))*n))});
   }
+  // meia largura de cada via no desenho. O mapa guarda cada pista de mão única como uma via própria: com a largura de mão dupla,
+  // as pistas paralelas de uma via expressa se montavam umas sobre as outras, cada uma pintando as suas faixas
+  const MAO_UNICA={motorway:5.6,trunk:5.2,primary:4.8,secondary:4.2,tertiary:3.8,minor:3.2},ORDEM={motorway:0,trunk:1,primary:2,secondary:3,tertiary:4,minor:5,service:6};
+  const umaMao=f=>f.properties.class==='motorway'||f.properties.oneway!=null&&+f.properties.oneway!==0;
+  const meiaDe=f=>{const cl=f.properties.class;if(!asfalto[cl])return 0;if(+f.properties.ramp===1)return Math.min(3,asfalto[cl]);return umaMao(f)&&MAO_UNICA[cl]||asfalto[cl]};
   function* vias(o,ruas,L){
     const kx=mLon(o[1]),fx=o[0]*ruas.kx,fy=o[1]*M_LAT,cel=30,chave=(x,y)=>x*1e7+y,R=1000,cal=new Saco(),asf=new Saco(),tin=new Saco(),visto=new Set();
-    const vias=maisFinas(m.querySourceFeatures('v',{sourceLayer:'transportation'}));L.lados=[];
+    const vias=maisFinas(m.querySourceFeatures('v',{sourceLayer:'transportation'})).sort((a,b)=>(ORDEM[a.properties.class]??9)-(ORDEM[b.properties.class]??9)||(+a.properties.ramp||0)-(+b.properties.ramp||0));L.lados=[];
+    // onde já há pintura: a via paralela que passa por cima dela (pista repetida, alça que se junta) não pinta de novo
+    const pintado=new Map(),GR=25;
+    const coberto=(x,y,ux,uy,h,dono)=>{const i=Math.floor(x/GR),j=Math.floor(y/GR);for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++)for(const s of pintado.get(a*1e5+b)||[]){
+      if(s.dono===dono||Math.abs(ux*s.ux+uy*s.uy)<.9)continue;const dx=x-s.x,dy=y-s.y;if(Math.abs(dx*s.ux+dy*s.uy)<=s.meio&&Math.abs(dx*s.uy-dy*s.ux)<(h+s.h)*.8)return true}return false};
+    const anota=(x,y,ux,uy,h,meio,dono)=>{const k=Math.floor(x/GR)*1e5+Math.floor(y/GR);(pintado.get(k)||pintado.set(k,[]).get(k)).push({x,y,ux,uy,h,meio,dono})};
     const fita=(s,p,w,t)=>{ // faixa contínua com juntas preenchidas
       for(let i=1;i<p.length;i++){const [ax,ay]=p[i-1],[bx,by]=p[i],l=Math.hypot(bx-ax,by-ay);if(l<.05)continue;const nx=-(by-ay)/l*w,ny=(bx-ax)/l*w,k=(x,y,u)=>[x,y,u,0,w,t];
         s.quad(k(ax+nx,ay+ny,-w),k(ax-nx,ay-ny,w),k(bx-nx,by-ny,w),k(bx+nx,by+ny,-w));
@@ -249,7 +259,7 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
         for(const [x,y,d] of pontas){const ux=(bx-ax)/l*w*d,uy=(by-ay)/l*w*d;let q=[x+nx,y+ny];for(const a of [Math.PI/4,Math.PI/2,Math.PI*.75,Math.PI]){const e=[x+nx*Math.cos(a)+ux*Math.sin(a),y+ny*Math.cos(a)+uy*Math.sin(a)];s.tri(k(x,y,0),k(q[0],q[1],0),k(e[0],e[1],0));q=e}}}};
     yield;let conta=0;
     for(const f of vias){
-      if(!(++conta%6))yield;const cl=f.properties.class,h=asfalto[cl],br=f.properties.brunnel;if(br==='tunnel'||(br==='bridge'&&(cl==='motorway'||cl==='trunk')))continue; // viaduto é erguido à parte
+      if(!(++conta%6))yield;const cl=f.properties.class,h=meiaDe(f),br=f.properties.brunnel;if(br==='tunnel'||(br==='bridge'&&(cl==='motorway'||cl==='trunk')))continue; // viaduto é erguido à parte
       const pe=!CLASSES[cl]&&/^(path|track|pedestrian)$/.test(cl);if(!h&&!pe)continue;
       for(const l of linhas(f.geometry)){
         const p=l.map(c=>[(c[0]-o[0])*kx,(c[1]-o[1])*M_LAT]);if(!p.some(q=>Math.abs(q[0])<R&&Math.abs(q[1])<R))continue;
@@ -259,7 +269,7 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
         fita(asf,p,h,0);
         if(cl==='service'||!p.some(q=>Math.abs(q[0])<650&&Math.abs(q[1])<650))continue;
         // pintura: some nos cruzamentos
-        const um=+f.properties.oneway!==0&&f.properties.oneway!=null,faixas=Math.max(1,Math.round(2*h/3.6)),t=um||cl==='motorway'?13+Math.min(6,faixas):cl==='minor'?10:cl==='tertiary'?12:11;
+        const faixas=Math.max(1,Math.round(2*h/3.4)),t=umaMao(f)?13+Math.min(6,faixas):cl==='minor'||cl==='tertiary'?12:11;
         let s0=0;
         for(let i=1;i<p.length;i++){
           const [ax,ay]=p[i-1],[bx,by]=p[i],dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy);if(len<.5)continue;const vaos=[],ux=dx/len,uy=dy/len,ja=new Set();
@@ -267,10 +277,12 @@ function cria(m,{noite,asfalto,postes=()=>[]}){
             for(const r of ruas.g.get(chave(Math.floor(X/cel),Math.floor(Y/cel)))||[]){
               if(ja.has(r)||r[5]<=2)continue;ja.add(r);const cx=r[0]-fx-ax,cy=r[1]-fy-ay,ex=r[2]-r[0],ey=r[3]-r[1],el=Math.hypot(ex,ey);if(!el)continue;
               const cr=(ux*ey-uy*ex)/el;if(Math.abs(cr)<.34)continue;const den=ux*ey-uy*ex,d=(cx*ey-cy*ex)/den,e=(cx*uy-cy*ux)/den;if(e*el<-3||(e-1)*el>3)continue;
-              const g=(r[5]+1.2)/Math.abs(cr);if(d>-g&&d<len+g)vaos.push([d-g,d+g])}}
+              const g=(Math.min(r[5],5.6)+1.2)/Math.abs(cr);if(d>-g&&d<len+g)vaos.push([d-g,d+g])}}
           vaos.sort((a,b)=>a[0]-b[0]);let x=0;const livre=[];for(const [a,b] of vaos){if(a>x)livre.push([x,Math.min(a,len)]);x=Math.max(x,b)}if(x<len)livre.push([x,len]);
           const nx=-uy*h,ny=ux*h,k=(d,l)=>[ax+ux*d+nx*l,ay+uy*d+ny*l,-l*h,s0+d,h,t];
-          for(const [a,b] of livre){if(b-a<.8)continue;tin.quad(k(a,1),k(a,-1),k(b,-1),k(b,1));L.lados.push([ax+ux*a,ay+uy*a,ux,uy,b-a,h,cl])}
+          for(const [a,b] of livre){if(b-a<.8)continue;L.lados.push([ax+ux*a,ay+uy*a,ux,uy,b-a,h,cl]);
+            const n=Math.ceil((b-a)/9),passo=(b-a)/n;for(let j=0;j<n;j++){const de=a+passo*j,ate=de+passo,mx=ax+ux*(de+ate)/2,my=ay+uy*(de+ate)/2;
+              if(coberto(mx,my,ux,uy,h,conta))continue;tin.quad(k(de,1),k(de,-1),k(ate,-1),k(ate,1));anota(mx,my,ux,uy,h,passo/2+.5,conta)}}
           s0+=len;
         }
       }
