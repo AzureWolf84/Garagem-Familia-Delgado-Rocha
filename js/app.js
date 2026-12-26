@@ -2735,11 +2735,13 @@ const valorMulta=(m,t=Date.now())=>Math.round(GRAV[m.g].v*(t-m.at<=30*DIA?.8:1))
 const devido=(s=shop())=>abertas(s).reduce((t,m)=>t+valorMulta(m),0);
 function barrado(o){if(!multaAberta())return false;notify(`${o}: bloqueado até pagar a multa.`);return true}
 // gravidade pelo maior excesso da corrida, já descontada a margem do radar (Res. CONTRAN 798/2020: 7 km/h; acima de 107 km/h, 7%)
-function excesso(){const e=ta.exc;if(!e||!e.lim)return {g:'media',vel:0,lim:0};const c=e.vel<=107?e.vel-7:e.vel*.93,pct=(c-e.lim)/e.lim;return {g:pct>.5?'grav':pct>.2?'grave':'media',vel:e.vel,lim:e.lim}}
+const considerada=v=>Math.round(v<=107?v-7:v*.93);
+function excesso(){const e=ta.exc,c=considerada(e.vel),pct=(c-e.lim)/e.lim;return {g:pct>.5?'grav':pct>.2?'grave':'media',vel:e.vel,lim:e.lim}}
 function fiscal(){ // chamado durante a corrida
   if(ta.state!=='running')return;const lm=currentLimit(),v=ta.speed;
-  if(lm&&ta.speedAt&&Date.now()-ta.speedAt<6000&&v>overAt(lm.value)&&(!ta.exc||v/lm.value>ta.exc.vel/ta.exc.lim))ta.exc={vel:Math.round(v),lim:lm.value};
-  if(!ta.multa&&(ta.tol||0)>=1&&Math.floor(ta.coins||0)<1)multar();
+  // só limite real (placa/mapa, radar ou escolhido por você): o estimado pelo CTB não autua. A margem do radar só pesa na gravidade: barra e moedas esgotadas sempre geram multa
+  if(lm&&lm.src!=='ctb'&&ta.speedAt&&Date.now()-ta.speedAt<6000&&v>overAt(lm.value)&&(!ta.exc||v/lm.value>ta.exc.vel/ta.exc.lim))ta.exc={vel:Math.round(v),lim:lm.value};
+  if(!ta.multa&&ta.exc&&(ta.tol||0)>=1&&Math.floor(ta.coins||0)<1)multar();
 }
 function multar(){
   const s=shop(),x=excesso(),id=uid(),agora=Date.now();
@@ -2754,7 +2756,7 @@ function multaAviso(adv){
   const fala=n=>{if(!navSpeak(adv?'advertencia':'multa')&&n)setTimeout(()=>fala(n-1),2000)};fala(20); // espera a voz de velocidade terminar
 }
 function fiscalFim(){ // o excesso pode ter aumentado depois do aviso: a multa fica com o maior
-  if(!ta.multa)return;const s=shop(),m=s.multas.find(m=>m.id===ta.multa),x=excesso(),ord=['media','grave','grav'];
+  if(!ta.multa||!ta.exc)return;const s=shop(),m=s.multas.find(m=>m.id===ta.multa),x=excesso(),ord=['media','grave','grav'];
   if(m&&ord.indexOf(x.g)>ord.indexOf(m.g)){const era=m.adv;Object.assign(m,{g:x.g,vel:x.vel,lim:x.lim,adv:false});data.shop=s;persist('Multa de trânsito',`agravada: ${GRAV[x.g].n}`);if(era)multaAviso(false)}
   if(multaAberta()){navSet(null);ta.pistaId=null}
 }

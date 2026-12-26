@@ -4,6 +4,8 @@
 
 **Gatilho:** barra de tolerância esgotada e zero moedas na corrida. Uma multa por corrida, emitida na hora (descartar a corrida não apaga) e classificada pelo maior excesso dela.
 
+**Autuação só com limite real** (placa/mapa, radar ou escolhido pelo motorista). A margem do radar pesa só na gravidade, não na autuação. No limite estimado pelo CTB há só o aviso, a barra e a perda de moedas.
+
 **Decidido pelo dono do app:** 1 moeda = R$ 1 (130 / 195 / 880); advertência na 1ª média em 12 meses (art. 267); revenda a 70%; Kart nunca é vendido; bloqueios: música, rota, pistas, linha de cura e moedas acima de 1.
 
 **Base:** CTB arts. 218, 258, 259, 267 e 284 (desconto de 20% em até 30 dias); Res. CONTRAN 798/2020 (margem de 7 km/h ou 7%).
