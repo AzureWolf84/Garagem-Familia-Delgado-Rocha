@@ -1,15 +1,18 @@
 // Carrinhos vistos de cima: usados pelo app (js/app.js) e pela página de quem assiste (js/ver.js).
 (()=>{'use strict';
 const CAR_COLORS=[['Vermelho','#ff3b30'],['Azul','#1f7bff'],['Amarelo','#ffd21f'],['Verde','#19c37d'],['Laranja','#ff8a1f'],['Roxo','#9a5cff'],['Branco','#f4f7fb'],['Preto','#2b323c']];
-// 4.11.0: imagens em cars/ (geradas no Canva pelo dono do app e recoloridas nas 8 cores), vistas de cima, proporção 40×72.
+// Imagens em cars/ (geradas pelo dono do app e recoloridas nas 8 cores), vistas de cima, 240×432 (proporção 40×72).
 // r = corredores (motorista e fantasmas); t = veículos de passeio (trânsito). As animações são desenhadas por cima.
-const CARS=['Esportivo','Hatch','Sedã','Picape','Clássico','Monoposto','Rali','Muscle','Protótipo','Kart'].map(n=>[n]);
+// 4.17.0: do 10 em diante são os exóticos: pintura única (a cor escolhida não muda nada), cada um com a sua cor de destaque.
+const EXO=10,CARS=['Esportivo','Hatch','Sedã','Picape','Clássico','Monoposto','Rali','Muscle','Protótipo','Kart'].map(n=>[n])
+  .concat([['HUD Cyber','#1f9bff'],['Cavalo de Fogo','#ff7a1a'],['Lobo do Gelo','#5fd0ff'],['Rei da Estrada','#ffc93a'],['Galáxia Speed','#b04dff'],['Turbo Power','#ff3030'],['Dragão Azul','#22d3ee'],['Blindado Elite','#3d8bff'],['Sunset Racing','#ff3dbb'],['Energia Suprema','#5cff2a']]);
+const color=c=>c.m>=EXO&&CARS[c.m]?CARS[c.m][1]:CAR_COLORS[c.c][1];
 // altura de cada desenho dentro da moldura, para alinhar faróis, lanternas e fogo
-const LEN={r:[72,72,71.6,72,72,72,72,72,72,60.2],t:[55.7,62.2,64.3,65.3,65.3,69.6,68.3,61.4,62.8,66.5]};
+const LEN={r:[72,72,71.6,72,72,72,72,72,72,60.2,72,72,72,72,72,72,72,72,72,72],t:[55.7,62.2,64.3,65.3,65.3,69.6,68.3,61.4,62.8,66.5]};
 let uid=0;
 const ok=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;
 function art(m,c,kind='r'){
-  m=ok(m,10);c=ok(c,CAR_COLORS.length);
+  m=ok(m,LEN[kind].length);c=kind==='r'&&m>=EXO?0:ok(c,CAR_COLORS.length);
   const h=LEN[kind][m],top=36-h/2,end=36+h/2,src=`cars/${kind}${m}-${c}.webp`,img=`<image href="${src}" x="0" y="0" width="40" height="72"/>`;
   const smoke=`<g class="gc-smoke"><circle cx="13" cy="${end+8}" r="2.6"/><circle cx="27" cy="${end+8}" r="2.6"/></g>`;
   const lights=`<rect class="gc-tail" x="9" y="${end-3.6}" width="6" height="2.4" rx="1"/><rect class="gc-tail" x="25" y="${end-3.6}" width="6" height="2.4" rx="1"/><circle class="gc-blink l" cx="7" cy="${top+6}" r="2.6"/><circle class="gc-blink l" cx="7" cy="${end-4}" r="2.6"/><circle class="gc-blink r" cx="33" cy="${top+6}" r="2.6"/><circle class="gc-blink r" cx="33" cy="${end-4}" r="2.6"/>`;
@@ -18,5 +21,5 @@ function art(m,c,kind='r'){
   const id=`gcm${++uid}`,fire=x=>`<image class="gc-fire" href="fx/fogo.png" x="${x-7}" y="${end-5}" width="14" height="28"/>`;
   return `<ellipse class="gc-neon" cx="20" cy="36" rx="22" ry="${h/2+4}"/>${beam}${smoke}${fire(13.5)}${fire(26.5)}<ellipse class="gc-shadow" cx="21.5" cy="38" rx="15" ry="${h/2-2}"/>${img}<mask id="${id}" style="mask-type:alpha">${img}</mask><g mask="url(#${id})"><g class="gc-sweep"><path d="M-6 0h9L-7 14h-9z"/><path d="M6 0h3L-1 14h-3z"/></g></g>${lights}`;
 }
-window.GFCars={COLORS:CAR_COLORS,CARS,art};
+window.GFCars={COLORS:CAR_COLORS,CARS,EXO,color,art};
 })();

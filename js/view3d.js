@@ -130,18 +130,18 @@ function tapado(cam,p,predios){
   }
   return false;
 }
-// Vistas de vários ângulos (4.14.0): um atlas vermelho por modelo, 3×3 quadros de 256 px, repintado no aparelho na cor escolhida.
+// Vistas de vários ângulos (4.14.0): um atlas vermelho por modelo, 3×3 quadros (384 px nos corredores, 256 px no trânsito), repintado no aparelho na cor escolhida.
 // Ordem dos quadros: -135°, -90°, -45°, 0° (de trás), traseira baixa, 45°, 90°, 135°, 180° (de frente). Os números são [largura, altura] do carro.
-const VISTAS={r0:[[241,189],[250,78],[237,166],[162,187],[192,123],[236,166],[249,78],[241,189],[171,215]],r1:[[235,182],[250,94],[236,153],[159,149],[191,144],[236,154],[249,94],[235,182],[180,196]],r2:[[239,212],[250,99],[239,189],[169,187],[204,135],[235,187],[250,100],[240,212],[175,201]],r3:[[242,163],[250,107],[241,156],[137,152],[173,163],[240,156],[249,107],[243,162],[138,166]],r4:[[240,155],[250,74],[240,147],[161,137],[161,99],[239,147],[250,74],[240,155],[148,153]],r5:[[250,166],[248,63],[243,130],[158,124],[137,124],[240,130],[249,63],[249,166],[146,143]],r6:[[242,192],[250,128],[238,171],[142,167],[142,167],[238,171],[249,128],[242,192],[180,191]],r7:[[240,112],[250,76],[243,108],[136,100],[138,91],[243,108],[250,76],[240,112],[158,113]],r8:[[245,175],[248,77],[250,150],[189,153],[238,111],[250,150],[248,77],[245,175],[158,196]],r9:[[247,179],[250,110],[222,140],[194,125],[196,118],[222,140],[250,110],[247,179],[192,188]],t0:[[236,166],[250,100],[232,152],[131,133],[118,100],[232,151],[249,100],[236,166],[146,161]],t1:[[242,145],[250,79],[238,118],[152,116],[149,104],[238,118],[250,79],[242,145],[143,134]],t2:[[233,144],[249,108],[216,139],[135,122],[128,113],[216,139],[250,107],[233,144],[136,123]],t3:[[248,177],[250,99],[239,154],[116,164],[129,191],[240,155],[250,99],[248,177],[127,184]],t4:[[243,172],[250,109],[232,138],[132,137],[130,130],[232,138],[250,109],[243,172],[140,176]],t5:[[237,158],[250,101],[224,140],[104,139],[135,138],[224,140],[249,101],[235,158],[113,148]],t6:[[244,205],[250,109],[245,172],[144,180],[162,159],[245,172],[250,109],[244,205],[141,200]],t7:[[241,169],[250,100],[230,153],[177,166],[183,166],[230,153],[250,100],[241,169],[158,172]],t8:[[226,131],[250,89],[229,126],[137,120],[152,115],[229,126],[250,89],[222,130],[147,121]]};
-const QUADRO=256,ANGULO={'-135':0,'-90':1,'-45':2,0:3,45:5,90:6,135:7,180:8},TINTA=[null,[101,165,255],[255,225,101],[96,215,165],[254,175,100],[188,143,255],[249,251,254],[62,68,78]];
+const VISTAS={r0:[[364,285],[378,118],[358,252],[245,283],[291,186],[357,252],[377,118],[364,285],[258,325]],r1:[[355,275],[378,142],[357,232],[240,225],[289,218],[358,233],[377,142],[355,275],[273,297]],r2:[[361,320],[378,150],[361,285],[255,282],[309,204],[355,282],[378,151],[363,321],[264,304]],r3:[[367,246],[378,162],[365,235],[207,229],[261,247],[364,235],[377,161],[368,245],[209,251]],r4:[[363,234],[378,111],[363,222],[244,206],[244,149],[362,222],[378,111],[363,234],[224,232]],r5:[[378,252],[375,94],[368,196],[239,188],[207,187],[363,196],[376,94],[376,252],[221,216]],r6:[[367,291],[378,194],[359,258],[215,252],[215,252],[359,258],[377,194],[367,291],[273,288]],r7:[[362,169],[378,115],[368,163],[206,151],[208,137],[368,163],[378,115],[362,169],[240,171]],r8:[[370,264],[375,116],[378,227],[286,231],[361,167],[378,227],[375,116],[370,265],[240,297]],r9:[[374,271],[378,167],[335,211],[293,190],[296,178],[335,211],[378,167],[374,271],[291,284]],t0:[[236,166],[250,100],[232,152],[131,133],[118,100],[232,151],[249,100],[236,166],[146,161]],t1:[[242,145],[250,79],[238,118],[152,116],[149,104],[238,118],[250,79],[242,145],[143,134]],t2:[[233,144],[249,108],[216,139],[135,122],[128,113],[216,139],[250,107],[233,144],[136,123]],t3:[[248,177],[250,99],[239,154],[116,164],[129,191],[240,155],[250,99],[248,177],[127,184]],t4:[[243,172],[250,109],[232,138],[132,137],[130,130],[232,138],[250,109],[243,172],[140,176]],t5:[[237,158],[250,101],[224,140],[104,139],[135,138],[224,140],[249,101],[235,158],[113,148]],t6:[[244,205],[250,109],[245,172],[144,180],[162,159],[245,172],[250,109],[244,205],[141,200]],t7:[[241,169],[250,100],[230,153],[177,166],[183,166],[230,153],[250,100],[241,169],[158,172]],t8:[[226,131],[250,89],[229,126],[137,120],[152,115],[229,126],[250,89],[222,130],[147,121]]};
+const ANGULO={'-135':0,'-90':1,'-45':2,0:3,45:5,90:6,135:7,180:8},TINTA=[null,[101,165,255],[255,225,101],[96,215,165],[254,175,100],[188,143,255],[249,251,254],[62,68,78]];
 const atlas=new Map(); // "r0-3" -> canvas já pintado (null enquanto carrega)
 function pintado(modelo,cor){
   const k=modelo+'-'+cor;if(atlas.has(k)){const v=atlas.get(k);atlas.delete(k);atlas.set(k,v);return v}
-  // cada folha pintada ocupa ~2 MB: ficam as 24 usadas por último
-  while(atlas.size>=24)atlas.delete(atlas.keys().next().value);
+  // cada folha pintada ocupa 2 MB (trânsito) ou 5 MB (corredores): ficam as 20 usadas por último
+  while(atlas.size>=20)atlas.delete(atlas.keys().next().value);
   atlas.set(k,null);const img=new Image();
   img.onload=()=>{
-    const c=document.createElement('canvas');c.width=c.height=QUADRO*3;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);
+    const c=document.createElement('canvas');c.width=c.height=img.naturalWidth;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);
     const t=TINTA[cor];
     if(t){const d=g.getImageData(0,0,c.width,c.height),p=d.data;
       // só a pintura vermelha muda: o branco do brilho fica, e o resto da cor vira a tinta escolhida
@@ -499,15 +499,16 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const folha=dados&&pitch>=50&&!r.some&&!r.vol.hidden&&!(sc&&sc.hidden)&&pintado(id[1],+id[2]);
     r.box.classList.toggle('com-vista',!!folha);
     if(!folha){if(r.pe)r.pe.hidden=true;return}
-    if(!r.pe){r.pe=document.createElement('canvas');r.pe.className='ta-vista';r.pe.width=r.pe.height=QUADRO;el.appendChild(r.pe)}
+    if(!r.pe){r.pe=document.createElement('canvas');r.pe.className='ta-vista';el.appendChild(r.pe)}
+    const Q=folha.width/3;
     const rel=((((Number.isFinite(r.graus)?r.graus:0)-m.getBearing())%360)+540)%360-180;
     let ang=Math.round(rel/45)*45;if(ang===-180)ang=180;
     const q=ang===0&&pitch>=68?4:ANGULO[ang],chave=id[1]+id[2]+':'+q;
-    if(r.pe.dataset.v!==chave){r.pe.dataset.v=chave;const g=r.pe.getContext('2d');g.clearRect(0,0,QUADRO,QUADRO);g.drawImage(folha,(q%3)*QUADRO,Math.floor(q/3)*QUADRO,QUADRO,QUADRO,0,0,QUADRO,QUADRO)}
+    if(r.pe.dataset.v!==chave){r.pe.dataset.v=chave;r.pe.width=r.pe.height=Q;r.pe.getContext('2d').drawImage(folha,(q%3)*Q,Math.floor(q/3)*Q,Q,Q,0,0,Q,Q)}
     // largura na tela pela geometria: comprimento visto de lado, menos da metade disso visto de trás ou de frente
     const [w,h]=dados[q],a=ang*Math.PI/180,larg=r.tam*(Math.abs(Math.sin(a))+.48*Math.abs(Math.cos(a))),e=larg/w,p=m.project(ll);
-    r.pe.hidden=false;r.pe.style.width=r.pe.style.height=(QUADRO*e).toFixed(1)+'px';
-    r.pe.style.transform=`translate(${(p.x+(r.dx||0)-QUADRO*e/2).toFixed(1)}px,${(p.y+(r.dy||0)-QUADRO*e+h*e*.22).toFixed(1)}px) rotate(${(r.tomba||0).toFixed(3)}rad)`;
+    r.pe.hidden=false;r.pe.style.width=r.pe.style.height=(Q*e).toFixed(1)+'px';
+    r.pe.style.transform=`translate(${(p.x+(r.dx||0)-Q*e/2).toFixed(1)}px,${(p.y+(r.dy||0)-Q*e+h*e*.22).toFixed(1)}px) rotate(${(r.tomba||0).toFixed(3)}rad)`;
     r.pe.style.zIndex=meu?2:1;
     r.pe.classList.toggle('freio',!!(sc&&sc.classList.contains('brake')));
   }
@@ -730,7 +731,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     r.moeda=r.box.querySelector('.coin');
     if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
     r.sc=sc;r.meu=!!sc&&sc.classList.contains('me');r.corre=!!document.querySelector('#timeAttack[data-state="running"]')&&!r.meu;r.gc=null;
-    if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.id=href.match(/cars\/([rt]\d)-(\d)/);r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
+    if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.id=href.match(/cars\/([rt]\d+)-(\d)/);r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
     const turn=car.style.transform||'';r.alt=+svg.getAttribute('height');
     if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.esc=0}
     r.vol.hidden=!!(sc&&sc.hidden);

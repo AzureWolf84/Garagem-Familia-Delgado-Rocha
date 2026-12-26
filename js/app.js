@@ -490,7 +490,7 @@ const overAt=lim=>lim+.5;
 // campeonatos: cada um abre quando o anterior termina; o Bronze, quando uma pista tem 10 fantasmas
 const CUPS=[{id:'bronze',name:'Bronze',n:3},{id:'prata',name:'Prata',n:4},{id:'ouro',name:'Ouro',n:5},{id:'platina',name:'Platina',n:10}];
 const CUP_PTS=[10,8,7,6,5],CUP_PEN=2,CUP_GHOSTS=10,CAR_KEY='garagemTaCar';
-const {COLORS:CAR_COLORS,CARS,art:carArt}=window.GFCars; // desenhos em js/cars.js, os mesmos da página de quem assiste
+const {COLORS:CAR_COLORS,CARS,EXO,color:carColor,art:carArt}=window.GFCars; // desenhos em js/cars.js, os mesmos da página de quem assiste
 function cleanPlayer(x){return [...String(x||'').replace(/[\u0000-\u001f\u007f<>]/g,'').replace(/\s+/g,' ').trim().toUpperCase()].slice(0,10).join('').trim()}
 const byTime=(a,b)=>a.durationMs-b.durationMs||String(a.startAt).localeCompare(String(b.startAt)); // empate: vale quem fez primeiro
 // ordem do ranking: tempo acima do limite conta +2 s (só na ordem). Assim, com até 2 s de diferença, quem respeitou o limite fica na frente, e a ordem nunca fica circular.
@@ -939,9 +939,9 @@ function tfAdvance(c,left){ // anda "left" metros pela rua; devolve a posição,
   c.m+=left;const f=s.m?c.m/s.m:0;return [s.la+(s.lb-s.la)*f,s.lo+(s.ob-s.lo)*f,s];
 }
 function tfMake(w,i,dir){
-  const c={who:TF_CHARS[TF.next++%TF_CHARS.length]},look={m:Math.random()*CARS.length|0,c:Math.random()*CAR_COLORS.length|0};
+  const c={who:TF_CHARS[TF.next++%TF_CHARS.length]},look={m:Math.random()*10|0,c:Math.random()*CAR_COLORS.length|0};
   tfUse(c,w,i,dir);
-  const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',carColor(look));el.innerHTML=`<div class="gh-car">${tfSvg(look,26,47)}</div><b class="tf-say" hidden></b>`;
+  const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',CAR_COLORS[look.c][1]);el.innerHTML=`<div class="gh-car">${tfSvg(look,26,47)}</div><b class="tf-say" hidden></b>`;
   c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
   return c;
 }
@@ -1338,6 +1338,23 @@ const AVG_R=180,AVG_A0=208,AVG_SPAN=86;          // arco lateral (velocidade mé
 const GPS_CX=74,GPS_CY=322,GPS_R=40;             // medidor pequeno (sinal do GPS)
 const gpsAng=q=>200-220*q;                       // q: 0 (fraco) a 1 (forte)
 const SPD_C=120; // 3.11.0: mostrador em 240×240, anel neon
+// 4.17.0: cada carro com o seu velocímetro. A moldura é uma imagem parada (vel/N.webp); números, limite, MAX e tolerância continuam
+// desenhados pelo app. [nome, cor do destaque, fundo do mostrador, dígitos de cristal líquido]
+const VEL=[['Clássico Moderno','#22d9f5','#07142c'],['Esportivo Carbono','#ff3434','#1b1b1f'],['Neon Futurista','#1fe3e6','#04181e'],['Retrô Clássico','#ffd76a','#1c1508'],['Digital Pro','#35b8ff','#062455',1],
+  ['Racing Extreme','#ff2a2a','#1a0505'],['Minimalista','#22b8ff','#06122a'],['3D Realista','#35b4ff','#0a2350'],['Holográfico','#d66bff','#1c0b58'],['Gamer','#66ff1f','#121a0f'],
+  ['HUD Cyber','#22dcf5','#03122a'],['Cavalo de Fogo','#ff9a1f','#1e0a03'],['Lobo do Gelo','#4fdcff','#051a30'],['Rei da Estrada','#ffe03a','#1c1404'],['Galáxia Speed','#d070ff','#150530'],
+  ['Turbo Power','#ff3a30','#1c0406'],['Dragão Azul','#1fe6f5','#03202a'],['Blindado Elite','#3fc4ff','#04142e'],['Sunset Racing','#ff4fe0','#200a3a'],['Energia Suprema','#7dff2a','#061a06']];
+const SEG7=['abcdef','bc','abged','abgcd','fgbc','afgcd','afgedc','abc','abcdefg','abcdfg'],SEG7P={a:'M4 1h16l-4 4H8z',b:'M21 2l0 15-2 2-3-3V7z',c:'M21 21v15l-5-5v-8l3-3z',d:'M4 37h16l-4-4H8z',e:'M3 21l2-2 3 3v9l-5 5z',f:'M3 2l5 5v9l-3 3-2-2z',g:'M6 19l3-2h7l3 2-3 2H9z'};
+function digital(txt){ // desenha a velocidade em dígitos de sete segmentos
+  const w=26,n=txt.length,x0=-n*w/2+1;
+  return [...txt].map((ch,i)=>{const d=ch==='-'?'g':SEG7[+ch]||'';return [...d].map(k=>`<path transform="translate(${x0+i*w} -19) skewX(-6)" d="${SEG7P[k]}"/>`).join('')}).join('');
+}
+function vestirVel(){ // troca a moldura só quando o carro muda
+  const g=$('#taGauge'),m=myCar().m,v=VEL[m]||VEL[0];if(!g||g.dataset.vel===String(m))return;
+  g.dataset.vel=m;const im=g.querySelector('.g-art');im.src=`vel/${m}.webp`;
+  for(const e of [g,$('#taCompass')])if(e){e.style.setProperty('--vc',v[1]);e.style.setProperty('--vf',v[2])}
+  g.classList.toggle('lcd',!!v[3]);g.classList.toggle('exo',m>=EXO);
+}
 function buildGauge(){
   const el=$('#taGauge');if(!el||el.dataset.built)return;
   const C=SPD_C,P=(r,v)=>gPt(r,gAng(v),C,C).map(n=>n.toFixed(1));
@@ -1347,7 +1364,7 @@ function buildGauge(){
     ticks+=`<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}" class="${major?'tk-major':mid?'tk-mid':'tk-minor'}"/>`;
     if(major){const [lx,ly]=P(71,v);labels+=`<text x="${lx}" y="${(Number(ly)+4.5).toFixed(1)}" class="g-num" text-anchor="middle">${v}</text>`}
   }
-  el.innerHTML=`<svg viewBox="0 0 240 240" class="gauge-svg" role="img" aria-labelledby="gTitle"><title id="gTitle">Velocímetro</title>
+  el.innerHTML=`<img class="g-art" alt="" decoding="async"><svg viewBox="0 0 240 240" class="gauge-svg" role="img" aria-labelledby="gTitle"><title id="gTitle">Velocímetro</title>
   <circle cx="${C}" cy="${C}" r="118" class="g-bezel"/><circle cx="${C}" cy="${C}" r="112" class="g-glass"/><circle cx="${C}" cy="${C}" r="101" class="g-face"/>
   <path d="${gArc(108,225,-45,C,C)}" class="ring-track"/><path id="gRingRed" class="ring-red" d="${gArc(108,225,-45,C,C)}"/><path id="gRingTol" class="ring-tol" d=""/><line id="gLimMark" class="lim-mark" x1="0" y1="0" x2="0" y2="0"/><path id="gSpeedArc" class="ring-speed" d=""/>
   <path d="M 36 196 Q 120 250 204 196" class="g-chin"/>
@@ -1356,13 +1373,13 @@ function buildGauge(){
   <text x="${C}" y="${C-36}" class="g-small" text-anchor="middle" id="gMax">MAX --</text>
   <text x="${C}" y="${C+7}" class="g-speed" text-anchor="middle" id="gSpeed">--</text>
   <text x="${C}" y="${C+28}" class="g-unit" text-anchor="middle">KM/H</text>
-  <g id="gNeedle" class="needle" style="transform-origin:${C}px ${C}px;transform:rotate(${-225}deg)"><polygon points="${C+18},${C-2.6} ${C+92},${C-0.7} ${C+92},${C+0.7} ${C+18},${C+2.6}" class="needle-body"/></g>
+  <g id="gLcd" class="g-lcd" transform="translate(${C} ${C-7})"></g>
   <g id="gLimit" class="limit-sign" role="button" tabindex="0" aria-label="Limite da via: toque para definir">
     <circle cx="${C}" cy="${C+52}" r="17" class="sign-face"/><circle cx="${C}" cy="${C+52}" r="14.5" class="sign-ring"/>
     <text x="${C}" y="${C+57}" class="sign-num" text-anchor="middle" id="gLimitTxt">--</text>
-    <text x="${C}" y="${C+82}" class="g-tiny" text-anchor="middle" id="gLimitSrc">DEFINIR</text></g>
-  </svg>`;
-  el.dataset.built='1';
+    <text x="${C+7}" y="${C+82}" class="g-tiny" text-anchor="middle" id="gLimitSrc">DEFINIR</text></g>
+  </svg><svg viewBox="0 0 240 240" class="g-ponteiro" id="gNeedle" aria-hidden="true" style="transform:rotate(${-225}deg)"><polygon points="${C+42},${C-3.6} ${C+95},${C-0.8} ${C+95},${C+0.8} ${C+42},${C+3.6}"/></svg>`; // ponteiro em camada própria: girar não redesenha o mostrador
+  el.append($('#taCompass'));el.dataset.built='1';
   const lim=$('#gLimit');
   lim.addEventListener('click',openLimitPicker);lim.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openLimitPicker()}});
   buildSkin();updateGauge(true);
@@ -1421,10 +1438,12 @@ async function abortTa(){
 function setGaugeMini(on){ta.gaugeMini=!!on;try{localStorage.setItem('garagemTaGaugeMini',on?'1':'0')}catch(e){}const r=$('#timeAttack');if(r)r.dataset.gauge=on?'mini':'full';updateGauge()}
 function updateGauge(force){
   if(!$('#taGauge')||!$('#gSpeed'))return;
+  vestirVel();
   const sp=ta.speed,lim=currentLimit(),over=lim&&Number.isFinite(sp)&&sp>overAt(lim.value);
   const v=Number.isFinite(sp)?sp:0;
   $('#gNeedle').style.transform=`rotate(${-gAng(v)}deg)`;
   const spTxt=Number.isFinite(sp)?String(Math.round(sp)):'--';$('#gSpeed').textContent=spTxt;$('#gSpeed').style.fontSize=spTxt.length>=3?'32px':'40px';
+  if($('#taGauge').classList.contains('lcd')){const L=$('#gLcd');if(L.dataset.v!==spTxt){L.dataset.v=spTxt;L.innerHTML=digital(spTxt)}}
   $('#gSpeedArc').setAttribute('d',v>0.5?gArc(99,225,gAng(v),SPD_C,SPD_C):'');
   // anel = barra de tolerância: verde sobre fundo vermelho, encolhe da direita para a esquerda. O trecho 225°–195° fica atrás da bússola e por isso não conta
   const left=1-(ta.tol||0);$('#gRingTol').setAttribute('d',left>0?gArc(108,225,195-240*left,SPD_C,SPD_C):'');
@@ -2601,7 +2620,6 @@ function spendTol(x){
 const carOk=c=>{const i=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;return {m:i(c&&c.m,CARS.length),c:i(c&&c.c,CAR_COLORS.length)}};
 function prefCar(){try{return carOk(JSON.parse(localStorage.getItem(CAR_KEY)))}catch(e){return carOk(null)}}
 const myCar=()=>ta.champ?ta.champ.car:prefCar();
-const carColor=c=>CAR_COLORS[c.c][1];
 const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(c.m,c.c)}</svg>`;
 const tfSvg=(look,w,h)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(look.m,look.c,'t')}</svg>`; // trânsito: veículos de passeio
 function drawMyCar(){
@@ -2611,12 +2629,14 @@ function drawMyCar(){
   el.innerHTML=`<div class="gh-car">${carSvg(c,36,64)}</div><div class="gh-tag">Você</div>`;
   ta.mapMe=L.marker(at||[0,0],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:5000}).addTo(ta.map);ta.meEl=el;
 }
-const carPicker=c=>`<div class="car-pick" data-m="${c.m}" data-c="${c.c}"><div class="car-models" role="group" aria-label="Modelo">${CARS.map((x,i)=>`<button type="button" data-car-m="${i}" aria-pressed="${i===c.m}" style="--gc:${carColor(c)}">${carSvg({m:i,c:c.c})}<span>${x[0]}</span></button>`).join('')}</div><div class="car-colors" role="group" aria-label="Cor">${CAR_COLORS.map((x,i)=>`<button type="button" data-car-c="${i}" aria-pressed="${i===c.c}" aria-label="${x[0]}" style="--gc:${x[1]}"></button>`).join('')}</div></div>`;
+const carPicker=c=>{const b=(x,i)=>`<button type="button" data-car-m="${i}" aria-pressed="${i===c.m}" style="--gc:${carColor({m:i,c:c.c})}">${carSvg({m:i,c:c.c},40,72)}<span>${x[0]}</span></button>`;
+  return `<div class="car-pick" data-m="${c.m}" data-c="${c.c}"><h3 class="car-h">Exóticos</h3><div class="car-models" role="group" aria-label="Modelos exóticos">${CARS.map(b).slice(EXO).join('')}</div><h3 class="car-h">Clássicos da garagem</h3><div class="car-models" role="group" aria-label="Modelos com cor à escolha">${CARS.map(b).slice(0,EXO).join('')}</div><div class="car-colors" role="group" aria-label="Cor" ${c.m>=EXO?'hidden':''}>${CAR_COLORS.map((x,i)=>`<button type="button" data-car-c="${i}" aria-pressed="${i===c.c}" aria-label="${x[0]}" style="--gc:${x[1]}"></button>`).join('')}</div></div>`}
 function onCarPick(e){ // devolve a nova escolha, ou null se o toque não foi no seletor
   const b=e.target.closest('[data-car-m],[data-car-c]'),box=b&&b.closest('.car-pick');if(!box)return null;
   if(b.dataset.carM)box.dataset.m=b.dataset.carM;else box.dataset.c=b.dataset.carC;
   const c=carOk({m:Number(box.dataset.m),c:Number(box.dataset.c)});
-  box.querySelectorAll('[data-car-m]').forEach(x=>{x.setAttribute('aria-pressed',Number(x.dataset.carM)===c.m);x.style.setProperty('--gc',carColor(c));x.querySelector('svg').outerHTML=carSvg({m:Number(x.dataset.carM),c:c.c})});
+  box.querySelectorAll('[data-car-m]').forEach(x=>{x.setAttribute('aria-pressed',Number(x.dataset.carM)===c.m);x.style.setProperty('--gc',carColor({m:Number(x.dataset.carM),c:c.c}));if(Number(x.dataset.carM)<EXO)x.querySelector('svg').outerHTML=carSvg({m:Number(x.dataset.carM),c:c.c},40,72)});
+  box.querySelector('.car-colors').hidden=c.m>=EXO;
   box.querySelectorAll('[data-car-c]').forEach(x=>x.setAttribute('aria-pressed',Number(x.dataset.carC)===c.c));
   return c;
 }
@@ -3032,7 +3052,7 @@ async function quitCup(){
 function installChamp(){
   $('#taCarBtn').addEventListener('click',openCarSheet);
   $('#taCupBtn').addEventListener('click',()=>{if(ta.state!=='idle')return;hideTa();goToPage('trips');renderChamp();$('#champPanel').scrollIntoView({block:'start'})});
-  $('#taBoardSheet').addEventListener('click',e=>{const c=onCarPick(e);if(!c)return;try{localStorage.setItem(CAR_KEY,JSON.stringify(c))}catch(x){}taOptionsUi();drawMyCar()});
+  $('#taBoardSheet').addEventListener('click',e=>{const c=onCarPick(e);if(!c)return;try{localStorage.setItem(CAR_KEY,JSON.stringify(c))}catch(x){}taOptionsUi();drawMyCar();updateGauge()});
   $('#champPanel').addEventListener('click',e=>{const q=a=>e.target.closest('['+a+']');let x;if(x=q('data-cup-start'))openCupForm(x.dataset.cupStart);else if(x=q('data-cup-race'))champRace(x.dataset.cupRace);else if(q('data-cup-quit'))quitCup()});
 }
 

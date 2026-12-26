@@ -907,7 +907,6 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"] .limit-sign{pointer-events:auto}
 #timeAttack[data-state="running"][data-map="on"][data-gauge="mini"] .ta-gauge{display:none}
 #timeAttack[data-state="running"] .ta-mini{top:auto;right:auto;left:calc(var(--u)*92);bottom:calc(var(--u)*78);z-index:4;border:2px solid #2f9bff;box-shadow:0 0 10px rgba(30,140,255,.8)}
-#timeAttack[data-state="running"] .ta-compass{display:block;position:absolute;z-index:5;left:calc(var(--u)*3 + env(safe-area-inset-left,0px));bottom:calc(var(--u)*42);width:calc(var(--u)*80);height:calc(var(--u)*80);pointer-events:none}
 #timeAttack[data-state="running"] .ta-info{display:grid;grid-template-columns:1.15fr 1fr 1.15fr;align-items:center;position:absolute;z-index:4;left:calc(var(--u)*230);bottom:calc(var(--u)*18);width:calc(var(--u)*462);height:calc(var(--u)*46);padding:0 calc(var(--u)*26)}
 #timeAttack[data-state="running"] .ti{display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*9);font-family:var(--ta-font);white-space:nowrap}
 #timeAttack[data-state="running"] .ti svg{width:calc(var(--u)*24);height:calc(var(--u)*24);fill:#fff;flex:none}
@@ -935,7 +934,6 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-recenter{top:auto;bottom:calc(var(--u)*252)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-zoom{top:auto;bottom:calc(var(--u)*146)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-gauge{left:calc(var(--u)*6);bottom:calc(var(--u)*78);width:calc(var(--u)*216);height:calc(var(--u)*216)}
-#timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-compass{left:calc(var(--u)*2);bottom:calc(var(--u)*78);width:calc(var(--u)*68);height:calc(var(--u)*68)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-info{left:calc(var(--u)*6);width:auto;right:calc(var(--u)*6);bottom:calc(var(--u)*22)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-btn.stop{bottom:calc(var(--u)*86);width:calc(var(--u)*178)}
 #timeAttack[data-state="running"] .ta-stage:not(.ta-land) .ta-attrib{height:calc(var(--u)*20);padding-top:calc(var(--u)*5)}
@@ -953,11 +951,9 @@ html.ta-open,html.ta-open body{overflow:hidden}
 #timeAttack .ta-btn.done{padding:6px 34px}
 /* mapa desligado: o velocímetro ocupa o centro livre */
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-gauge{left:calc(50% - var(--u)*140);bottom:calc(var(--u)*70);width:calc(var(--u)*280);height:calc(var(--u)*280)}
-#timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-compass{left:calc(50% - var(--u)*170);bottom:calc(var(--u)*72)}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-gps{left:auto;right:calc(var(--u)*100);transform:none;top:calc(var(--u)*56)}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-road{top:calc(var(--u)*90)}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-gauge{left:calc(50% - var(--u)*170);bottom:calc(var(--u)*170);width:calc(var(--u)*340);height:calc(var(--u)*340)}
-#timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-compass{left:calc(var(--u)*6);bottom:calc(var(--u)*150)}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-gps{left:50%;right:auto;transform:translateX(-50%);top:calc(var(--u)*150)}
 #timeAttack[data-state="running"][data-map="off"]:not([data-media="on"]) .ta-stage:not(.ta-land) .ta-road{top:calc(var(--u)*61)}
 /* tela inicial em vertical com música: o título fica numa linha; a fonte se escolhe no botão Música */
@@ -1352,3 +1348,28 @@ path.eg-seta{stroke-dasharray:8 10;animation:egSeta .8s steps(1) infinite}
 .ta[data-map="on"] .ta-options,.ta[data-map="on"] .ta-opt-grid{pointer-events:none}
 .ta[data-map="on"] .ta-options>:not(.ta-opt-grid),.ta[data-map="on"] .ta-opt-grid>*{pointer-events:auto}
 .ta[data-map="on"] .ta-3d{touch-action:none}
+
+/* ===== 4.17.0: um velocímetro por carro ===== */
+/* moldura parada em vel/N.webp (312×344 unidades do mostrador de 240); a bússola fica onde a arte a desenhou */
+.ta-gauge .g-art{position:absolute;left:-15%;top:-27.5%;width:130%;height:143.333%;max-width:none;pointer-events:none}
+.ta-gauge>.gauge-svg{position:relative}
+#timeAttack .gauge-svg .g-bezel,#timeAttack .gauge-svg .g-glass,#timeAttack .gauge-svg .g-face,#timeAttack .gauge-svg .g-chin{display:none}
+#timeAttack[data-state] .ta-gauge .gauge-svg{filter:none}
+#timeAttack .gauge-svg .g-unit,#timeAttack .gauge-svg .g-tiny{fill:var(--vc,#27e0ff)}
+#timeAttack .ta-compass .g-bezel{fill:var(--vf,#06132f);stroke:var(--vc,#2f9bff)}
+#timeAttack .ta-compass .g-face{stroke:var(--vc,#3aa8ff)}
+#timeAttack .ta-compass svg{filter:none}
+.g-ponteiro{position:absolute;inset:0;width:100%;height:100%;fill:#ff2020;stroke:#7a0000;stroke-width:.4;pointer-events:none;will-change:transform;transition:transform .35s cubic-bezier(.2,.8,.3,1)}
+.g-lcd{display:none;fill:#dff4ff}.lcd .g-lcd{display:block}.lcd.ta-gauge .g-speed{opacity:0}
+#timeAttack .ta-gauge.warn .g-lcd{fill:#ffc02e}#timeAttack .ta-gauge.over .g-lcd{fill:#ff5a4f}
+.car-colors[hidden]{display:none}.car-h{margin:12px 0 8px;font-size:14px}
+/* a bússola mora dentro do mostrador, onde a arte a desenhou (centro em 35,211 nos clássicos e 27,210 nos exóticos; raios 49 e 51 de 240) */
+#timeAttack .ta-gauge .ta-compass{display:block;position:absolute;left:-5.8%;top:67.5%;width:40.8%;height:40.8%;pointer-events:none}
+#timeAttack .ta-gauge.exo .ta-compass{left:-10%;top:66.3%;width:42.5%;height:42.5%}
+/* os exóticos têm arte acima do mostrador: ficam um pouco menores para não cobrir o tempo; todos sobem para não cobrir o crédito do mapa */
+#timeAttack .ta-stage{--gb:52;--gw:226}
+#timeAttack .ta-stage:has(.ta-gauge.exo){--gb:48;--gw:194}
+#timeAttack .ta-stage.ta-stage:not(.ta-land){--gb:80;--gw:208}
+#timeAttack[data-state="running"]:not([data-gauge="mini"]):not([data-map="off"]) .ta-stage .ta-gauge{left:calc(var(--u)*30 + env(safe-area-inset-left,0px));bottom:calc(var(--u)*var(--gb));width:calc(var(--u)*var(--gw));height:calc(var(--u)*var(--gw))}
+#timeAttack[data-state="running"]:not([data-gauge="mini"]):not([data-map="off"]) .ta-stage:not(.ta-land) .ta-gauge{left:calc(var(--u)*16)}
+#timeAttack[data-state="running"][data-map="on"][data-gauge="mini"] .ta-stage .ta-gauge{left:calc(var(--u)*24 + env(safe-area-inset-left,0px))}

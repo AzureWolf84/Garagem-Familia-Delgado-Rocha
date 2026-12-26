@@ -29,11 +29,11 @@ const fmt=s=>`${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,'0'
 const push=(t,event,payload)=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify({topic:t,event,payload,ref:String(++ref)}))};
 const see=()=>{if(joined)push(topic,'broadcast',{type:'broadcast',event:'eye',payload:{id:me,v:document.visibilityState==='visible'?1:0}})};
 // o carrinho de quem dirige: mesmo modelo e cor; gira com o rumo, anda, fumega e acende o freio
-const {COLORS,CARS,art}=window.GFCars,idx=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;
+const {COLORS,CARS,color,art}=window.GFCars,idx=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;
 let carEl=null,look='',speed=0,brake=0;
 function drawCar(p){
   if(!carEl)return;const m=idx(p.m,CARS.length),c=idx(p.c,COLORS.length),box=carEl.firstChild;
-  if(look!==`${m}.${c}`){look=`${m}.${c}`;carEl.style.setProperty('--gc',COLORS[c][1]);box.innerHTML=`<svg viewBox="0 0 40 72" width="40" height="72" aria-hidden="true">${art(m,c)}</svg>`}
+  if(look!==`${m}.${c}`){look=`${m}.${c}`;carEl.style.setProperty('--gc',color({m,c}));box.innerHTML=`<svg viewBox="0 0 40 72" width="40" height="72" aria-hidden="true">${art(m,c)}</svg>`}
   if(Number.isFinite(p.h))box.style.transform=`rotate(${p.h}deg)`;
   const v=Number.isFinite(p.v)?p.v:0;if(v<speed-4){clearTimeout(brake);carEl.classList.add('brake');brake=setTimeout(()=>carEl.classList.remove('brake'),900)}speed=v;carEl.classList.toggle('run',v>=3);
 }
