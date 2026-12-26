@@ -2139,16 +2139,28 @@ async function rtGraph(pts,max=24){ // junta as ruas dos blocos que cobrem os po
   return RT.graph={key,nodes:[...nodes.values()]};
 }
 function rtSnap(g,p){let best=null,bd=400;for(const n of g.nodes){if(Math.abs(n.p[0]-p[0])>.004)continue;const d=rtM(p,n.p);if(d<bd){bd=d;best=n}}return best}
-function rtPath(a,b){ // A*: menor tempo, respeitando mão única
-  const heap=[[0,0,a]],cost=new Map([[a,0]]),from=new Map(),h=n=>rtM(n.p,b.p)/25;
+// meia-volta: quase 180° num cruzamento. Não se faz numa conversão; só em rua sem saída ou no meio de um trecho sinuoso
+function rtBico(p,n,q){
+  if(!p||n.v.size<3)return false;const k=Math.cos(n.p[0]*Math.PI/180),ax=(n.p[1]-p.p[1])*k,ay=n.p[0]-p.p[0],bx=(q.p[1]-n.p[1])*k,by=q.p[0]-n.p[0],t=Math.hypot(ax,ay)*Math.hypot(bx,by);
+  return t>0&&(ax*bx+ay*by)/t<-.9; // mais de 154°
+}
+// A*: menor tempo, respeitando mão única e sem meia-volta. O estado é (nó, de onde veio), porque o que se pode fazer depende da chegada
+function rtPath(a,b,livre){
+  const heap=[],h=n=>rtM(n.p,b.p)/25,cost=new Map(),ini={n:a,p:null,de:null};
   const push=x=>{let i=heap.push(x)-1;while(i){const j=(i-1)>>1;if(heap[j][0]<=heap[i][0])break;[heap[i],heap[j]]=[heap[j],heap[i]];i=j}};
   const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){let k=2*i+1;if(k>=heap.length)break;if(k+1<heap.length&&heap[k+1][0]<heap[k][0])k++;if(heap[i][0]<=heap[k][0])break;[heap[i],heap[k]]=[heap[k],heap[i]];i=k}}return top};
+  push([0,0,ini]);
   while(heap.length){
-    const [,c,n]=pop();if(n===b){const out=[b.p];for(let q=b;from.has(q);){q=from.get(q);out.push(q.p)}return out.reverse()}
-    if(c>cost.get(n))continue;
-    for(const [m,w] of n.e){const nc=c+w;if(nc<(cost.has(m)?cost.get(m):1/0)){cost.set(m,nc);from.set(m,n);push([nc+h(m),nc,m])}}
+    const [,c,st]=pop(),n=st.n;if(n===b){const out=[];for(let q=st;q;q=q.de)out.push(q.n.p);return out.reverse()}
+    if(st.p&&c>cost.get(n).get(st.p))continue;
+    const semSaida=!n.e.some(([m])=>m!==st.p);
+    for(const [m,w] of n.e){
+      if(!livre&&!semSaida&&rtBico(st.p,n,m))continue;
+      let por=cost.get(m);if(!por)cost.set(m,por=new Map());const nc=c+w;if(por.has(n)&&nc>=por.get(n))continue;
+      por.set(n,nc);push([nc+h(m),nc,{n:m,p:n,de:st}]);
+    }
   }
-  return null;
+  return livre?null:rtPath(a,b,true); // se não houver outro jeito, vale o caminho antigo
 }
 const rtLine=()=>RT.legs.flat();
 const rtKm=line=>line.reduce((s,p,i)=>i?s+rtM(line[i-1],p):0,0)/1000;
@@ -2294,11 +2306,11 @@ async function navRecalc(fix){
 async function navPrep(r){
   NAV.man=null;NAV.total=0;if(!r||!window.GFNav)return;
   for(let i=1;i<r.line.length;i++)NAV.total+=window.GFNav.metros(r.line[i-1],r.line[i]);
-  let info=[];
+  let info=[],rots=[];
   try{const pts=r.line.filter((_,i)=>!(i%12)).concat([r.line[r.line.length-1]]),g=await rtGraph(pts,90),k=p=>Math.round(p[0]*1e5)+','+Math.round(p[1]*1e5),mapa=new Map(g.nodes.map(n=>[k(n.p),n]));
-    info=r.line.map((p,i)=>{const n=mapa.get(k(p)),q=r.line[i+1]&&mapa.get(k(r.line[i+1]));return {grau:n?n.v.size:2,nome:n&&q&&n.v.get(q)||''}});
+    const nos=r.line.map(p=>mapa.get(k(p)));info=nos.map((n,i)=>({grau:n?n.v.size:2,nome:n&&nos[i+1]&&n.v.get(nos[i+1])||''}));rots=window.GFNav.rotatorias(nos);
   }catch(e){}
-  if(NAV.r!==r)return;NAV.man=window.GFNav.manobras(r.line,info);if(ta.lastFix)navFix(ta.lastFix);
+  if(NAV.r!==r)return;NAV.man=window.GFNav.manobras(r.line,info,rots);if(ta.lastFix)navFix(ta.lastFix);
 }
 const navProxima=()=>{if(!NAV.r||!NAV.man)return null;const s=NAV.total-NAV.left,m=NAV.man.find(x=>x.s>s-8)||NAV.man[NAV.man.length-1];return {m,dist:m.s-s}};
 function navGuia(){
@@ -2311,7 +2323,7 @@ function navGuia(){
 function navMarca(p){
   const m=p&&p.m.tipo!=='fim'&&ta.map?p.m:null;if(NAV.marca&&NAV.marca.man===m)return;
   if(NAV.marca){NAV.marca.remove();NAV.marca=null}if(!m)return;const L=window.L;
-  NAV.marca=L.marker(m.p,{icon:L.divIcon({className:'gh-icon',html:`<div class="nav-manobra"><svg viewBox="0 0 48 48"><path d="${window.GFNav.SETA[m.tipo]}"/></svg></div>`,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-200}).addTo(ta.map);NAV.marca.man=m;
+  NAV.marca=L.marker(m.p,{icon:L.divIcon({className:'gh-icon',html:`<div class="nav-manobra"><svg viewBox="0 0 48 48">${window.GFNav.desenho(m)}</svg></div>`,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-200}).addTo(ta.map);NAV.marca.man=m;
 }
 function navSet(r){
   NAV.avisou=false;NAV.recalc=0;NAV.dito=false;NAV.man=null;
@@ -2345,11 +2357,11 @@ function navUi(){
   el.classList.toggle('off',NAV.state==='off');
   el.querySelector('b').textContent=NAV.state==='off'?'Fora da rota':NAV.state==='arrived'?'Você chegou':NAV.left>=1000?`${fmtKm(Math.round(NAV.left/100)/10)} km`:`${Math.round(NAV.left/10)*10} m`;
   el.querySelector('small').textContent=NAV.r.name;
-  let g=el.querySelector('.nv-curva');if(!g){el.insertAdjacentHTML('afterbegin','<div class="nv-curva"><svg viewBox="0 0 48 48" aria-hidden="true"><path/></svg><div><strong></strong><span></span></div></div>');g=el.querySelector('.nv-curva')}
+  let g=el.querySelector('.nv-curva');if(!g){el.insertAdjacentHTML('afterbegin','<div class="nv-curva"><svg viewBox="0 0 48 48" aria-hidden="true"></svg><div><strong></strong><span></span></div></div>');g=el.querySelector('.nv-curva')}
   const p=NAV.state===''?navProxima():null;g.hidden=!p;el.classList.toggle('guia',!!p);if(!p)return;
-  g.querySelector('path').setAttribute('d',window.GFNav.SETA[p.m.tipo]);
+  const sv=g.querySelector('svg'),id=p.m.tipo+(p.m.saida||'');if(sv.dataset.m!==id){sv.dataset.m=id;sv.innerHTML=window.GFNav.desenho(p.m)}
   g.querySelector('strong').textContent=p.dist>=1000?`${fmtKm(Math.round(p.dist/100)/10)} km`:p.dist>25?`${Math.round(p.dist/10)*10} m`:'Agora';
-  g.querySelector('span').textContent=p.m.nome||window.GFNav.TEXTO[p.m.tipo];
+  g.querySelector('span').textContent=p.m.tipo==='rot'?`${p.m.saida}ª saída${p.m.nome?` · ${p.m.nome}`:''}`:p.m.nome||window.GFNav.TEXTO[p.m.tipo];
 }
 
 // --- corrida ao vivo (4.9.0): só liga se você ativar. Passa pelo canal de mensagens do Supabase, sem gravar nada em banco.
@@ -2716,7 +2728,7 @@ function openCarSheet(){
 // --- vozes: arquivos do app, tocados sem internet. Só as de velocidade e radar abaixam a música ---
 const VOICES={over:['acima-1','acima-2','acima-3','acima-4','acima-5'],behind:['atras-1','atras-2'],pos1:['pos-1'],pos2:['pos-2'],pos3:['pos-3'],
   fly:['voando-1','voando-2','voando-3'],empty:['tolerancia-vazia'],good:['final-bom'],bad:['final-ruim'],cancel:['corrida-cancelada'],
-  nav:['nav/dir-ja','nav/dir-50','nav/dir-100','nav/dir-200','nav/dir-300','nav/dir-500','nav/esq-ja','nav/esq-50','nav/esq-100','nav/esq-200','nav/esq-300','nav/esq-500','nav/mdir-ja','nav/mdir-50','nav/mdir-100','nav/mdir-200','nav/mdir-300','nav/mdir-500','nav/mesq-ja','nav/mesq-50','nav/mesq-100','nav/mesq-200','nav/mesq-300','nav/mesq-500','nav/ret-ja','nav/ret-50','nav/ret-100','nav/ret-200','nav/ret-300','nav/ret-500','nav/fim-ja','nav/fim-50','nav/fim-100','nav/fim-200','nav/fim-300','nav/fim-500','nav/recalc','nav/inicio']}; // 4.23.0: instruções de curva
+  nav:['nav/dir-ja','nav/dir-50','nav/dir-100','nav/dir-200','nav/dir-300','nav/dir-500','nav/esq-ja','nav/esq-50','nav/esq-100','nav/esq-200','nav/esq-300','nav/esq-500','nav/mdir-ja','nav/mdir-50','nav/mdir-100','nav/mdir-200','nav/mdir-300','nav/mdir-500','nav/mesq-ja','nav/mesq-50','nav/mesq-100','nav/mesq-200','nav/mesq-300','nav/mesq-500','nav/ret-ja','nav/ret-50','nav/ret-100','nav/ret-200','nav/ret-300','nav/ret-500','nav/fim-ja','nav/fim-50','nav/fim-100','nav/fim-200','nav/fim-300','nav/fim-500','nav/recalc','nav/inicio','nav/rot0-ja','nav/rot0-50','nav/rot0-100','nav/rot0-200','nav/rot0-300','nav/rot0-500','nav/rot1-ja','nav/rot1-50','nav/rot1-100','nav/rot1-200','nav/rot1-300','nav/rot1-500','nav/rot2-ja','nav/rot2-50','nav/rot2-100','nav/rot2-200','nav/rot2-300','nav/rot2-500','nav/rot3-ja','nav/rot3-50','nav/rot3-100','nav/rot3-200','nav/rot3-300','nav/rot3-500','nav/rot4-ja','nav/rot4-50','nav/rot4-100','nav/rot4-200','nav/rot4-300','nav/rot4-500','nav/rot5-ja','nav/rot5-50','nav/rot5-100','nav/rot5-200','nav/rot5-300','nav/rot5-500','nav/rot6-ja','nav/rot6-50','nav/rot6-100','nav/rot6-200','nav/rot6-300','nav/rot6-500']}; // 4.23.0: instruções de curva
 const FLY_KMH=100,FLY_REARM=95; // "voando": toca ao passar de 100 km/h e só volta a tocar depois de cair a 95
 const VO={buf:new Map(),raw:new Map(),bag:{},until:0,prio:0,stop:null,seq:0};
 function loadVoices(){Object.values(VOICES).flat().forEach(n=>{if(VO.raw.has(n))return;VO.raw.set(n,fetch(`audio/${n}.mp3`).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).catch(()=>{VO.raw.delete(n);return null}))})}

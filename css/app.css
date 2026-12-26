@@ -1399,3 +1399,5 @@ path.eg-seta{stroke-dasharray:8 10;animation:egSeta .8s steps(1) infinite}
 path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke-dashoffset:-23}}
 .nav-manobra{width:44px;height:44px;border-radius:50%;background:#3d0f8c;border:3px solid #fff;box-shadow:0 0 12px rgba(138,43,255,.95);display:grid;place-items:center;box-sizing:border-box}
 .nav-manobra svg{width:28px;height:28px;fill:#fff}
+.ta-nav .nv-curva svg text,.nav-manobra svg text{fill:#fff;font-family:system-ui,sans-serif}
+.ta-nav .nv-curva span{white-space:normal;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
