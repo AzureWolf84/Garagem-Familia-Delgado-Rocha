@@ -790,7 +790,7 @@ function view3dApply(){
   if(!ta.map||viewPref()!=='3d'||Date.now()<V3.retryAt||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(V3.ctl)view3dOff();else view3dUi();return}
   if(V3.ctl){view3dUi();return}
   V3.ctl=window.GF3D.start(window.L,ta.map,{host:$('#taMap'),night:nightNow(),
-    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),fps:fpsPref(),parado:!(Number.isFinite(ta.speed)&&ta.speed>=8),girado:$('#timeAttack').classList.contains('ta-map-rot')}},
+    state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),fps:fpsPref(),sinaisVer:ROAD.sigVer,sinais:roadSigns,parado:!(Number.isFinite(ta.speed)&&ta.speed>=8),girado:$('#timeAttack').classList.contains('ta-map-rot')}},
     // toque no mapa 3D (só parado): a câmera fica onde você deixar até o alvo ser tocado ou o carro andar
     onLivre:()=>{setOverview(false,true);ta.follow=false;$('#taRecenter').hidden=false},
     onVolta:()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:false})},
@@ -1630,7 +1630,7 @@ function simplifyTrack(raw,maxPts=900){let eps=8,out=tdtr(raw,eps);for(let i=0;i
 // Agora: baixa as ruas do quadrado de ~1 km onde você está, guarda e procura a rua localmente a cada leitura do GPS.
 const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter'];
 const ROAD_CACHE='garagem-vias-v1',ROAD_Z=15,ROAD_TTL=30*864e5;
-const ROAD={err:'',mem:new Map(),pending:new Set(),chain:Promise.resolve(),nextTry:0,fails:0,srv:0};
+const ROAD={err:'',sig:new Map(),sigVer:0,mem:new Map(),pending:new Set(),chain:Promise.resolve(),nextTry:0,fails:0,srv:0};
 const ROAD_TAGS=['highway','maxspeed','maxspeed:forward','maxspeed:backward','name','ref','oneway','dual_carriageway','surface'];
 const roadKey=(lat,lon)=>tileXY(lat,lon,ROAD_Z).join('/');
 function tileBox(key,padM=60){
@@ -1644,6 +1644,31 @@ async function writeRoadCache(key,obj){try{const c=await caches.open(ROAD_CACHE)
 function putRoad(key,ways){
   for(const w of ways){let a=90,b=180,c=-90,d=-180;for(let i=0;i<w.g.length;i+=2){a=Math.min(a,w.g[i]);c=Math.max(c,w.g[i]);b=Math.min(b,w.g[i+1]);d=Math.max(d,w.g[i+1])}w.b=[a,b,c,d]}
   ROAD.mem.delete(key);ROAD.mem.set(key,ways);if(ROAD.mem.size>40)ROAD.mem.delete(ROAD.mem.keys().next().value);
+}
+// 4.18.0: semáforos, PARE, faixas de pedestres e placas de velocidade que o OpenStreetMap registra (só para o desenho do 3D)
+function signOf(e){
+  const t=e.tags,h=t.highway,v=parseInt(t.maxspeed,10),p={lat:Math.round(e.lat*1e6)/1e6,lon:Math.round(e.lon*1e6)/1e6};
+  if(h==='traffic_signals')return {k:'s',...p};if(h==='stop')return {k:'p',...p};
+  if(h==='crossing')return t.crossing==='no'||t.crossing==='unmarked'||t['crossing:markings']==='no'?null:{k:'f',...p};
+  return v>0?{k:'v',v,...p}:null;
+}
+function putSigns(key,s){if(!Array.isArray(s))return;ROAD.sig.delete(key);ROAD.sig.set(key,s);if(ROAD.sig.size>12)ROAD.sig.delete(ROAD.sig.keys().next().value);ROAD.sigVer++}
+const roadSigns=()=>[...ROAD.sig.values()].flat();
+// consulta própria e pequena: uma por quadrado de ~1 km, uma de cada vez, guardada por 30 dias, só com o 3D aberto. Falhou: espera 3 minutos
+let sigNext=0,sigBusy=false;
+async function wantSigns(lat,lon){
+  if(!ta.limitOnline||sigBusy||$('#timeAttack').dataset.view!=='3d')return;
+  const h=(Number.isFinite(ta.head)?ta.head:0)*Math.PI/180,frente=Number.isFinite(ta.head)?roadKey(lat+Math.cos(h)*500/110540,lon+Math.sin(h)*500/(111320*Math.cos(lat*Math.PI/180))):'';
+  const key=[roadKey(lat,lon),frente].find(k=>k&&!ROAD.sig.has(k));if(!key)return;sigBusy=true;
+  try{
+    const c=await readRoadCache('s/'+key);if(c&&Array.isArray(c.s)&&Date.now()-c.t<ROAD_TTL){putSigns(key,c.s);return}
+    if(navigator.onLine===false||Date.now()<sigNext){if(c&&Array.isArray(c.s))putSigns(key,c.s);return}
+    const bx=tileBox(key,0).join(','),q=`[out:json][timeout:20];(node(${bx})[highway~"^(traffic_signals|stop|crossing)$"];node(${bx})[traffic_sign][maxspeed];);out body qt;`,ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),15000);
+    try{const r=await fetch(OVERPASS[ROAD.srv],{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal,referrerPolicy:'strict-origin-when-cross-origin',credentials:'omit'});
+      if(!r.ok)throw new Error('HTTP '+r.status);const js=await r.json();if(!Array.isArray(js.elements)||js.remark&&!js.elements.length)throw new Error('incompleta');
+      const sg=js.elements.filter(e=>e.type==='node'&&e.tags&&Number.isFinite(e.lat)&&Number.isFinite(e.lon)).map(signOf).filter(Boolean).slice(0,600);putSigns(key,sg);writeRoadCache('s/'+key,{t:Date.now(),s:sg});
+    }finally{clearTimeout(tm)}
+  }catch(e){sigNext=Date.now()+180000}finally{sigBusy=false}
 }
 async function loadRoad(key){
   const cached=await readRoadCache(key);
@@ -1764,7 +1789,7 @@ function roadLimit(w){
   return {...(v?{value:v,src:'osm'}:{value:ctbDefault(t),src:'ctb'}),name:t.name||t.ref||''};
 }
 function limitOnFix(fix){
-  ta.lastFix=fix;if(!ta.limitOnline)return;
+  ta.lastFix=fix;if(!ta.limitOnline)return;wantSigns(fix.lat,fix.lon);
   const L=ta.limit,key=roadKey(fix.lat,fix.lon),raw=ta.gps&&ta.gps.raw||[],n=raw.length;
   let head=Number.isFinite(fix.head)?fix.head:NaN;
   if(!Number.isFinite(head)&&n>=2)head=bearing({lat:raw[n-2][0],lon:raw[n-2][1]},{lat:raw[n-1][0],lon:raw[n-1][1]});

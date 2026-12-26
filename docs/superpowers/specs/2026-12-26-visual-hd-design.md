@@ -21,3 +21,10 @@ Carros, velocímetros e cidade em alta definição, sem o celular esquentar. O a
 - Árvores, palmeiras e postes decorativos; sinalização só com dado real.
 - Níveis de cenário que descem sozinhos quando os quadros caem.
 - Medir antes e depois; a temperatura só pode ser confirmada no celular da pessoa.
+
+### Como ficou (4.18.0)
+- `js/cidade.js`: uma camada WebGL2 própria no mapa 3D. Desenha de frente para trás com teste de profundidade; o cenário é montado em fatias de poucos milissegundos.
+- Texturas de `tex/cidade.webp` e `tex/mobilia.webp` recortadas da referência da pessoa; `tex/moedas.webp` e a água são renderizadas por script, sem gerador externo.
+- Sinalização: consulta própria ao Overpass por quadrado de ~1 km, guardada 30 dias, só com o 3D aberto e "Limite da via" ligado.
+- Botão Textura desligado, ou sem WebGL2: volta o mapa simples de antes.
+- Custo medido em renderizador por software: 118 ms por quadro contra 110 ms da 4.17.0. Temperatura: só o celular da pessoa confirma.

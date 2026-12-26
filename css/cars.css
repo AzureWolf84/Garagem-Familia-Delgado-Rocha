@@ -118,3 +118,17 @@
 .co-board li{display:grid;grid-template-columns:32px 1fr auto;gap:8px;padding:4px 8px;border-radius:8px;align-items:center}
 .co-board li.hl{background:rgba(255,196,0,.18);font-weight:700}
 .co-board small{display:block;opacity:.65;font-size:.78em;font-weight:400}
+/* 4.18.0: com a cidade em alta definição, moedas e emblemas de cura são desenhados em 3D (js/cidade.js) */
+.ta-3d.hd .coin,.ta-3d.hd .eg-fx{visibility:hidden!important;animation:none!important}
+.ta-3d.hd .coin *,.ta-3d.hd .coin::before,.ta-3d.hd .coin::after{animation:none!important}
+/* 4.18.0: moedas em relevo também no mapa plano. Só transform e opacity animam */
+.coin,.coin.c1,.coin.c5,.coin.c25,.coin.c50{background:none;border-color:transparent;box-shadow:none;perspective:120px}
+.coin b{position:absolute;inset:-5px;font-size:0;border-radius:50%;background:url(../tex/moedas.webp) 40% 0/600% 100%;filter:none;animation:coGira 3.2s ease-in-out infinite}
+.coin.c1 b{background-position:0 0}.coin.c5 b{background-position:20% 0}.coin.c25 b{background-position:60% 0}.coin.c50 b{background-position:80% 0}
+.coin.c1::before{background:linear-gradient(to top,rgba(255,158,77,.95),rgba(255,158,77,0))}.coin.c1::after{border-color:#ff9e4d}
+.coin.c5::before{background:linear-gradient(to top,rgba(168,214,255,.95),rgba(168,214,255,0))}.coin.c5::after{border-color:#a8d6ff}
+@keyframes coGira{0%{transform:rotateY(0)}18%{transform:rotateY(24deg)}54%{transform:rotateY(-24deg)}72%{transform:rotateY(0)}100%{transform:rotateY(360deg)}}
+.eg-fx{animation:egPulsa .7s ease-in-out infinite alternate}
+@keyframes egPulsa{to{scale:1.28}}
+#taCoins i{width:22px;height:22px;background:url(../tex/moedas.webp) 40% 0/600% 100%}
+@media (prefers-reduced-motion:reduce){.coin b,.eg-fx{animation:none}}

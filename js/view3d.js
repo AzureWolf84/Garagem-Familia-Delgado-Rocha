@@ -137,8 +137,8 @@ const ANGULO={'-135':0,'-90':1,'-45':2,0:3,45:5,90:6,135:7,180:8},TINTA=[null,[1
 const atlas=new Map(); // "r0-3" -> canvas já pintado (null enquanto carrega)
 function pintado(modelo,cor){
   const k=modelo+'-'+cor;if(atlas.has(k)){const v=atlas.get(k);atlas.delete(k);atlas.set(k,v);return v}
-  // cada folha pintada ocupa 2 MB (trânsito) ou 5 MB (corredores): ficam as 20 usadas por último
-  while(atlas.size>=20)atlas.delete(atlas.keys().next().value);
+  // cada folha pintada ocupa 2 MB (trânsito) ou 5 MB (corredores): ficam as 24 usadas por último
+  while(atlas.size>=24)atlas.delete(atlas.keys().next().value);
   atlas.set(k,null);const img=new Image();
   img.onload=()=>{
     const c=document.createElement('canvas');c.width=c.height=img.naturalWidth;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);
@@ -392,9 +392,23 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const blocos=new Map(); // "x-y" -> número de prédios (ou -1 enquanto carrega)
   let lastBlocos=0;
   let baixa='',tex=false,vestido=null;
+  // 4.18.0: cidade em alta definição (js/cidade.js). Sem WebGL2 ou se os programas não compilarem, fica o desenho de antes
+  const cid=window.GFCidade&&window.earcut?window.GFCidade.cria(m,{noite,asfalto:ASFALTO,postes:c=>postesDe(m.querySourceFeatures('v',{sourceLayer:'transportation'}),c,450)}):null;
+  const PLANAS=['menor','terciaria','secundaria','primaria','rodovia'].flatMap(k=>['borda-'+k,'via-'+k]).concat('faixa','caminho','fundo','terreno','escola','hospital','grama','mata','areia','parque','agua','mar','margem','sombra-predio3d','clarao','miolo','cura-borda','cura-miolo','cura-setas');
+  let hdOn=false,sinaisVer=-1,vivoEm=0; // parado, a animação (água, moedas, cura) corre a 10 ou 20 quadros por segundo para poupar bateria
+  function poeCidade(){
+    if(!cid||m.getLayer('hd-cidade'))return;m.addLayer(cid.camadas[0],['brilho'].find(x=>m.getLayer(x)));hdOn=false;cid.aoFicarPronto(()=>{if(!dead)vesteHD()});
+  }
+  function vesteHD(){ // liga a cidade nova e esconde o que ela substitui (e o contrário)
+    if(!cid||!ready)return;const q=tex&&cid.pronto&&cid.vivo;if(q!==hdOn){hdOn=q;cid.liga(q);ruasNovas=true;sig='';el.classList.toggle('hd',q)}
+    const v=(id,on)=>{if(m.getLayer(id)&&(m.getLayoutProperty(id,'visibility')||'visible')!==(on?'visible':'none'))m.setLayoutProperty(id,'visibility',on?'visible':'none')};
+    for(const id of PLANAS)v(id,id==='faixa'?!q&&!tex:!q);
+    for(const k of blocos.keys()){v('p'+k,!q);v('teto-p'+k,!q)}
+    semPostes();
+  }
   const predioIds=()=>['predio3d',...[...blocos.keys()].map(k=>'p'+k)].filter(id=>m.getLayer(id));
   function vidro(){const c=state().cam,b=c==='atras'||c==='pista'?c:'';if(b===baixa)return;baixa=b;semPostes()}
-  function semPostes(){if(m.getLayer('poste'))m.setLayoutProperty('poste','visibility',baixa==='pista'?'none':'visible')}
+  function semPostes(){if(m.getLayer('poste'))m.setLayoutProperty('poste','visibility',baixa==='pista'||hdOn?'none':'visible')}
   // devolve falso enquanto alguma foto ainda não chegou; quando chegar, veste de novo
   function imagens(){
     const de=()=>{if(!dead&&tex&&ready)texturas()},f=NOMES_TX.map(n=>foto(n,de));if(f.includes(null))return false;
@@ -417,6 +431,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     for(const id of predioIds()){m.setPaintProperty(id,'fill-extrusion-pattern',tex?porAltura(id==='predio3d'?'render_height':'h',id==='predio3d'?'r':'h'):undefined);laje(id)}
     for(const [id,k] of VIAS_TX)if(m.getLayer(id))m.setPaintProperty(id,'line-pattern',tex?'tx-via'+k:undefined);
     if(m.getLayer('faixa'))m.setLayoutProperty('faixa','visibility',tex?'none':'visible');
+    vesteHD();
   }
   function veste(){const t=state().tex===true;if(t===tex)return;tex=t;texturas()}
   const cor=()=>({'fill-extrusion-color':['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':1,'fill-extrusion-vertical-gradient':true});
@@ -468,7 +483,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
         const q=r.mk.getLngLat(),alt=cam&&cam.visto||0,moeda=r.moeda,graus=moeda?+moeda.dataset.g:NaN,chao=r.cura||moeda?elev.altura(q.lng,q.lat,graus):0;
         if(moeda||chao||alt||r.dy){
           const ppm=porMetro(q,b);sobe(r,q,ppm,pi,chao);
-          if(moeda){const k=(Math.max(22,Math.min(ppm*4.2,56))/30).toFixed(2);if(k!==r.k){r.k=k;moeda.style.scale=k}
+          if(moeda){const k=(Math.max(22,Math.min(ppm*4.2,56))/30).toFixed(2);if(k!==r.k){r.k=k;moeda.style.scale=k}r.raioHd=Math.max(1.5,Math.min(9,Math.max(17,Math.min(ppm*2.2,34))/ppm));
             if(oclusao){const x=(q.lng-v.c[0])*v.kx,y=(q.lat-v.c[1])*v.ky,some=((x-ox)*Math.sin(b)+(y-oy)*Math.cos(b))<=2||tapado(olho,[x,y],v.l)||escondido(r.h||0,q,graus,olho,v);
               if(some!==r.some){r.some=some;r.mk.getElement().style.display=some?'none':''}}}
         }
@@ -568,14 +583,15 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     let n=0;if(ruas&&ruas.n)for(let i=Math.floor(x0*ruas.kx/CEL_R);i<=Math.floor(x1*ruas.kx/CEL_R);i++)for(let j=Math.floor(y0*M_LAT/CEL_R);j<=Math.floor(y1*M_LAT/CEL_R);j++)n+=(ruas.g.get(chaveR(i,j))||[]).length;
     if(!n||n===c.n)return null; // nada a conferir neste bloco
     c.n=n;const r=recuaPredios(c.f,ruas);if(r.length===c.f.length&&r.every((x,i)=>x===c.f[i]))return null;
-    c.f=r;formas.set(k,r.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));voltaEm=0;return r;
+    if(cid)cid.bloco(k,r);c.f=r;formas.set(k,r.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));voltaEm=0;return r;
   }
   function arrumaRuas(now){
     const c0=m.getCenter(),andei=ruasAqui?Math.hypot((c0.lng-ruasAqui[0])*mLon(c0.lat),(c0.lat-ruasAqui[1])*M_LAT):1e9;
-    if((andei>300||ruasNovas)&&now-ruasEm>3000){ruasNovas=false;ruasEm=now;ruasAqui=[c0.lng,c0.lat];ruas=indiceRuas(m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],Object.keys(ASFALTO),true,false]}),ruasAqui);for(const c of crus.values())c.ver=true}
+    if(cid){const s=state();if(s.sinaisVer!==sinaisVer){sinaisVer=s.sinaisVer;cid.sinais(s.sinais?s.sinais():[]);ruasNovas=true}cid.mar(temMar)}
+    if((andei>200||ruasNovas)&&now-ruasEm>3000){ruasNovas=false;ruasEm=now;ruasAqui=[c0.lng,c0.lat];ruas=indiceRuas(m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],Object.keys(ASFALTO),true,false]}),ruasAqui);for(const c of crus.values())c.ver=true;if(cid&&tex)cid.refaz(ruas,ruasAqui)}
     for(const [k,c] of crus){if(!c.ver)continue;c.ver=false;const r=ajustaBloco(k),src=m.getSource('p'+k);if(r&&src){src.setData(fcol(r));break}} // um bloco por vez, sem engasgo
   }
-  const dropBloco=k=>{crus.delete(k);formas.delete(k);const id='p'+k;if(m.getLayer('teto-'+id))m.removeLayer('teto-'+id);if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
+  const dropBloco=k=>{if(cid)cid.bloco(k,null);crus.delete(k);formas.delete(k);const id='p'+k;if(m.getLayer('teto-'+id))m.removeLayer('teto-'+id);if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
   // onde há blocos nossos, os prédios do mapa de base saem de cena (senão ficariam dois no mesmo lugar)
   const base=()=>{const v=[...blocos.values()].some(n=>n>0)?'none':'visible';for(const id of ['predio3d','teto-predio3d'])if(m.getLayer(id))m.setLayoutProperty(id,'visibility',v)};
   function predios(){
@@ -591,8 +607,8 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       blocos.set(k,-1);const [x,y]=k.split('-').map(Number);
       pFetch(k).then(txt=>{
         if(dead||!blocos.has(k))return;const f=txt?pDecode(txt,x,y):[],id='p'+k;
-        let pronto=f;if(f.length){formas.set(k,f.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));crus.set(k,{f,n:0});pronto=ajustaBloco(k)||f}
-        if(f.length&&!m.getSource(id)){m.addSource(id,{type:'geojson',data:fcol(pronto),tolerance:.6,maxzoom:16});m.addLayer({id,type:'fill-extrusion',source:id,paint:cor()},m.getLayer('brilho')?'brilho':undefined);if(tex&&m.hasImage('tx-h-0')){m.setPaintProperty(id,'fill-extrusion-pattern',porAltura('h','h'));laje(id)}}
+        let pronto=f;if(f.length){formas.set(k,f.map(x=>contorno(x.geometry.coordinates[0],x.properties.h)));crus.set(k,{f,n:0});pronto=ajustaBloco(k)||f;if(cid&&pronto===f)cid.bloco(k,f)}
+        if(f.length&&!m.getSource(id)){m.addSource(id,{type:'geojson',data:fcol(pronto),tolerance:.6,maxzoom:16});m.addLayer({id,type:'fill-extrusion',source:id,paint:cor()},m.getLayer('brilho')?'brilho':undefined);if(tex&&m.hasImage('tx-h-0')){m.setPaintProperty(id,'fill-extrusion-pattern',porAltura('h','h'));laje(id)}if(hdOn)for(const x of [id,'teto-'+id])if(m.getLayer(x))m.setLayoutProperty(x,'visibility','none')}
         voltaEm=0;
         blocos.set(k,f.length);base();
       }).catch(()=>{if(!dead)setTimeout(()=>{if(blocos.get(k)===-1)blocos.delete(k)},15000)});
@@ -643,7 +659,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     return g.getImageData(0,0,n,n);
   }
   function anima(now){
-    if(!ready||now-marEm<200||!m.getLayer('mar'))return;marEm=now;
+    if(!ready||hdOn||now-marEm<200||!m.getLayer('mar'))return;marEm=now;
     if(now-marVisto>1500){marVisto=now;temMar=m.queryRenderedFeatures({layers:['mar']}).length>0}
     if(!m.hasImage('onda')){m.addImage('onda',ondas(0),{pixelRatio:1});m.setPaintProperty('mar','fill-pattern','onda');return}
     if(temMar)m.updateImage('onda',ondas(now/1000));
@@ -670,10 +686,10 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     sig='';
   };
   m.on('render',()=>desenhos++);
-  m.on('style.load',()=>{elev.zera();sig='';blocos.clear();crus.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};formas=new Map();tex=false;vestido=null}); // o estilo novo vem sem as texturas: veste de novo
+  m.on('style.load',()=>{if(cid)cid.zera();hdOn=false;elev.zera();sig='';blocos.clear();crus.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};poeCidade();formas=new Map();tex=false;vestido=null}); // o estilo novo vem sem as texturas: veste de novo
   // só assume a tela quando o mapa 3D recebeu blocos de verdade: sem eles ficaria um vazio no lugar do mapa plano
   let bloco=false,carregado=false;
-  const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};onReady();raf=requestAnimationFrame(frame)};
+  const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};poeCidade();onReady();raf=requestAnimationFrame(frame)};
   m.on('sourcedata',e=>{if(e.tile&&e.sourceId==='v'&&e.tile.state==='loaded'){bloco=true;assumir()}});
   m.once('load',()=>{carregado=true;assumir()});
   const assentados=new Map();let assentadosDe=null;
@@ -690,11 +706,11 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     });
     const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+c.length+':'+e[0]+','+e[1]}).join('|');
     temCura=f.some(x=>x.properties.g==='eg');
-    if(k!==sig&&m.getSource('jogo')){sig=k;m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'))}
+    if(k!==sig&&m.getSource('jogo')){sig=k;if(cid)cid.cura(f.filter(x=>x.properties.g==='eg').map(x=>x.geometry.coordinates));m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'))}
   }
   // carrinhos, radares e brilhos: o próprio desenho muda de casa, e o app continua mexendo nele como antes
   function markers(now,detalhes){
-    const seen=new Set();let andou=false,meu=null;
+    const seen=new Set(),moedasHd=[];let andou=false,meu=null;
     lmap.eachLayer(l=>{
       if(!(l instanceof L.Marker)||!l._icon)return;seen.add(l);const icon=l._icon;let r=marks.get(l),novo=false;
       if(r&&r.icon!==icon){drop(l,r);r=null}
@@ -721,7 +737,9 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       }
       if(novo||detalhes){lift(r);reflete(r,l)}
       if(r.meu)meu=r;
+      if(hdOn&&r.moeda){const q=r.mk.getLngLat();if(r.some!==true)moedasHd.push({lng:q.lng,lat:q.lat,v:+r.moeda.textContent||10,raio:r.raioHd||1.8,h:r.h||0,f:(q.lng*1e4%3+3)%3})}
     });
+    if(cid)cid.moedas(moedasHd);
     for(const [l,r] of marks)if(!seen.has(l))drop(l,r);
     return {andou,meu};
   }
@@ -736,7 +754,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.esc=0}
     r.vol.hidden=!!(sc&&sc.hidden);
   }
-  function drop(l,r){if(r.pe)r.pe.remove();if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
+  function drop(l,r){if(hdOn&&r.moeda&&euEm){const q=r.mk.getLngLat();if(Math.hypot((q.lng-euEm.lng)*mLon(q.lat),(q.lat-euEm.lat)*M_LAT)<40)cid.estoura({lng:q.lng,lat:q.lat,v:+r.moeda.textContent||10,raio:r.raioHd||1.8,h:r.h||0})}if(r.pe)r.pe.remove();if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
   const tras=document.createElement('div');tras.className='ta-tras';tras.hidden=true;tras.innerHTML=TRASEIRA;
   tras.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:3';el.appendChild(tras);
   function traseira(){
@@ -802,13 +820,15 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const s=state();
     if(s.fps){
       if(!medidor){medidor=document.createElement('div');medidor.className='ta-fps';el.appendChild(medidor)}
-      medidor.textContent=`${movendo?Math.round(quadros/Math.max(.001,soma)):'parado'}${movendo?' fps':''} · ${Math.round(desenhos*1000/(now-medeEm))} desenhos/s · ${pr}x`;
+      medidor.textContent=`${movendo?Math.round(quadros/Math.max(.001,soma)):'parado'}${movendo?' fps':''} · ${Math.round(desenhos*1000/(now-medeEm))} desenhos/s · ${pr}x${hdOn?' · cenário '+cid.nivel:''}`;
     }else if(medidor){medidor.remove();medidor=null}
     // menos de 50 quadros em movimento: baixa a resolução; folga seguida: devolve
     if(quadros>6&&soma>.8){
       const media=soma/quadros;
-      if(media>.0205&&pr>PRMIN){pr=Math.max(PRMIN,pr-.25);m.setPixelRatio(pr);bons=0}
-      else if(media<.0172&&pr<PR0()){if(++bons>=4){pr=Math.min(PR0(),pr+.25);m.setPixelRatio(pr);bons=0}}
+      // primeiro sai cenário (árvores longe, depois todas), alternando com a resolução; a volta é na ordem contrária e mais devagar
+      const nv=hdOn?cid.nivel:0;
+      if(media>.0205&&(pr>PRMIN||nv>0)){if(nv===2||(nv===1&&pr<=PRMIN+.25))cid.nivel=nv-1;else{pr=Math.max(PRMIN,pr-.25);m.setPixelRatio(pr)}bons=0}
+      else if(media<.0172&&(pr<PR0()||hdOn&&nv<2)){if(++bons>=4){if(pr<PR0()){pr=Math.min(PR0(),pr+.25);m.setPixelRatio(pr)}else cid.nivel=nv+1;bons=0}}
       else bons=0;
     }
     soma=quadros=desenhos=0;medeEm=now;
@@ -820,7 +840,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const detalhes=now-lastCarros>100;if(detalhes)lastCarros=now;
     const {andou,meu}=markers(now,detalhes);
     if(now-lastShapes>180){lastShapes=now;elev.atualiza(noite);shapes();vidro();veste()}
-    camera(dt||.016,meu);pisca(now);anima(now);euEm=meu?meu.mk.getLngLat():null;
+    camera(dt||.016,meu);if(!hdOn)pisca(now);if(hdOn&&!movendo&&now-vivoEm>48){const p=cid.vivas;if(p&&now-vivoEm>=p-3){vivoEm=now;m.triggerRepaint()}}anima(now);euEm=meu?meu.mk.getLngLat():null;
     const oclusao=now-oclusaoEm>120&&(movendo||andou||detalhes);if(oclusao)oclusaoEm=now;
     if(movendo||andou||detalhes){ajusta(now,oclusao);traseira()}
     if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}
@@ -829,10 +849,10 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   }
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={
-    setNight(n){n=!!n;if(n===noite||dead)return;noite=n;el.style.background=ceu(n);m.setStyle(window.GFMap.style(n,true),{diff:false})},
+    setNight(n){n=!!n;if(n===noite||dead)return;noite=n;if(cid)cid.noite(n);el.style.background=ceu(n);m.setStyle(window.GFMap.style(n,true),{diff:false})},
     get ready(){return ready},map:m,carro:()=>euEm,
     arrasta(dx,dy,dz){livre=true;m.panBy([-dx,-dy],{duration:0});if(dz)m.setZoom(m.getZoom()+dz)},
-    stop(){if(dead)return;dead=true;clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const e of ['touchend','touchcancel','mouseup'])window.removeEventListener(e,soltou,{capture:true});for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},
+    get cidade(){return cid},stop(){if(dead)return;dead=true;if(cid)cid.para();clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const e of ['touchend','touchcancel','mouseup'])window.removeEventListener(e,soltou,{capture:true});for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},
   };
   return api;
 }
