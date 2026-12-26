@@ -135,7 +135,7 @@
 /* 4.19.0: longe ou atrás da câmera */
 .ta-3d .longe{display:none!important}
 
-/* ===== 4.28.0: boost (80 km/h ou mais). Só transform e opacity animam, para não esquentar o celular ===== */
+/* ===== 4.29.0: boost (80 km/h ou mais). Só transform e opacity animam, para não esquentar o celular ===== */
 .gh .gh-car{position:relative}.gh .gh-car>svg{position:relative;z-index:1}
 .bst{position:absolute;left:50%;top:80%;width:270%;height:230%;translate:-50% 0;pointer-events:none;display:none;z-index:0}
 .gh.boost .bst{display:block}

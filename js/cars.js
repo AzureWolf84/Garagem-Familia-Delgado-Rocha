@@ -21,7 +21,7 @@ function art(m,c,kind='r'){
   const id=`gcm${++uid}`,fire=x=>`<image class="gc-fire" href="fx/fogo.png" x="${x-7}" y="${end-5}" width="14" height="28"/>`;
   return `<ellipse class="gc-neon" cx="20" cy="36" rx="22" ry="${h/2+4}"/>${beam}${smoke}${fire(13.5)}${fire(26.5)}<ellipse class="gc-shadow" cx="21.5" cy="38" rx="15" ry="${h/2-2}"/>${img}<mask id="${id}" style="mask-type:alpha">${img}</mask><g mask="url(#${id})"><g class="gc-sweep"><path d="M-6 0h9L-7 14h-9z"/><path d="M6 0h3L-1 14h-3z"/></g></g>${lights}`;
 }
-// 4.28.0: boost. A partir de 80 km/h o carrinho solta um jato de plasma, como alerta de velocidade alta (vale em qualquer via).
+// 4.29.0: boost. A partir de 80 km/h o carrinho solta um jato de plasma, como alerta de velocidade alta (vale em qualquer via).
 // Desliga abaixo de 76, para não piscar. Os clássicos usam branco e ciano; cada exótico, a própria cor. Textura própria (fx/boost.png e raio.png)
 const BOOST=80,BST='<span class="bst" aria-hidden="true"><i class="g"></i><i class="n"></i><i class="r"></i><i class="o"></i></span>';
 const boostCor=m=>m>=EXO&&CARS[m]?CARS[m][1]:'#4de8ff';
