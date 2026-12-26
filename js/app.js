@@ -776,6 +776,34 @@ function loadLeaflet(){
   }).catch(e=>{TA_MAP.loading=null;throw e});
   return TA_MAP.loading;
 }
+// 4.28.0: rota pedida pelo Azure Den (mesmo endereço, mesmo armazenamento). Abre o cronômetro, traça a rota e já inicia.
+const DEN_ROTA='garagem.rotaPendente';
+async function denRota(){
+  if(document.visibilityState!=='visible')return;
+  let q;try{const raw=localStorage.getItem(DEN_ROTA);if(!raw)return;localStorage.removeItem(DEN_ROTA);q=JSON.parse(raw)}catch(e){return}
+  if(!q||!(Date.now()-q.at<120000))return; // pedido velho não dispara corrida
+  if(ta.state!=='idle'){notify('Já há um trajeto no cronômetro. Termine antes de iniciar outra rota.');showTa();return}
+  openTimeAttack();
+  if($('#timeAttack').hidden)return;
+  const vivo=()=>ta.state==='idle'&&!$('#timeAttack').hidden;
+  try{
+    ta.useMap=true;taMapApplyUi();await taMapOn();
+    let r=q.id&&rtList().find(x=>x.id===q.id);
+    if(!r){
+      if(!Array.isArray(q.to)||!q.to.every(Number.isFinite))throw new Error('A rota pedida não existe mais.');
+      notify('Traçando a rota…');
+      const from=await myPosition();if(!from)throw new Error('Sem a sua posição. Libere a localização.');
+      const g=await rtGraph([from,q.to],90),s=rtSnap(g,from),d=rtSnap(g,q.to),path=s&&d&&rtPath(s,d);
+      if(!path||path.length<2)throw new Error('Não achei caminho até essa rua.');
+      r={id:uid(),name:String(q.name||'Destino').slice(0,30),addr:'',km:Math.round(rtKm(path)*10)/10,line:path,at:new Date().toISOString()};
+    }
+    if(!vivo())return;
+    navSet(r);startTa();
+  }catch(e){notify((e&&e.message||'Não foi possível traçar a rota.')+' A corrida não foi iniciada.')}
+}
+addEventListener('storage',e=>{if(e.key===DEN_ROTA&&e.newValue)denRota()});
+document.addEventListener('visibilitychange',()=>denRota());
+window.GFLoadMap=loadLeaflet; // usado pelo mapa da tela Início
 // mapa vetorial: se a biblioteca não carregar, GFMap usa a imagem comum
 function loadVector(){
   const css=document.createElement('link');css.rel='stylesheet';css.href='css/vendor/maplibre-gl.css?v=5.24.2';document.head.appendChild(css);
@@ -4541,6 +4569,7 @@ window.cgToggleTheme=function(){
 };
 await hydrateBlobs();requestPersistentStorage();wire();installExtensions();installV14Events();installBackgroundOptions();installV16Events();installV18Events();installGuideEvents();installSettingsEvents();installDecimalInputs();installUiEvents();installConfirmEvents();installTripEvents();installMergeEvents();installSearchEvents();installV17Events();installTabSync();installSheets();installTableLabels();installMoreMenus();installTimeAttack();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});applyTheme();syncSettingsForm();refreshAll();setReportPreset('month');if(storageLoadIssue){const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice){recoveryNotice.style.display='block';recoveryNotice.textContent='Atenção: '+storageLoadIssue+' As gravações estão bloqueadas para evitar sobrescrever os dados anteriores. Acesse “Backup e dados” e restaure um backup válido. Se não houver backup, não limpe os dados do navegador.'}}runSelfTests();
+  denRota();
 
 // Instalação: o arquivo continua sendo um HTML único. Para instalação PWA completa,
 // use um endereço HTTPS (manifest + service worker).
