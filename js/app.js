@@ -655,7 +655,7 @@ function fitPistaScreen(){ // a arte é horizontal: com o aparelho em pé, a tel
 }
 function closePistaScreen(){const r=$('#pistaScreen');if(r)r.hidden=true}
 function openPistaPicker(){
-  if(ta.state!=='idle'||!pistas().length)return;const r=$('#pistaScreen');
+  if(ta.state!=='idle'||!pistas().length||barrado('Pistas'))return;const r=$('#pistaScreen');
   PS.i=Math.max(0,pistas().findIndex(x=>x.id===ta.pistaId));r.hidden=false;renderPistaScreen();fitPistaScreen();r.querySelector('.ps-close').focus({preventScroll:true});
 }
 function installPistaScreen(){
@@ -671,6 +671,7 @@ function installPistaScreen(){
 const startDistance=pi=>{const t=runTrack(pi);return ta.lastFix&&t.length?haversine(ta.lastFix,ptOf(t[0])):null};
 const fmtDist=m=>m>=1000?(m/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' km':Math.round(m)+' m';
 function armPista(id){
+  if(id&&barrado('Pistas'))return;
   ta.pistaId=pistaById(id)?id:null;$('#taBoardSheet').classList.remove('open');closePistaScreen();
   setGhosts(null,[]);evalGhosts(ta.lastFix);
   drawPista();renderGhostInfo();if(ta.pistaId)idlePosition();
@@ -1055,7 +1056,7 @@ function egMake(ways,at){
   }
 }
 function egTick(dt,at){
-  if(ta.state!=='running'||!at||(ta.tol||0)>=1){if(EG.list.length)egClear();return}
+  if(ta.state!=='running'||!at||(ta.tol||0)>=1||multaAberta()){if(EG.list.length)egClear();return}
   const now=Date.now(),kmh=Number.isFinite(ta.speed)?ta.speed:0;
   EG.list=EG.list.filter(e=>{const keep=e.left>0&&now-e.born<90000&&tfDist(at[0],at[1],e.pts[0][0],e.pts[0][1])<700;if(!keep)egDrop(e);return keep});
   if(!EG.next)EG.next=now+6000+Math.random()*10000;
@@ -1079,7 +1080,7 @@ function egTick(dt,at){
 // 4.16.0: Coin Attack, ligado em toda corrida. Moedas aparecem em ruas ao redor e são coletadas ao passar, sem toque.
 // Só com a barra de tolerância ativa; acima do limite o saldo perde 1 por segundo até voltar.
 const CO={list:[],next:0,MAX:8,RAIO:18,VALORES:[[1,.5],[5,.25],[10,.13],[25,.08],[50,.04]],ant:null,fim:false,seg:0};
-function coValor(){let x=Math.random();for(const [v,p] of CO.VALORES){if((x-=p)<0)return v}return 1}
+function coValor(){if(multaAberta())return 1;let x=Math.random();for(const [v,p] of CO.VALORES){if((x-=p)<0)return v}return 1}
 const coSaldo=()=>Math.floor(ta.coins||0);
 function coHud(classe){
   let h=$('#taCoins');
@@ -1589,7 +1590,7 @@ function taOptionsUi(){
 function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;setPref('garagemTaLimit',ta.limitOnline);if(!ta.limitOnline){ta.limit.auto=null;limitInfo('')}else{idlePosition();autoPacks()}taOptionsUi()}
 function resetTaRunState(){
   ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.beeps=0;
-  ta.tol=0;ta.coins=0;CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
+  ta.tol=0;ta.multa=null;ta.exc=null;ta.coins=0;CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
   ta.overSec=0;ta.overMax=0;ta.overPeak=0;ta.overLim=0;ta.limMs=0;ta.limTick=0;ta.ghostEval=0;ta.noLimWarned=false;
   const L0=ta.limit||{};ta.limit={manual:L0.manual||null,auto:ta.limitOnline&&L0.auto||null,status:L0.status||'',wayId:L0.wayId||null,at:L0.at||null,miss:0,cand:null,alerted:false,alertAt:0};
 }
@@ -1965,6 +1966,7 @@ function renderGhostInfo(){
   if(info){
     const r=ta.ghosts[0]&&ta.ghosts[0].run,pi=ta.pistaId&&pistaById(ta.pistaId),idle=ta.state==='idle';
     const d=pi?startDistance(pi):null,far=d!==null&&d>200?` · largada a ${fmtDist(d)}`:'';
+  const fb=$('#taFineBtn'),ms=shop().multas,na=abertas().length;fb.hidden=!(idle&&ms.length);fb.querySelector('span').textContent=na?`Multas (${na} a pagar)`:'Multas';fb.classList.toggle('devendo',na>0);
     const pb=$('#taPistaBtn');if(pb){pb.hidden=!(idle&&pistas().length&&!ta.champ);pb.querySelector('span').textContent=pi?`Pista: ${pi.name}${far}`:'Escolher pista';pb.classList.toggle('on',!!pi)}
     let h;
     if(ta.champ)h=`${esc(cupTitle(ta.champ))} · ${ta.ghosts.length} adversários${esc(far)}`;
@@ -2275,7 +2277,7 @@ function rtSave(){
   rtList().push(r);persist('Rota salva',name);rtClose();navSet(r);
 }
 function openRouteSheet(){
-  if(ta.state!=='idle')return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
+  if(ta.state!=='idle'||barrado('Rota'))return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
   b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e, se você sair do caminho, calcula outra rota até o destino, sem internet. Com o cronômetro rodando, uma voz avisa as curvas: a distância, o lado e o nome da rua.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Endereço ou nome da rua" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho (SP e Baixada Santista) e leva até a rua, sem o número da casa.</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
   b.querySelector('[data-rt-q]').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addrSearch()}});
@@ -2341,6 +2343,7 @@ function navMarca(p){
   NAV.marca=L.marker(m.p,{icon:L.divIcon({className:'gh-icon',html:`<div class="nav-manobra"><svg viewBox="0 0 48 48">${window.GFNav.desenho(m)}</svg></div>`,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-200}).addTo(ta.map);NAV.marca.man=m;
 }
 function navSet(r){
+  if(r&&ta.state!=='running'&&barrado('Rota'))return;
   NAV.avisou=false;NAV.recalc=0;NAV.dito=false;NAV.man=null;
   NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();navPrep(NAV.r);
   if(NAV.r&&ta.lastFix)navFix(ta.lastFix);else navUi();
@@ -2584,7 +2587,7 @@ function musicFrame(src,title){
   const b=$('#taMedia');b.hidden=false;$('#timeAttack').dataset.media='on';b.classList.toggle('yt',src.startsWith(YT));
   const f=document.createElement('iframe');f.title=title;f.setAttribute('allow','autoplay; encrypted-media');f.referrerPolicy='strict-origin-when-cross-origin';f.src=src;b.appendChild(f);MU.frame=f;return f;
 }
-async function musicPlay(cur,idx=0){themeStop();
+async function musicPlay(cur,idx=0){if(barrado('Música'))return;themeStop();
   musicDrop();MU.cur=cur;MU.idx=idx;MU.title='';MU.mixed=false;
   try{localStorage.setItem('garagemTaMusic',JSON.stringify({kind:cur.kind,id:cur.id}))}catch(e){}
   if(cur.kind==='radio'){const a=musicAudio();a.src=`https://relay.rainwave.cc/${cur.id}.mp3`;a.volume=.8;MU.title='Rainwave · '+RADIOS.find(r=>r[0]===cur.id)[1];a.play().catch(()=>{})}
@@ -2646,6 +2649,7 @@ function musicUi(){
   const p=$('#taMusicPlay');p.innerHTML=MU.playing?'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z"/></svg>';p.setAttribute('aria-label',MU.playing?'Pausar música':'Tocar música');
 }
 async function openMusic(){
+  if(barrado('Música'))return;
   if(!MU.files)await loadMusicFiles();
   const box=$('#taMusicSheet'),links=musicLinks(),sel=(k,id)=>MU.cur&&MU.cur.kind===k&&MU.cur.id===id?' sel':'';
   const label={youtube:'YouTube'};
@@ -2678,7 +2682,7 @@ function restoreMusicChoice(){ // deixa a última escolha pronta na barra, sem t
   else if(c.kind==='link'){const m=musicLinks().find(x=>x.id===c.id);if(m){MU.cur={kind:'link',id:m.id};MU.title=m.title}}
 }
 function installV38(){
-  $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taBoardSheet').addEventListener('click',onRouteClick);
+  $('#taRouteBtn').addEventListener('click',openRouteSheet);$('#taFineBtn').addEventListener('click',openFines);$('#taBoardSheet').addEventListener('click',onFineClick);$('#taBoardSheet').addEventListener('click',onRouteClick);
   $('#taCall').addEventListener('click',e=>{if(e.target.closest('[data-call-yes]'))callAnswer();else if(e.target.closest('[data-call-no]'))callEnd('no')});
   $('#taViewBtn').addEventListener('click',cycleView);camBtnBind($('#taCamBtn'));$('#taTexBtn').addEventListener('click',()=>{setPref2('garagemTaTex',texPref()?'0':'1');texUi()});$('#ta3dBtn').addEventListener('click',cycleView);view3dUi();
   $('#taLightBtn').addEventListener('click',cycleLight);setInterval(()=>{if(!document.hidden){applyLight();view3dApply()}},30000);
@@ -2712,20 +2716,76 @@ function spendTol(x){
 
 // --- carro do motorista ---
 const carOk=c=>{const i=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;return {m:i(c&&c.m,CARS.length),c:i(c&&c.c,CAR_COLORS.length)}};
-// --- 4.26.0: loja. As moedas de cada tempo salvo vão para a carteira (data.shop, entra no backup); os exóticos são comprados com elas
-const PRECO=i=>(i-EXO+1)*500; // do HUD Cyber (500) ao Energia Suprema (5.000)
-function sanitizeShop(x){x=x&&typeof x==='object'?x:{};const n=Number(x.saldo);return {saldo:Number.isFinite(n)&&n>0?Math.floor(n):0,carros:[...new Set((Array.isArray(x.carros)?x.carros:[]).filter(i=>Number.isInteger(i)&&i>=EXO&&i<CARS.length))]}}
+// --- 4.26.0: loja. As moedas de cada tempo salvo vão para a carteira (data.shop, entra no backup); os exóticos são comprados com elas.
+// 4.27.0: multas. Acabou a barra e as moedas da corrida: multa (art. 218 do CTB; 1 moeda = R$ 1). Em aberto, bloqueia recursos;
+// sem saldo, dá para vender carros (menos o Kart) a 70% e recomprar pelo preço cheio
+const KART=9,CLASSICO=[600,300,350,400,500,600,450,500,550,0],PRECO=i=>i<EXO?CLASSICO[i]:(i-EXO+1)*500,REVENDA=i=>Math.round(PRECO(i)*.7);
+const GRAV={media:{n:'Média',v:130,p:4,f:'até 20% acima'},grave:{n:'Grave',v:195,p:5,f:'de 20% a 50% acima'},grav:{n:'Gravíssima (3x)',v:880,p:7,f:'mais de 50% acima'}},DIA=864e5;
+const inteiros=(a,min,max)=>[...new Set((Array.isArray(a)?a:[]).filter(i=>Number.isInteger(i)&&i>=min&&i<max))];
+function sanitizeShop(x){x=x&&typeof x==='object'?x:{};const n=Number(x.saldo),m=(Array.isArray(x.multas)?x.multas:[]).filter(m=>m&&GRAV[m.g]&&typeof m.id==='string'&&Number.isFinite(m.at)).slice(-200)
+  .map(m=>({id:m.id,at:m.at,g:m.g,vel:Math.round(Number(m.vel)||0),lim:Math.round(Number(m.lim)||0),adv:!!m.adv,pago:Number(m.pago)||0}));
+  return {saldo:Number.isFinite(n)&&n>0?Math.floor(n):0,carros:inteiros(x.carros,EXO,CARS.length),vendidos:inteiros(x.vendidos,0,KART),multas:m}}
 const shop=()=>sanitizeShop(data.shop);
-const carLivre=i=>i<EXO||shop().carros.includes(i);
+const carLivre=(i,s=shop())=>i<EXO?!s.vendidos.includes(i):s.carros.includes(i);
 function shopCredit(n){const s=shop();s.saldo+=Math.max(0,Math.floor(Number(n)||0));data.shop=s}
+const moedas=n=>n.toLocaleString('pt-BR');
+const abertas=(s=shop())=>s.multas.filter(m=>!m.adv&&!m.pago);
+const multaAberta=()=>abertas().length>0;
+const valorMulta=(m,t=Date.now())=>Math.round(GRAV[m.g].v*(t-m.at<=30*DIA?.8:1)); // 20% de desconto em até 30 dias (art. 284)
+const devido=(s=shop())=>abertas(s).reduce((t,m)=>t+valorMulta(m),0);
+function barrado(o){if(!multaAberta())return false;notify(`${o}: bloqueado até pagar a multa.`);return true}
+// gravidade pelo maior excesso da corrida, já descontada a margem do radar (Res. CONTRAN 798/2020: 7 km/h; acima de 107 km/h, 7%)
+function excesso(){const e=ta.exc;if(!e||!e.lim)return {g:'media',vel:0,lim:0};const c=e.vel<=107?e.vel-7:e.vel*.93,pct=(c-e.lim)/e.lim;return {g:pct>.5?'grav':pct>.2?'grave':'media',vel:e.vel,lim:e.lim}}
+function fiscal(){ // chamado durante a corrida
+  if(ta.state!=='running')return;const lm=currentLimit(),v=ta.speed;
+  if(lm&&ta.speedAt&&Date.now()-ta.speedAt<6000&&v>overAt(lm.value)&&(!ta.exc||v/lm.value>ta.exc.vel/ta.exc.lim))ta.exc={vel:Math.round(v),lim:lm.value};
+  if(!ta.multa&&(ta.tol||0)>=1&&Math.floor(ta.coins||0)<1)multar();
+}
+function multar(){
+  const s=shop(),x=excesso(),id=uid(),agora=Date.now();
+  const adv=x.g==='media'&&!s.multas.some(m=>agora-m.at<365*DIA); // art. 267: 1ª média em 12 meses é só advertência
+  s.multas.push({id,at:agora,g:x.g,vel:x.vel,lim:x.lim,adv,pago:0});data.shop=s;ta.multa=id;
+  persist(adv?'Advertência de trânsito':'Multa de trânsito',`${GRAV[x.g].n} · ${x.vel} km/h em via de ${x.lim}`);
+  multaAviso(adv);
+}
+function multaAviso(adv){
+  if(!adv){musicDrop();musicUi();themeStop();coClear();egClear()}
+  notify(adv?'Advertência por excesso de velocidade. Na próxima, haverá multa.':'Você foi multado. Música, rotas, pistas, linha de cura e moedas altas ficam bloqueadas até pagar.');
+  const fala=n=>{if(!navSpeak(adv?'advertencia':'multa')&&n)setTimeout(()=>fala(n-1),2000)};fala(20); // espera a voz de velocidade terminar
+}
+function fiscalFim(){ // o excesso pode ter aumentado depois do aviso: a multa fica com o maior
+  if(!ta.multa)return;const s=shop(),m=s.multas.find(m=>m.id===ta.multa),x=excesso(),ord=['media','grave','grav'];
+  if(m&&ord.indexOf(x.g)>ord.indexOf(m.g)){const era=m.adv;Object.assign(m,{g:x.g,vel:x.vel,lim:x.lim,adv:false});data.shop=s;persist('Multa de trânsito',`agravada: ${GRAV[x.g].n}`);if(era)multaAviso(false)}
+  if(multaAberta()){navSet(null);ta.pistaId=null}
+}
 async function shopBuy(i,depois){
+  if(barrado('Comprar carro'))return;
   const nome=CARS[i][0],preco=PRECO(i),falta=preco-shop().saldo;
-  if(falta>0){notify(`${nome} custa ${preco.toLocaleString('pt-BR')} moedas. Faltam ${falta.toLocaleString('pt-BR')}.`);return}
-  if(!await askConfirm(`Comprar ${nome} por ${preco.toLocaleString('pt-BR')} moedas? Sobram ${(-falta).toLocaleString('pt-BR')}.`))return;
-  const s=shop();if(s.carros.includes(i)||s.saldo<preco)return;s.saldo-=preco;s.carros.push(i);data.shop=s;
+  if(falta>0){notify(`${nome} custa ${moedas(preco)} moedas. Faltam ${moedas(falta)}.`);return}
+  if(!await askConfirm(`Comprar ${nome} por ${moedas(preco)} moedas? Sobram ${moedas(-falta)}.`))return;
+  const s=shop();if(carLivre(i,s)||s.saldo<preco)return;s.saldo-=preco;if(i<EXO)s.vendidos=s.vendidos.filter(x=>x!==i);else s.carros.push(i);data.shop=s;
   if(persist('Carro comprado',`${nome} · ${preco} moedas`))depois();
 }
-function prefCar(){try{const c=carOk(JSON.parse(localStorage.getItem(CAR_KEY)));return carLivre(c.m)?c:{m:0,c:c.c}}catch(e){return carOk(null)}}
+function openFines(){
+  if(ta.state!=='idle')return;const s=shop(),ab=abertas(s),total=devido(s),b=$('#taBoardSheet'),data_=t=>new Date(t).toLocaleDateString('pt-BR');
+  const li=m=>`<li class="multa${m.adv||m.pago?' quitada':''}"><div><strong>${m.adv?'Advertência':'Multa '+GRAV[m.g].n}</strong><small>${data_(m.at)} · ${m.vel} km/h em via de ${m.lim} · ${GRAV[m.g].f} · ${GRAV[m.g].p} pontos</small></div>${m.adv?'<em>sem cobrança</em>':m.pago?`<em>paga em ${data_(m.pago)}</em>`:`<button type="button" class="btn small primary" data-multa-pagar="${esc(m.id)}">Pagar ${moedas(valorMulta(m))}</button>`}</li>`;
+  const vende=ab.length&&s.saldo<total?CARS.map((c,i)=>i).filter(i=>i!==KART&&carLivre(i,s)):[];
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Multas</h2><p class="lp-note">Carteira: <b>${moedas(s.saldo)}</b> moedas${ab.length?` · a pagar: <b>${moedas(total)}</b> (com 20% de desconto até 30 dias)`:' · nada em aberto'}</p>
+    <ul class="multas">${[...s.multas].reverse().slice(0,20).map(li).join('')||'<li class="quitada">Nenhuma multa.</li>'}</ul>
+    ${vende.length?`<h3 class="car-h">Vender veículo (70% do preço)</h3><div class="car-models">${vende.map(i=>`<button type="button" data-vender="${i}">${carSvg({m:i,c:prefCar().c},40,72)}<span>${CARS[i][0]}</span><em class="car-preco">+ ${moedas(REVENDA(i))}</em></button>`).join('')}</div>`:''}
+    <div class="lp-actions"><button type="button" class="btn primary" data-board-close>Fechar</button></div></div>`;
+  b.classList.add('open');
+}
+async function onFineClick(e){
+  const p=e.target.closest('[data-multa-pagar]'),v=e.target.closest('[data-vender]');if(!p&&!v)return;
+  const s=shop();
+  if(p){const m=abertas(s).find(m=>m.id===p.dataset.multaPagar);if(!m)return;const q=valorMulta(m);if(s.saldo<q){notify(`Faltam ${moedas(q-s.saldo)} moedas. Venda um veículo.`);return}
+    s.saldo-=q;m.pago=Date.now();data.shop=s;persist('Multa paga',`${q} moedas`);if(!multaAberta())notify('Multas quitadas. Tudo liberado.')}
+  else{const i=Number(v.dataset.vender);if(i===KART||!carLivre(i,s))return;if(!await askConfirm(`Vender ${CARS[i][0]} por ${moedas(REVENDA(i))} moedas? Para tê-lo de volta, custa ${moedas(PRECO(i))}.`))return;
+    const t=shop();if(!carLivre(i,t))return;t.saldo+=REVENDA(i);if(i<EXO)t.vendidos.push(i);else t.carros=t.carros.filter(x=>x!==i);data.shop=t;persist('Carro vendido',`${CARS[i][0]} · ${REVENDA(i)} moedas`);drawMyCar();updateGauge()}
+  taOptionsUi();openFines();
+}
+function prefCar(){try{const c=carOk(JSON.parse(localStorage.getItem(CAR_KEY)));return carLivre(c.m)?c:{m:carLivre(0)?0:KART,c:c.c}}catch(e){return carOk(null)}}
 const myCar=()=>ta.champ?ta.champ.car:prefCar();
 const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(c.m,c.c)}</svg>`;
 const tfSvg=(look,w,h)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(look.m,look.c,'t')}</svg>`; // trânsito: veículos de passeio
@@ -2758,7 +2818,7 @@ function openCarSheet(){
 // --- vozes: arquivos do app, tocados sem internet. Só as de velocidade e radar abaixam a música ---
 const VOICES={over:['acima-1','acima-2','acima-3','acima-4','acima-5'],behind:['atras-1','atras-2'],pos1:['pos-1'],pos2:['pos-2'],pos3:['pos-3'],
   fly:['voando-1','voando-2','voando-3'],empty:['tolerancia-vazia'],good:['final-bom'],bad:['final-ruim'],cancel:['corrida-cancelada'],
-  nav:['nav/dir-ja','nav/dir-50','nav/dir-100','nav/dir-200','nav/dir-300','nav/dir-500','nav/esq-ja','nav/esq-50','nav/esq-100','nav/esq-200','nav/esq-300','nav/esq-500','nav/mdir-ja','nav/mdir-50','nav/mdir-100','nav/mdir-200','nav/mdir-300','nav/mdir-500','nav/mesq-ja','nav/mesq-50','nav/mesq-100','nav/mesq-200','nav/mesq-300','nav/mesq-500','nav/ret-ja','nav/ret-50','nav/ret-100','nav/ret-200','nav/ret-300','nav/ret-500','nav/fim-ja','nav/fim-50','nav/fim-100','nav/fim-200','nav/fim-300','nav/fim-500','nav/recalc','nav/inicio','nav/rot0-ja','nav/rot0-50','nav/rot0-100','nav/rot0-200','nav/rot0-300','nav/rot0-500','nav/rot1-ja','nav/rot1-50','nav/rot1-100','nav/rot1-200','nav/rot1-300','nav/rot1-500','nav/rot2-ja','nav/rot2-50','nav/rot2-100','nav/rot2-200','nav/rot2-300','nav/rot2-500','nav/rot3-ja','nav/rot3-50','nav/rot3-100','nav/rot3-200','nav/rot3-300','nav/rot3-500','nav/rot4-ja','nav/rot4-50','nav/rot4-100','nav/rot4-200','nav/rot4-300','nav/rot4-500','nav/rot5-ja','nav/rot5-50','nav/rot5-100','nav/rot5-200','nav/rot5-300','nav/rot5-500','nav/rot6-ja','nav/rot6-50','nav/rot6-100','nav/rot6-200','nav/rot6-300','nav/rot6-500']}; // 4.23.0: instruções de curva
+  nav:['nav/dir-ja','nav/dir-50','nav/dir-100','nav/dir-200','nav/dir-300','nav/dir-500','nav/esq-ja','nav/esq-50','nav/esq-100','nav/esq-200','nav/esq-300','nav/esq-500','nav/mdir-ja','nav/mdir-50','nav/mdir-100','nav/mdir-200','nav/mdir-300','nav/mdir-500','nav/mesq-ja','nav/mesq-50','nav/mesq-100','nav/mesq-200','nav/mesq-300','nav/mesq-500','nav/ret-ja','nav/ret-50','nav/ret-100','nav/ret-200','nav/ret-300','nav/ret-500','nav/fim-ja','nav/fim-50','nav/fim-100','nav/fim-200','nav/fim-300','nav/fim-500','nav/recalc','nav/inicio','nav/multa','nav/advertencia','nav/rot0-ja','nav/rot0-50','nav/rot0-100','nav/rot0-200','nav/rot0-300','nav/rot0-500','nav/rot1-ja','nav/rot1-50','nav/rot1-100','nav/rot1-200','nav/rot1-300','nav/rot1-500','nav/rot2-ja','nav/rot2-50','nav/rot2-100','nav/rot2-200','nav/rot2-300','nav/rot2-500','nav/rot3-ja','nav/rot3-50','nav/rot3-100','nav/rot3-200','nav/rot3-300','nav/rot3-500','nav/rot4-ja','nav/rot4-50','nav/rot4-100','nav/rot4-200','nav/rot4-300','nav/rot4-500','nav/rot5-ja','nav/rot5-50','nav/rot5-100','nav/rot5-200','nav/rot5-300','nav/rot5-500','nav/rot6-ja','nav/rot6-50','nav/rot6-100','nav/rot6-200','nav/rot6-300','nav/rot6-500']}; // 4.23.0: instruções de curva
 const FLY_KMH=100,FLY_REARM=95; // "voando": toca ao passar de 100 km/h e só volta a tocar depois de cair a 95
 const VO={buf:new Map(),raw:new Map(),bag:{},until:0,prio:0,stop:null,seq:0};
 function loadVoices(){Object.values(VOICES).flat().forEach(n=>{if(VO.raw.has(n))return;VO.raw.set(n,fetch(`audio/${n}.mp3`).then(r=>{if(!r.ok)throw new Error(r.status);return r.arrayBuffer()}).catch(()=>{VO.raw.delete(n);return null}))})}
@@ -2814,7 +2874,7 @@ const THEMES={menu:'audio/tema-menu.mp3',fim:'audio/tema-fim.mp3'},TH_VOL=.7,TH_
 const TH={audio:null,name:null,duck:false};
 function themeStop(){if(TH.audio){TH.audio.pause();TH.audio.removeAttribute('src');TH.audio.load()}TH.name=null}
 function themePlay(name){
-  if(!ta.sound||(name==='menu'&&MU.playing)){themeStop();return} // som desligado ou música escolhida pelo motorista: o app não toca a dele
+  if(!ta.sound||multaAberta()||(name==='menu'&&MU.playing)){themeStop();return} // som desligado ou música escolhida pelo motorista: o app não toca a dele
   if(!TH.audio){TH.audio=new Audio();TH.audio.preload='auto'}
   if(TH.name===name)return;
   TH.name=name;const a=TH.audio;a.loop=name==='menu';a.src=THEMES[name];a.volume=TH.duck?TH_DUCK:TH_VOL;a.play().catch(()=>{});
@@ -3152,6 +3212,7 @@ function renderChamp(){
   el.innerHTML=`${now}<div class="cups">${cups}</div><p class="muted">Pontos por etapa: ${CUP_PTS.map((p,i)=>`${i+1}º ${p}`).join(' · ')} · do 6º em diante 0. Quem esvazia a barra de tolerância perde ${CUP_PEN}.</p>${past?`<h5>Campeonatos concluídos</h5>${past}`:''}`;
 }
 function openCupForm(id){
+  if(barrado('Pistas'))return;
   if(!cupOpen(id)||champ().cur)return;const c=cupBy(id);let last='';try{last=cleanPlayer(localStorage.getItem(PLAYER_KEY))}catch(e){}
   const names=knownPlayers();
   openModal(`Campeonato ${c.name}`,`<form id="cupForm" class="hs-form"><p class="muted">${c.n} etapas contra os fantasmas de cada pista. O nome e o carro valem até o fim. Se o seu nome já estiver no ranking da pista, o seu tempo antigo não corre contra você.</p><label for="hsName">Seu nome</label><div class="hs-entry"><input id="hsName" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" required placeholder="NOME" value="${esc(last)}"></div>${names.length?`<div class="hs-names">${names.map(n=>`<button type="button" class="btn small" data-hs-pick="${esc(n)}">${esc(n)}</button>`).join('')}</div>`:''}<label>Seu carro</label>${carPicker(prefCar())}<div class="form-actions"><button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Começar campeonato</button></div></form>`);
@@ -3164,6 +3225,7 @@ function openCupForm(id){
     closeModal();refreshAll();renderTimedRuns();$('#champPanel').scrollIntoView({block:'start'});notify(`Campeonato ${c.name} iniciado. Escolha a pista da 1ª etapa.`)});
 }
 function champRace(id){
+  if(barrado('Pistas'))return;
   const c=champ().cur,pi=pistaById(id);if(!c||!pi||!pistaOpen(pi))return;
   openTimeAttack();if(ta.state!=='idle'||$('#timeAttack').hidden)return;
   ta.champ={cup:c.cup,stage:c.stages.length+1,player:c.player,car:c.car};ta.ghostsOn=true;ta.limitOnline=true;
@@ -3273,7 +3335,7 @@ function startTa(){
   if(MU.cur)musicPlay(MU.cur,MU.idx); // a música escolhida entra agora, ainda dentro do toque
  gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   if(prefOn(OVER_KEY,false)&&ta.useMap&&ta.ghosts.length)setOverview(true,true);else overviewUi();
-  clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();ghostTick()},250);
+  clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();fiscal();ghostTick()},250);
   if(ta.orient==='landscape'&&!ta.locked)setTaOrientation('landscape');
 }
 function stopTa(){
@@ -3292,6 +3354,7 @@ function stopTa(){
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
   ta.speed=NaN;updateGauge();
   if(ta.champ)ta.champRes=finishStage(ta.pending);
+  fiscal();fiscalFim();
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
   taMapFit(ta.pending.track);
   openTaSaveForm();
