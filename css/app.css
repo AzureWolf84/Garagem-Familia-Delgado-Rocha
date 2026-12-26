@@ -1272,6 +1272,7 @@ path.eg-seta{stroke-dasharray:8 10;animation:egSeta .8s steps(1) infinite}
 @keyframes egSeta{0%{stroke:#fff}50%{stroke:#00a844}}
 .eg-fx{pointer-events:none}
 .gh.me.curando::after{content:'';position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px 0 0 -55px;background:url(../fx/cura-carro.png) center/contain no-repeat;pointer-events:none}
+.ta-3d .gh.me.curando::after{width:138px;height:138px;margin:-69px 0 0 -69px} /* no 3D o carro é 25% maior */
 #taGauge.charge{filter:drop-shadow(0 0 14px #39ff88)}
 
 /* ===== 4.11.0: ligação de voz ===== */
