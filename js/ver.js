@@ -35,7 +35,7 @@ function drawCar(p){
   if(!carEl)return;const m=idx(p.m,CARS.length),c=idx(p.c,COLORS.length),box=carEl.firstChild;
   if(look!==`${m}.${c}`){look=`${m}.${c}`;carEl.style.setProperty('--gc',color({m,c}));box.innerHTML=`<svg viewBox="0 0 40 72" width="40" height="72" aria-hidden="true">${art(m,c)}</svg>`}
   if(Number.isFinite(p.h))box.style.transform=`rotate(${p.h}deg)`;
-  const v=Number.isFinite(p.v)?p.v:0;if(v<speed-4){clearTimeout(brake);carEl.classList.add('brake');brake=setTimeout(()=>carEl.classList.remove('brake'),900)}speed=v;carEl.classList.toggle('run',v>=3);
+  const v=Number.isFinite(p.v)?p.v:0;if(v<speed-4){clearTimeout(brake);carEl.classList.add('brake');brake=setTimeout(()=>carEl.classList.remove('brake'),900)}speed=v;window.GFCars.boost(carEl,v,window.GFCars.boostCor(m));carEl.classList.toggle('run',v>=3);
 }
 async function show(m){
   let p;try{const b=bytes(m.d);

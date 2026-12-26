@@ -1448,6 +1448,10 @@ async function abortTa(){
 }
 // 3.7.0: com o mapa ligado o velocímetro completo fica sobre o mapa; pode ser minimizado (preferência lembrada)
 function setGaugeMini(on){ta.gaugeMini=!!on;try{localStorage.setItem('garagemTaGaugeMini',on?'1':'0')}catch(e){}const r=$('#timeAttack');if(r)r.dataset.gauge=on?'mini':'full';updateGauge()}
+function boostTela(on,cor){ // riscos de velocidade nas bordas enquanto o seu carro está no boost
+  let t=$('#taBoost');if(!t){if(!on||!ta.map)return;t=document.createElement('div');t.id='taBoost';t.setAttribute('aria-hidden','true');t.innerHTML='<i></i>';ta.map.getContainer().parentElement.appendChild(t)}
+  t.hidden=!on;if(on)t.style.setProperty('--bc',cor);
+}
 function updateGauge(force){
   if(!$('#taGauge')||!$('#gSpeed'))return;
   vestirVel();
@@ -1462,6 +1466,7 @@ function updateGauge(force){
   const st=tolStage(ta.tol||0),cl=$('#taGauge').classList;cl.toggle('mid',st===1);cl.toggle('crit',st===2);cl.toggle('spent',st===3);
   if(lim){const a=gAng(lim.value),[m0,n0]=gPt(103,a,SPD_C,SPD_C),[m1,n1]=gPt(114,a,SPD_C,SPD_C),k=$('#gLimMark');k.setAttribute('x1',m0.toFixed(1));k.setAttribute('y1',n0.toFixed(1));k.setAttribute('x2',m1.toFixed(1));k.setAttribute('y2',n1.toFixed(1))}
   $('#gLimMark').style.display=lim?'':'none';
+  boostTela(ta.meEl&&window.GFCars.boost(ta.meEl,ta.state==='running'&&ta.speedAt&&Date.now()-ta.speedAt<6000?ta.speed:NaN,window.GFCars.boostCor(myCar().m)),window.GFCars.boostCor(myCar().m));
   if(ta.meEl){ta.meEl.querySelector('.gh-car').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
     const v=Number.isFinite(ta.speed)?ta.speed:0;if(v<(ta.meV||0)-4){clearTimeout(ta.brakeT);ta.meEl.classList.add('brake');ta.brakeT=setTimeout(()=>ta.meEl&&ta.meEl.classList.remove('brake'),900)}ta.meV=v;ta.meEl.classList.toggle('run',v>=3)}
   const mx=ta.maxSpeed||0;
@@ -1955,7 +1960,7 @@ function ghostTick(){
     if(!ta.map)return;
     if(!g.mk)ghostMarker(g,rank);
     g.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)g.el.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;
-    g.el.classList.toggle('done',g.done);
+    g.el.classList.toggle('done',g.done);window.GFCars.boost(g.el,g.done?NaN:s.kmh,g.color);
     ghostTrail(g,s);
   });
   if(ta.map){orderTrails();placeGhostLabels()}
@@ -2099,7 +2104,7 @@ function rpFrame(now){
 function rpSeek(t){if(!RP.el)return;RP.t=Math.max(0,Math.min(RP.total,t));rpDraw()}
 function rpDraw(){
   if(!RP.map)return;const t=RP.t,tr=RP.track;let me=null;
-  for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);if(c.main)me=s}
+  for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);window.GFCars.boost(c.d,s.kmh,c.d.style.getPropertyValue('--gc'));if(c.main)me=s}
   if(!me)return;
   const k=me.end?tr.length:me.i,pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push([me.lat,me.lon]);
   const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}

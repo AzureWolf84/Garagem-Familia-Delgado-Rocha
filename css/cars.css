@@ -134,3 +134,29 @@
 @media (prefers-reduced-motion:reduce){.coin b,.eg-fx{animation:none}}
 /* 4.19.0: longe ou atrás da câmera */
 .ta-3d .longe{display:none!important}
+
+/* ===== 4.28.0: boost (80 km/h ou mais). Só transform e opacity animam, para não esquentar o celular ===== */
+.gh .gh-car{position:relative}.gh .gh-car>svg{position:relative;z-index:1}
+.bst{position:absolute;left:50%;top:80%;width:270%;height:230%;translate:-50% 0;pointer-events:none;display:none;z-index:0}
+.gh.boost .bst{display:block}
+.bst>i{position:absolute;inset:0;transform-origin:50% 0;-webkit-mask:url(../fx/boost.png) center/100% 100% no-repeat;mask:url(../fx/boost.png) center/100% 100% no-repeat}
+.bst>i.g{background:var(--bc,#4de8ff);scale:1.15 1;animation:bstJato .11s steps(2,jump-none) infinite alternate}
+.bst>i.n{background:#fff;scale:.46 .66;animation:bstJato .08s steps(2,jump-none) infinite alternate-reverse}
+.bst>i.r{background:color-mix(in srgb,var(--bc,#4de8ff) 40%,#fff);-webkit-mask-image:url(../fx/raio.png);mask-image:url(../fx/raio.png);scale:1.35 1.05;animation:bstRaio .22s steps(1) infinite}
+.bst>i.o{-webkit-mask:none;mask:none;inset:-9% 22% auto!important;height:22%;border:2px solid var(--bc,#4de8ff);border-radius:50%;opacity:0;animation:bstOnda .55s ease-out infinite}
+.gh.boost .gc-neon{opacity:1}.gh.boost .gc-fire{opacity:0!important}
+.ta-3d .m3 .vol .bst{top:84%;width:280%;height:240%;transform:translateZ(3px);transform-style:flat}
+.ta-3d .m3:has(.gh.boost) .vol .bst{display:block}
+.ta-3d .m3 .gh.boost .gh-car .bst{display:none}
+.ta-tras .bst{top:74%;width:46%;height:95%}.ta-tras .bst:first-of-type{left:28%}.ta-tras .bst:nth-of-type(2){left:72%}
+.ta-tras.boost .bst{display:block;z-index:2}
+#taBoost{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden;box-shadow:inset 0 0 60px 20px color-mix(in srgb,var(--bc,#4de8ff) 85%,transparent)}
+#taBoost>i{position:absolute;inset:-12%;background:repeating-conic-gradient(from 0deg at 50% 55%,transparent 0 5.5deg,var(--bc,#4de8ff) 6deg 7.6deg,transparent 8.2deg 13deg);
+  -webkit-mask:radial-gradient(closest-side,transparent 52%,#000 100%);mask:radial-gradient(closest-side,transparent 52%,#000 100%);opacity:.8;animation:bstRisco .32s linear infinite}
+#taBoost[hidden]{display:none}
+.bst::before{content:"";position:absolute;left:50%;top:0;width:64%;aspect-ratio:1;translate:-50% -45%;border-radius:50%;background:radial-gradient(closest-side,#fff 18%,var(--bc,#4de8ff) 45%,transparent);animation:bstJato .09s steps(2,jump-none) infinite alternate}
+@keyframes bstJato{from{transform:scale(1,.92);opacity:.85}to{transform:scale(1.07,1.1);opacity:1}}
+@keyframes bstRaio{0%{transform:scaleX(1);opacity:1}33%{transform:scaleX(-1) scaleY(.85);opacity:.7}66%{transform:scaleX(.8) scaleY(1.12);opacity:1}}
+@keyframes bstOnda{0%{transform:scale(.4);opacity:.9}100%{transform:scale(2.2,2.6);opacity:0}}
+@keyframes bstRisco{from{transform:scale(1);opacity:.5}to{transform:scale(1.14);opacity:.9}}
+@media (prefers-reduced-motion:reduce){.bst>i,#taBoost>i{animation:none!important}}

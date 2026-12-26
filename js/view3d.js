@@ -175,7 +175,7 @@ function volume(box,href,w,h,traffic){
   const brilho=document.createElement('b');brilho.className='reflexo';brilho.style.webkitMaskImage=brilho.style.maskImage=`url(${href})`;brilho.style.transform=`translateZ(${(alto*(ABERTOS.test(href)?1.04:1.8)).toFixed(1)}px)`;v.appendChild(brilho);
   luz('facho','',.5);
   for(const lado of ['l','r']){luz('farol',lado,alto*1.02);luz('lanterna',lado,alto*1.02);luz('seta',lado,alto*1.04)}
-  box.appendChild(v);return v;
+  v.insertAdjacentHTML('beforeend',window.GFCars.BST);box.appendChild(v);return v;
 }
 // prédios reais (Overture Maps: OpenStreetMap, Microsoft e Google), em blocos de cerca de 1 km dentro do app, em predios/.
 // Só os blocos ao redor são baixados e ficam guardados no aparelho. Formato: altura, nº de cantos e deslocamentos em 1e-5 grau.
@@ -797,6 +797,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   function drop(l,r){if(hdOn&&r.moeda&&euEm){const q=r.mk.getLngLat();if(Math.hypot((q.lng-euEm.lng)*mLon(q.lat),(q.lat-euEm.lat)*M_LAT)<40)cid.estoura({lng:q.lng,lat:q.lat,v:+r.moeda.textContent||10,raio:r.raioHd||1.8,h:r.h||0})}if(r.pe)r.pe.remove();if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
   const tras=document.createElement('div');tras.className='ta-tras';tras.hidden=true;tras.innerHTML=TRASEIRA;
   tras.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:3';el.appendChild(tras);
+  tras.insertAdjacentHTML('afterbegin',window.GFCars.BST+window.GFCars.BST);
   function traseira(){
     const s=state(),on=s.cam==='pista'&&s.follow&&!livre&&!vis.giro&&m.getPitch()>=70;let meu=null; // 4.16.4: só de perto do chão
     for(const r of marks.values()){const g=r.box.querySelector('.gh.me');if(g)meu={r,g}}
@@ -807,6 +808,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const w=Math.max(60,Math.min(Math.hypot(z.x-a.x,z.y-a.y)/4*TRASEIRA_M,el.clientHeight*.34));
     tras.style.width=w+'px';tras.firstChild.style.cssText='display:block;width:100%';
     tras.style.transform=`translate(${(p.x+(meu.r.dx||0)-w/2).toFixed(1)}px,${(p.y+(meu.r.dy||0)-w*.4).toFixed(1)}px)`;
+    tras.classList.toggle('boost',meu.g.classList.contains('boost'));tras.style.setProperty('--bc',meu.g.style.getPropertyValue('--bc'));
     tras.style.setProperty('--gc',getComputedStyle(meu.g).getPropertyValue('--gc')||'#e33');
     tras.querySelector('.lz').style.filter=meu.g.classList.contains('brake')?'brightness(1.6) drop-shadow(0 0 7px #ff3030)':noite?'drop-shadow(0 0 5px #ff3030)':'';
   }
