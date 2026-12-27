@@ -135,7 +135,8 @@ async function atualizaTransito(forca){
   const r=NAV.r;
   if(!r){if(trafego){trafego=null;desenhaTransito()}ultimaRota=null;return}
   if(!chave()||document.hidden)return;
-  if(!forca&&r===ultimaRota&&Date.now()-ultimaVez<180000){if(ta.map!==linhasMapa)desenhaTransito();return}
+  // automático: a cada 3 min na mesma rota, e no máximo uma vez por minuto quando ela é recalculada (poupa a cota gratuita)
+  if(!forca&&Date.now()-ultimaVez<(r===ultimaRota?180000:60000)){if(ta.map!==linhasMapa)desenhaTransito();return}
   ultimaRota=r;ultimaVez=Date.now();
   try{const t=await consultaTransito(r);if(NAV.r!==r)return;trafego=t;desenhaTransito();const el=document.querySelector('[data-gv-transito]');if(el)el.textContent=textoTransito(t)}
   catch(e){const el=document.querySelector('[data-gv-transito]');if(el)el.textContent=e.message||'Sem trânsito agora.'}
@@ -155,7 +156,7 @@ function janelaRota(r){
 
 // ---------- comandos de voz ----------
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null,espera=500;
+let rec=null,espera=2000,naoAntes=0,religa=0;
 const limpa=s=>String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
 // devolve o que foi entendido; a palavra "garagem" no começo evita que conversa ou música disparem um comando
 async function comando(frase){
@@ -186,19 +187,21 @@ async function comando(frase){
 function escuta(ligar){
   if(!ligar){const r=rec;rec=null;if(r){r.onend=null;try{r.abort()}catch(e){}}botaoVoz();return}
   if(rec||!SR)return;
+  clearTimeout(religa);
   const r=rec=new SR();r.lang='pt-BR';r.continuous=true;r.interimResults=false;
-  r.onresult=e=>{espera=500;for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)comando(e.results[i][0].transcript).catch(()=>{})};
-  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){pref('garagemVoz','0');escuta(false);notify('Libere o microfone para usar os comandos de voz.')}else espera=Math.min(30000,espera*2)};
-  r.onend=()=>{if(rec!==r)return;rec=null;setTimeout(vigiaVoz,espera);botaoVoz()};
+  r.onresult=e=>{espera=2000;for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)comando(e.results[i][0].transcript).catch(()=>{})};
+  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){pref('garagemVoz','0');escuta(false);notify('Libere o microfone para usar os comandos de voz.')}
+    else if(e.error!=='no-speech'&&e.error!=='aborted'){naoAntes=Date.now()+espera;espera=Math.min(60000,espera*2)}}; // silêncio não é falha
+  r.onend=()=>{if(rec!==r)return;rec=null;botaoVoz();clearTimeout(religa);religa=setTimeout(vigiaVoz,300)};
   try{r.start()}catch(e){rec=null}
   botaoVoz();
 }
 // escuta só durante a corrida, e nunca durante uma ligação (o microfone é da ligação)
-function vigiaVoz(){const quer=pref('garagemVoz')==='1'&&ta.state==='running'&&!emLigacao()&&!document.hidden;if(quer&&!rec)escuta(true);else if(!quer&&rec)escuta(false)}
+function vigiaVoz(){const quer=pref('garagemVoz')==='1'&&ta.state==='running'&&!emLigacao()&&!document.hidden&&navigator.onLine;if(quer&&!rec&&Date.now()>=naoAntes)escuta(true);else if(!quer&&rec)escuta(false);botaoVoz()}
 setInterval(vigiaVoz,2000);
 
 // ---------- botões no cronômetro e ajustes ----------
-function botaoVoz(){const b=$('#gvVoz small');if(b)b.textContent=pref('garagemVoz')==='1'?(rec?'ouvindo':'na corrida'):'desligado'}
+function botaoVoz(){const b=$('#gvVoz small');if(b){const t=pref('garagemVoz')!=='1'?'desligado':!navigator.onLine?'sem internet':rec?'ouvindo':'na corrida';if(b.textContent!==t)b.textContent=t}}
 const rotas=$('#taRouteBtn');
 if(rotas){
   const cria=(id,icone,nome)=>{const b=document.createElement('button');b.type='button';b.className='ta-switch plain';b.id=id;b.innerHTML=`<span aria-hidden="true">${icone}</span><span>${nome} <small></small></span>`;rotas.after(b);return b};

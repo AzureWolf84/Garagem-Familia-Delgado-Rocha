@@ -99,22 +99,29 @@ function aplicar(){
 }
 setInterval(()=>{if(!arrasto)aplicar()},600);
 function alvo(e){const s=palco();for(const q of MOVEIS){const el=s.querySelector(q);if(el&&el.contains(e.target))return [q,el]}return null}
+// só o toque em um botão móvel (ou o arrasto em andamento) é segurado: ligação, avisos e o resto do app seguem funcionando
 function segura(e){
-  if(!editando||e.target.closest('.gs-edicao'))return;
+  const a=alvo(e),meu=arrasto&&e.pointerId===arrasto.id;
+  if(!a&&!meu)return;
   e.preventDefault();e.stopPropagation();
-  const a=alvo(e);
   if(e.type==='pointerdown'&&a){const s=palco(),[q,el]=a,f=(lerPos()[leiaute()]||{})[q]||[0,0];arrasto={q,el,x:e.clientX,y:e.clientY,bx:f[0]*s.offsetWidth,by:f[1]*s.offsetHeight,id:e.pointerId}}
-  else if(e.type==='pointermove'&&arrasto&&e.pointerId===arrasto.id){const s=palco(),a_=arrasto,[dx,dy]=local(a_.el,e.clientX-a_.x,e.clientY-a_.y);
+  else if(e.type==='pointermove'&&meu){const s=palco(),a_=arrasto,[dx,dy]=local(a_.el,e.clientX-a_.x,e.clientY-a_.y);
     a_.el.style.translate=`${a_.bx+dx}px ${a_.by+dy}px`;
     const r=a_.el.getBoundingClientRect(),c=s.getBoundingClientRect(); // não deixa o botão sair da tela
     const fx=r.left<c.left?c.left-r.left:r.right>c.right?c.right-r.right:0,fy=r.top<c.top?c.top-r.top:r.bottom>c.bottom?c.bottom-r.bottom:0,[ax,ay]=local(a_.el,fx,fy);
     a_.novo=[(a_.bx+dx+ax)/s.offsetWidth,(a_.by+dy+ay)/s.offsetHeight];a_.el.style.translate=`${a_.bx+dx+ax}px ${a_.by+dy+ay}px`}
-  else if((e.type==='pointerup'||e.type==='pointercancel')&&arrasto){if(arrasto.novo){const t=lerPos(),l=leiaute();t[l]={...t[l],[arrasto.q]:arrasto.novo};localStorage.setItem(POS,JSON.stringify(t))}arrasto=null}
+  else if((e.type==='pointerup'||e.type==='pointercancel')&&meu){if(arrasto.novo){const t=lerPos(),l=leiaute();t[l]={...t[l],[arrasto.q]:arrasto.novo};localStorage.setItem(POS,JSON.stringify(t))}arrasto=null}
 }
-for(const t of ['pointerdown','pointermove','pointerup','pointercancel','click','touchstart','mousedown','dblclick'])window.addEventListener(t,segura,{capture:true,passive:false});
+const EVENTOS=['pointerdown','pointermove','pointerup','pointercancel','click','touchstart','mousedown','dblclick'];
+let vigia=0;
 function editar(liga){
-  editando=liga;arrasto=null;const s=palco();s.classList.toggle('gs-editando',liga);s.querySelector('.gs-edicao')?.remove();
+  const s=palco();if(liga===editando)return;editando=liga;arrasto=null;
+  s.classList.toggle('gs-editando',liga);s.querySelector('.gs-edicao')?.remove();
+  // os ouvintes só existem durante a edição: fora dela não atrasam a rolagem nem seguram toques
+  for(const t of EVENTOS)window[liga?'addEventListener':'removeEventListener'](t,segura,{capture:true,passive:false});
+  clearInterval(vigia);
   if(!liga)return;
+  vigia=setInterval(()=>{if($('#timeAttack').hidden)editar(false)},300); // fechou o cronômetro: acaba a edição
   const d=document.createElement('div');d.className='gs-edicao';
   d.innerHTML='<span>Arraste os botões para onde quiser</span><button type="button" class="btn small primary">Pronto</button><button type="button" class="btn small">Padrão</button>';
   const [ok,padrao]=d.querySelectorAll('button');
@@ -131,9 +138,9 @@ function resumo(ym){
   const abast=no(d.fuel),manut=no(d.maintenance).filter(m=>m.status!=='planned'),desp=no(d.expenses);
   // km: por veículo, do último hodômetro antes do mês (ou o primeiro do mês) até o maior do mês
   const leituras=[...(d.odometers||[]),...(d.fuel||[]),...(d.maintenance||[]).filter(m=>m.status!=='planned')].filter(r=>Number(r.odometer)>0&&r.date&&r.vehicleId);
-  let km=0;for(const v of new Set(leituras.map(r=>r.vehicleId))){const l=leituras.filter(r=>r.vehicleId===v),mes=l.filter(r=>r.date.startsWith(ym)).map(r=>Number(r.odometer));if(!mes.length)continue;const antes=l.filter(r=>r.date<ym).map(r=>Number(r.odometer));km+=Math.max(...mes)-(antes.length?Math.max(...antes):Math.min(...mes))}
+  let km=0;for(const v of new Set(leituras.map(r=>r.vehicleId))){const l=leituras.filter(r=>r.vehicleId===v),mes=l.filter(r=>r.date.startsWith(ym)).map(r=>Number(r.odometer));if(!mes.length)continue;const antes=l.filter(r=>r.date<ym).map(r=>Number(r.odometer));km+=Math.max(0,Math.max(...mes)-(antes.length?Math.max(...antes):Math.min(...mes)))}
   const corridas=(d.timedRuns||[]).filter(r=>r.startAt&&ymOf(new Date(r.startAt))===ym);
-  return {ym,km:Math.max(0,km),combustivel:soma(abast,r=>r.cost),litros:soma(abast,r=>r.liters),manutencao:soma(manut,r=>r.cost),outras:soma(desp,r=>r.cost),
+  return {ym,km,combustivel:soma(abast,r=>r.cost),litros:soma(abast,r=>r.liters),manutencao:soma(manut,r=>r.cost),outras:soma(desp,r=>r.cost),
     corridas:corridas.length,kmCorridas:soma(corridas,r=>r.gpsKm),tempo:soma(corridas,r=>r.durationMs),moedas:soma(corridas,r=>r.coins),limpas:corridas.filter(r=>!r.overSec).length};
 }
 const mesPadrao=()=>{const d=new Date();if(d.getDate()<=5)d.setDate(0);return ymOf(d)};
