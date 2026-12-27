@@ -731,7 +731,7 @@ function sanitizeTimedRuns(a){
     // 3.8.0: a trilha passa a ser guardada compactada em r.trk; a versão antiga (lista em r.track) é convertida
     if(Array.isArray(r.track)&&r.track.length&&!r.trk)r.trk=encTrack(r.track.slice(0,2000).filter(p=>Array.isArray(p)&&Number.isFinite(Number(p[0]))&&Number.isFinite(Number(p[1]))&&Math.abs(Number(p[0]))<=90&&Math.abs(Number(p[1]))<=180).map(p=>[Number(p[0]),Number(p[1]),Math.max(0,Number(p[2])||0),0]));
     delete r.track;r.trk=decTrack(r.trk).length>1?r.trk:'';
-    r.overSec=Math.max(0,Number(r.overSec)||0);r.overMax=Math.max(0,Number(r.overMax)||0);r.limPct=Math.max(0,Math.min(100,Number(r.limPct)||0));if(Number.isFinite(r.tol))r.tol=Math.max(0,Math.min(1,r.tol));else delete r.tol;r.player=cleanPlayer(r.player);if(Number.isFinite(r.coins))r.coins=Math.max(0,Math.floor(r.coins));else delete r.coins;r.prof=r.prof&&typeof r.prof==='object'?{road:Math.max(0,Math.min(1,Number(r.prof.road)||0)),stopS:Math.max(0,Number(r.prof.stopS)||0)}:null;
+    r.overSec=Math.max(0,Number(r.overSec)||0);r.overMax=Math.max(0,Number(r.overMax)||0);r.limPct=Math.max(0,Math.min(100,Number(r.limPct)||0));if(Number.isFinite(r.tol))r.tol=Math.max(0,Math.min(1,r.tol));else delete r.tol;r.player=cleanPlayer(r.player);if(r.car&&typeof r.car==='object')r.car=carOk(r.car);else delete r.car;if(Number.isFinite(r.coins))r.coins=Math.max(0,Math.floor(r.coins));else delete r.coins;r.prof=r.prof&&typeof r.prof==='object'?{road:Math.max(0,Math.min(1,Number(r.prof.road)||0)),stopS:Math.max(0,Number(r.prof.stopS)||0)}:null;
     return r;
   });
 }
@@ -1970,7 +1970,9 @@ async function taBeep(force){
 const GHOST_COLORS=['#ff5fd2','#5dfc9a','#ffb02e','#38d5ff','#b78cff','#ffe83d','#4f8cff','#ffffff','#d9a066','#00c2a8'];
 // o fantasma usa a cor de carro mais parecida com a cor da sua etiqueta
 const nearColor=hex=>{const n=x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)),t=n(hex);let best=0,bd=1e9;CAR_COLORS.forEach((c,i)=>{const d=n(c[1]).reduce((s,v,k)=>s+(v-t[k])**2,0);if(d<bd){bd=d;best=i}});return best};
-const ghostSvg=hex=>`<svg viewBox="0 0 40 72" width="30" height="54" aria-hidden="true">${carArt(0,nearColor(hex))}</svg>`;
+// 4.42.0: o fantasma corre com o carro gravado no tempo; tempos antigos, sem essa informação, usam o clássico na cor do fantasma
+const ghostCar=(run,hex)=>run&&run.car?run.car:{m:0,c:nearColor(hex)};
+const ghostSvg=(run,hex)=>{const c=ghostCar(run,hex);return `<svg viewBox="0 0 40 72" width="30" height="54" aria-hidden="true">${carArt(c.m,c.c)}</svg>`};
 function distToTrack(tr,pt,from=0,to=tr.length-1){ // menor distância (m) e o tempo do fantasma naquele ponto
   const kx=111320*Math.cos(pt.lat*Math.PI/180),ky=110540;let best={d:Infinity,t:0,i:0};
   for(let i=Math.max(1,from);i<=Math.min(tr.length-1,to);i++){
@@ -2043,8 +2045,8 @@ function orderTrails(){ // quem andou menos fica por cima: logo atrás de cada c
   for(const g of order){g.trail.bringToFront();g.trailOver.bringToFront()} // as listras ficam só sobre a cor de quem excedeu
 }
 function ghostMarker(g,rank){
-  const L=window.L;const el=document.createElement('div');el.className='gh';el.style.setProperty('--gc',g.color);
-  el.innerHTML=`<div class="gh-car">${ghostSvg(g.color)}</div><div class="gh-tag"></div>`;
+  const L=window.L;const el=document.createElement('div');el.className='gh';el.classList.toggle('secreto',ghostCar(g.run,g.color).m>=SEC);el.style.setProperty('--gc',g.color);
+  el.innerHTML=`<div class="gh-car">${ghostSvg(g.run,g.color)}</div><div class="gh-tag"></div>`;
   g.mk=L.marker([g.track[0][0],g.track[0][1]],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:(TOP_N-rank)*100}).addTo(ta.map);g.el=el;
 }
 function placeGhostLabels(){ // cada nome num lugar livre (sem cobrir carro, nome ou você): abaixo do carro, depois acima, cada vez mais longe
@@ -2078,7 +2080,7 @@ function ghostTick(){
     if(!ta.map)return;
     if(!g.mk)ghostMarker(g,rank);
     g.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)g.el.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;
-    g.el.classList.toggle('done',g.done);const anda=ta.state==='running'&&!g.done;window.GFCars.boost(g.el,anda?s.kmh:NaN,g.color);
+    g.el.classList.toggle('done',g.done);const anda=ta.state==='running'&&!g.done;window.GFCars.boost(g.el,anda?s.kmh:NaN,g.run.car?window.GFCars.boostCor(g.run.car.m):g.color);
     carFx(g.fx&&g.fx.el===g.el?g.fx:(g.fx={el:g.el}),g.el,s.kmh,t,anda);
     ghostTrail(g,s);
   });
@@ -2196,10 +2198,10 @@ async function openReplay(id){
   L.polyline(ll,{color:'#fff',weight:9,opacity:.75,interactive:false}).addTo(m);
   RP.done=L.polyline([],{color:'#1570ef',weight:6,interactive:false}).addTo(m);RP.over=L.polyline([],{color:OVER_RED,weight:6,interactive:false}).addTo(m);
   [[ll[0],'#12b76a'],[ll[ll.length-1],'#111827']].forEach(([p,c])=>L.circleMarker(p,{radius:7,color:'#fff',weight:3,fillColor:c,fillOpacity:1,interactive:false}).addTo(m));
-  const car=(tr,color,tag,main,z)=>{const d=document.createElement('div');d.className='gh'+(main?' me':'');d.style.setProperty('--gc',color);d.innerHTML=`<div class="gh-car">${main?carSvg(prefCar()):ghostSvg(color)}</div><div class="gh-tag"></div>`;d.querySelector('.gh-tag').textContent=tag;
-    const mk=L.marker([tr[0][0],tr[0][1]],{icon:L.divIcon({className:'gh-icon',html:d,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:z}).addTo(m);return {tr,d,mk,main}};
-  RP.cars=others.map((r,i)=>car(runTrack(r),GHOST_COLORS[i],r.player||'SEM NOME',false,100+i));
-  RP.cars.push(car(track,carColor(prefCar()),run.player||'ESTE TEMPO',true,1000));
+  const car=(r,tr,color,tag,main,z)=>{const d=document.createElement('div'),c=main?r.car||prefCar():ghostCar(r,color);d.className='gh'+(main?' me':'')+(c.m>=SEC?' secreto':'');d.style.setProperty('--gc',color);d.innerHTML=`<div class="gh-car">${main?carSvg(c):ghostSvg(r,color)}</div><div class="gh-tag"></div>`;d.querySelector('.gh-tag').textContent=tag;
+    const mk=L.marker([tr[0][0],tr[0][1]],{icon:L.divIcon({className:'gh-icon',html:d,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:z}).addTo(m);return {tr,d,mk,main,boost:!main&&!r.car?color:window.GFCars.boostCor(c.m)}};
+  RP.cars=others.map((r,i)=>car(r,runTrack(r),GHOST_COLORS[i],r.player||'SEM NOME',false,100+i));
+  RP.cars.push(car(run,track,carColor(run.car||prefCar()),run.player||'ESTE TEMPO',true,1000));
   if(el.querySelector('[data-rp-others]')&&!el.querySelector('[data-rp-others]').checked)RP.cars.forEach(c=>{if(!c.main)c.mk.remove()});
   rpDraw();rpPlay(true);
 }
@@ -2223,7 +2225,7 @@ function rpFrame(now){
 function rpSeek(t){if(!RP.el)return;RP.t=Math.max(0,Math.min(RP.total,t));rpDraw()}
 function rpDraw(){
   if(!RP.map)return;const t=RP.t,tr=RP.track;let me=null;
-  for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);window.GFCars.boost(c.d,s.kmh,c.d.style.getPropertyValue('--gc'));carFx(c.fx||(c.fx={}),c.d,s.kmh,t);if(c.main)me=s}
+  for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);window.GFCars.boost(c.d,s.kmh,c.boost);carFx(c.fx||(c.fx={}),c.d,s.kmh,t);if(c.main)me=s}
   if(!me)return;
   const k=me.end?tr.length:me.i,pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push([me.lat,me.lon]);
   const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}
@@ -3581,7 +3583,7 @@ function stopTa(){
   ta.endAt=Date.now();clearInterval(ta.timer);ta.timer=null;gpsStop();wakeOff();
   if(window.GFGaragem&&window.GFGaragem.estacionou)window.GFGaragem.estacionou(ta.lastFix);
   const g=ta.gps||{};
-  ta.pending={startAt:ta.startAt,endAt:ta.endAt,durationMs:ta.endAt-ta.startAt,vehicleId:ta.vehicleId,startKm:ta.startKm,
+  ta.pending={car:{...myCar()},startAt:ta.startAt,endAt:ta.endAt,durationMs:ta.endAt-ta.startAt,vehicleId:ta.vehicleId,startKm:ta.startKm,
     gpsKm:g.fixes>1&&g.meters>0?Math.round(g.meters/100)/10:null,gpsGaps:g.gaps||0,gpsCoverage:ta.endAt>ta.startAt?Math.max(0,Math.min(1,1-(g.gapMs||0)/(ta.endAt-ta.startAt))):null};
   if(g.raw&&g.raw.length>1&&ta.lastFix)g.raw.push([ta.lastFix.lat,ta.lastFix.lon,ta.pending.durationMs/1000,g.raw[g.raw.length-1][3],0]); // fecha a trilha no instante da parada
   ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.prof=g.raw&&g.raw.length>1?tripProfile(g.raw):null;ta.pending.tol=ta.tol>=1?1:Math.floor(ta.tol*1000)/1000;ta.pending.coins=coSaldo();ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);ta.pending.limPct=ta.pending.durationMs>0?Math.min(100,Math.round((ta.limMs||0)/ta.pending.durationMs*100)):0;
@@ -3692,7 +3694,7 @@ async function saveTaRun(){
   const odoKm=endKm-startKm;
   if(ta.odoMode==='edit'&&p.gpsKm&&Math.abs(odoKm-p.gpsKm)>Math.max(5,p.gpsKm*.3)&&!await askConfirm(`Pelo odômetro informado, o trajeto teve ${odoKm} km, mas o GPS mediu ${fmtKm(p.gpsKm)} km. Confira se digitou certo. Salvar assim mesmo?`))return;
   const appKm=currentOdometer(vehicleId)||0;
-  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm,endKm,odoCheck:est===null?'digitado':ta.odoMode==='ok'?'confirmado':'corrigido',maxKmh:p.maxKmh,avgKmh:p.durationMs>0?Math.round((odoKm||p.gpsKm||0)/(p.durationMs/3600000)):null,notes:$('#ta-notes').value.trim(),tol:p.tol,coins:p.coins,trk:($('#ta-keep-track')&&$('#ta-keep-track').checked&&p.track&&p.track.length>1)?encTrack(p.track):'',overSec:p.overSec||0,overMax:p.overMax||0,prof:p.prof||null,limPct:p.limPct||0,player:ta.champ?ta.champ.player:'',tripId:'',createdAt:new Date().toISOString()};
+  const run={id:uid(),vehicleId,from,to,startAt:new Date(p.startAt).toISOString(),endAt:new Date(p.endAt).toISOString(),durationMs:p.durationMs,gpsKm:p.gpsKm,gpsGaps:p.gpsGaps,gpsCoverage:p.gpsCoverage,startKm,endKm,odoCheck:est===null?'digitado':ta.odoMode==='ok'?'confirmado':'corrigido',maxKmh:p.maxKmh,avgKmh:p.durationMs>0?Math.round((odoKm||p.gpsKm||0)/(p.durationMs/3600000)):null,notes:$('#ta-notes').value.trim(),tol:p.tol,coins:p.coins,trk:($('#ta-keep-track')&&$('#ta-keep-track').checked&&p.track&&p.track.length>1)?encTrack(p.track):'',overSec:p.overSec||0,overMax:p.overMax||0,prof:p.prof||null,limPct:p.limPct||0,player:ta.champ?ta.champ.player:'',car:p.car,tripId:'',createdAt:new Date().toISOString()};
   const before=routeSummary(routeRuns(from,to));
   data.timedRuns=timedRuns();
   // toda cronometragem vira uma Viagem; a chegada passa a ser o odômetro do carro
