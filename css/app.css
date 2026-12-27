@@ -1425,3 +1425,13 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 .gj-cidade{padding:8px 0;border-bottom:1px solid var(--line)}
 .gj-res{margin-bottom:12px}
 .gj-torcida{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:100000;background:#0b1c33;color:#fff;border:2px solid #ffc400;border-radius:14px;padding:14px 22px;font:800 20px/1.3 system-ui,sans-serif;text-align:center;max-width:90vw;pointer-events:none}
+
+/* 4.40.0: viagem */
+.gv-poi{width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid #fff;box-shadow:0 1px 4px #0006}
+.gv-rota{position:fixed;inset:0;z-index:100001;background:#000a;display:flex;align-items:center;justify-content:center;padding:12px}
+.gv-caixa{background:var(--surface);color:var(--text);border-radius:16px;padding:12px;width:min(720px,100%);height:100%;display:flex;flex-direction:column;gap:8px;overflow:auto}
+.gv-caixa h2{margin:0;font-size:18px}
+.gv-caixa iframe{width:100%;flex:1 1 0;min-height:120px;border:0;border-radius:10px}
+.gv-caixa p{margin:0;font-weight:700}
+.gv-botoes{display:flex;flex-wrap:wrap;gap:8px}
+.gv-botoes>*{flex:1 1 140px;justify-content:center;text-align:center;text-decoration:none}

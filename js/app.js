@@ -2420,7 +2420,7 @@ function rtSave(){
   if(!name){notify('Informe um nome para a rota.');RT.el.querySelector('[data-rt-name]').focus();return}
   const line=rtLine().map(p=>[Math.round(p[0]*1e5)/1e5,Math.round(p[1]*1e5)/1e5]).filter((p,i,a)=>!i||p[0]!==a[i-1][0]||p[1]!==a[i-1][1]);
   const r={id:uid(),name,addr,km:Math.round(rtKm(line)*10)/10,line,at:new Date().toISOString()};
-  rtList().push(r);persist('Rota salva',name);rtClose();navSet(r);
+  rtList().push(r);persist('Rota salva',name);rtClose();navSet(r);if(NAV.r===r)window.GFViagem?.janelaRota?.(r);
 }
 function openRouteSheet(){
   if(ta.state!=='idle'||barrado('Rota'))return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
@@ -2434,7 +2434,7 @@ async function onRouteClick(e){
   if(e.target.closest('[data-rt-new]'))return rtOpen(null);
   if(e.target.closest('[data-rt-stop]')){navSet(null);return openRouteSheet()}
   const u=e.target.closest('[data-rt-use]'),d=e.target.closest('[data-rt-del]');
-  if(u){const r=rtList().find(x=>x.id===u.dataset.rtUse);if(r){navSet(r);$('#taBoardSheet').classList.remove('open')}}
+  if(u){const r=rtList().find(x=>x.id===u.dataset.rtUse);if(r){navSet(r);$('#taBoardSheet').classList.remove('open');if(NAV.r===r)window.GFViagem?.janelaRota?.(r)}}
   else if(d){if(!await askConfirm('Apagar esta rota?'))return;data.routes=rtList().filter(x=>x.id!==d.dataset.rtDel);persist('Rota apagada','');if(NAV.r&&NAV.r.id===d.dataset.rtDel)navSet(null);openRouteSheet()}
 }
 // 4.16.1: saiu do caminho, o app calcula outra rota até o mesmo destino, com as ruas gravadas (sem internet).
@@ -3500,6 +3500,7 @@ function stopTa(){
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
   ta.speed=NaN;updateGauge();
   ta.pending.suave=window.GFJogo?.chegada?.(ta.pending.gpsKm||0,ta.pending.durationMs)||null;ta.pending.torcida=window.GFJogo?.bonusTorcida?.()||0;
+  window.GFViagem?.encerrou?.(ta.pending);
   if(ta.champ)ta.champRes=finishStage(ta.pending);
   fiscal();fiscalFim();
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
@@ -3613,6 +3614,7 @@ async function saveTaRun(){
   if(endKm===startKm&&!p.noOdo)say('cancel',5); // salvo sem mudança no odômetro (depois de hideTa, que cala as vozes)
   showTaResult(run,before);
   window.GFJogo?.salvou?.(run,p.track,p.suave,p.torcida);
+  window.GFViagem?.salvou?.(run);
 }
 // 4.0.0: vermelho = barra de tolerância esvaziada; tempos anteriores à barra seguem a regra antiga (3 s ou mais acima do limite)
 const isOver=r=>!!r&&(Number.isFinite(r.tol)?r.tol>=1:r.overSec>=3);
@@ -4695,6 +4697,7 @@ window.cgToggleTheme=function(){
 await hydrateBlobs();requestPersistentStorage();wire();installExtensions();installV14Events();installBackgroundOptions();installV16Events();installV18Events();installGuideEvents();installSettingsEvents();installDecimalInputs();installUiEvents();installConfirmEvents();installTripEvents();installMergeEvents();installSearchEvents();installV17Events();installTabSync();installSheets();installTableLabels();installMoreMenus();installTimeAttack();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});if(window.GFGaragem)window.GFGaragem.ligar({get data(){return data},$,esc,uid,money,fmtDate,today,isoDate,ymOf,recurringDue,vehicleById,vehicleName,activeVehicle,activeVehicles,persist,notify,openModal,closeModal,askConfirm,refreshAll,download,fuelMetrics,setPage,openDocumentForm,openRecordForm,openTimeAttack,PAGE_RENDER});
   if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
+  if(window.GFViagem)window.GFViagem.ligar({ta,NAV,$,esc,notify,barrado,say,VOICES,VO,navSet,rtGraph,rtRota,rtTrechos,rtNaRua,rtKm,rtM,rtList,addrFind,myPosition,routeRuns,routeSummary,fmtDur,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
   applyTheme();syncSettingsForm();refreshAll();setReportPreset('month');if(storageLoadIssue){const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice){recoveryNotice.style.display='block';recoveryNotice.textContent='Atenção: '+storageLoadIssue+' As gravações estão bloqueadas para evitar sobrescrever os dados anteriores. Acesse “Backup e dados” e restaure um backup válido. Se não houver backup, não limpe os dados do navegador.'}}runSelfTests();
   denRota();
 
