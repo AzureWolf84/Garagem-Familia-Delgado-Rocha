@@ -1688,7 +1688,7 @@ function checkSpeedAlert(){
   if(sp>overAt(lim.value)){if(!L.alerted){L.alerted=true;L.alertAt=Date.now();speedVoice()}} // uma fala a cada vez que passa do limite
   else if(sp<=overAt(lim.value)-3)L.alerted=false;
 }
-function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound){speedVoice(true);if(ta.state==='idle')themePlay('menu')}else{voiceStop();themeStop()}updateGauge()}
+function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound){speedVoice(true);if(ta.state==='idle')themePlay('menu');else if(ta.state==='running'&&ta.boss)themePlay('chefe')}else{voiceStop();themeStop()}updateGauge()}
 
 // --- opções antes de iniciar (mapa e limite online) ---
 function taOptionsUi(){
@@ -2009,14 +2009,14 @@ function pickGhosts(k,runs){ // todo o Top 10 que tem percurso gravado e começa
   return ghostItems(topRuns(k)).filter(x=>runs.includes(x.run)).slice(0,TOP_N);
 }
 // --- chefe: um tempo seu, marcado por pista, para desafiar sozinho ---
-const CHEFE_PREMIO=2000;
+const CHEFE_PREMIO=2000,CHEFE_CARRO={m:20,c:0}; // todo chefe corre de Falcão Azul
 const chefes=()=>data.bosses||{};
 const chefeDe=id=>id&&Object.prototype.hasOwnProperty.call(chefes(),id)?chefes()[id]:null;
 function sanitizeBosses(o){
   const out={};if(!o||typeof o!=='object')return out;
   for(const [id,b] of Object.entries(o).slice(0,60)){
     const r=b&&b.run;if(!r||typeof r.id!=='string'||typeof r.trk!=='string'||!(Number(r.durationMs)>0)||decTrack(r.trk).length<2||id==='__proto__')continue;
-    out[id]={name:cleanPlayer(b.name)||'CHEFE',car:carOk(b.car),run:{...r,durationMs:Number(r.durationMs),overSec:Math.max(0,Number(r.overSec)||0)}};
+    out[id]={name:cleanPlayer(b.name)||'CHEFE',car:{...CHEFE_CARRO},run:{...r,durationMs:Number(r.durationMs),overSec:Math.max(0,Number(r.overSec)||0)}};
   }
   return out;
 }
@@ -2034,15 +2034,14 @@ function chefePremio(c){ // paga uma vez; só paga de novo se vencer um chefe ma
 const chefeTitulo=nome=>!!nome&&timedRuns().some(r=>r.chefe&&r.player===nome);
 function openChefeForm(runId,pistaId){
   const pi=pistaById(pistaId),r=timedRuns().find(x=>x.id===runId)||(chefeDe(pistaId)?.run.id===runId?chefeDe(pistaId).run:null);if(!r||!pi||!isGhostable(r))return;
-  const atual=chefeDe(pistaId),car=carOk(atual&&atual.run.id===r.id?atual.car:r.car),s=shop();
-  const opts=(l,sel,ok)=>l.map((x,i)=>ok(i)?`<option value="${i}"${i===sel?' selected':''}>${esc(Array.isArray(x)?x[0]:x.n||x.name||x)}</option>`:'').join('');
-  openModal('Chefe da pista',`<form id="chefeForm"><p class="muted">${esc(pi.name)} · ${fmtDur(r.durationMs)} de ${esc(r.player||'SEM NOME')}. Fica guardado mesmo que saia do Top 10.</p>${r.overSec>0?'<p class="over-note">⚠ Este tempo passou do limite da via. A vitória exige zero excesso, então ele pode ser impossível de vencer.</p>':''}<div class="formgrid"><div class="field full"><label for="chefeNome">Nome do chefe</label><input id="chefeNome" maxlength="10" autocomplete="off" value="${esc(atual?atual.name:'CHEFE')}"></div><div class="field"><label for="chefeCarro">Carro</label><select id="chefeCarro">${opts(CARS,car.m,i=>visivel(i,s))}</select></div><div class="field"><label for="chefeCor">Cor</label><select id="chefeCor">${opts(CAR_COLORS,car.c,()=>true)}</select></div></div><div class="form-actions">${atual?'<button type="button" class="btn danger" id="chefeDel">Remover chefe</button>':''}<button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Marcar como chefe</button></div></form>`);
+  const atual=chefeDe(pistaId);
+  openModal('Chefe da pista',`<form id="chefeForm"><p class="muted">${esc(pi.name)} · ${fmtDur(r.durationMs)} de ${esc(r.player||'SEM NOME')}. Fica guardado mesmo que saia do Top 10.</p>${r.overSec>0?'<p class="over-note">⚠ Este tempo passou do limite da via. A vitória exige zero excesso, então ele pode ser impossível de vencer.</p>':''}<div class="formgrid"><div class="field full"><label for="chefeNome">Nome do chefe</label><input id="chefeNome" maxlength="10" autocomplete="off" value="${esc(atual?atual.name:'CHEFE')}"></div></div><p class="muted">Ele corre com o carro secreto <b>Falcão Azul</b> e tem música própria.</p><div class="form-actions">${atual?'<button type="button" class="btn danger" id="chefeDel">Remover chefe</button>':''}<button type="button" class="btn" id="cancelForm">Cancelar</button><button type="submit" class="btn primary">Marcar como chefe</button></div></form>`);
   const grava=(lista,msg)=>{data.bosses=lista;if(!persist('Chefe da pista',pi.name)){refreshAll();return}closeModal();refreshAll();notify(msg)};
   $('#cancelForm').onclick=()=>openPistaBoard(pistaId);
   const del=$('#chefeDel');if(del)del.onclick=()=>{const l={...chefes()};delete l[pistaId];grava(l,'Chefe removido.')};
   $('#chefeForm').onsubmit=e=>{e.preventDefault();
     const {id,player,durationMs,startAt,vehicleId,trk,overSec,limPct,tol,from,to}=r;
-    grava({...chefes(),[pistaId]:{name:cleanPlayer($('#chefeNome').value)||'CHEFE',car:carOk({m:Number($('#chefeCarro').value),c:Number($('#chefeCor').value)}),run:{id,player,durationMs,startAt,vehicleId,trk,overSec,limPct,tol,from,to}}},'Chefe marcado. Escolha a pista no cronômetro para desafiar.');
+    grava({...chefes(),[pistaId]:{name:cleanPlayer($('#chefeNome').value)||'CHEFE',car:{...CHEFE_CARRO},run:{id,player,durationMs,startAt,vehicleId,trk,overSec,limPct,tol,from,to}}},'Chefe marcado. Escolha a pista no cronômetro para desafiar.');
   };
 }
 
@@ -3150,7 +3149,7 @@ async function voiceFile(n,seq){
   const a=new Audio(`audio/${n}.mp3`);VO.stop=()=>{a.onended=null;a.pause()};a.onended=()=>voiceEnd(seq);VO.until=Date.now()+11000;setTimeout(()=>voiceEnd(seq),11000);await a.play();
 }
 // --- músicas do app: na espera da largada, sorteadas (de dia umas, de noite outras, sem repetir a anterior); uma na chegada ---
-const THEMES={dia:['audio/tema-menu.mp3','audio/tema-menu-2.mp3'],noite:['audio/tema-noite-1.mp3','audio/tema-noite-2.mp3'],fim:'audio/tema-fim.mp3'},TH_VOL=.7,TH_DUCK=.08;
+const THEMES={dia:['audio/tema-menu.mp3','audio/tema-menu-2.mp3'],noite:['audio/tema-noite-1.mp3','audio/tema-noite-2.mp3'],chefe:'audio/tema-chefe.mp3',fim:'audio/tema-fim.mp3'},TH_VOL=.7,TH_DUCK=.08;
 const TH={audio:null,name:null,duck:false,faixa:''};
 const thLista=()=>THEMES[nightNow()?'noite':'dia']; // o mesmo dia e noite do mapa (automático pelo sol, ou o que foi escolhido em Mapa)
 function thMenu(){const l=thLista(),outras=l.filter(x=>x!==TH.faixa);TH.faixa=outras[Math.random()*outras.length|0];TH.audio.src=TH.faixa;TH.audio.play().catch(()=>{})}
@@ -3160,7 +3159,7 @@ function themePlay(name){
   if(!ta.sound||multaAberta()||(name==='menu'&&MU.playing)){themeStop();return} // som desligado ou música escolhida pelo motorista: o app não toca a dele
   if(!TH.audio){TH.audio=new Audio();TH.audio.preload='auto';TH.audio.onended=()=>{if(TH.name==='menu')thMenu()}}
   if(TH.name===name&&!thTrocou())return;
-  TH.name=name;const a=TH.audio;a.volume=TH.duck?TH_DUCK:TH_VOL;
+  TH.name=name;const a=TH.audio;a.loop=name==='chefe';a.volume=TH.duck?TH_DUCK:TH_VOL;
   if(name==='menu')thMenu();else{a.src=THEMES[name];a.play().catch(()=>{})}
 }
 function themeResume(){if(thTrocou()&&!document.hidden){thMenu();return}if(TH.name&&TH.audio&&TH.audio.paused&&!TH.audio.ended&&!document.hidden)TH.audio.play().catch(()=>{})}
@@ -3617,7 +3616,9 @@ function startTa(){
   ta.teveRota=!!NAV.r;chUi&&chUi.fechar();
   setTaState('running');
   coHud();
-  if(MU.cur)musicPlay(MU.cur,MU.idx); // a música escolhida entra agora, ainda dentro do toque
+  // no desafio toca a música do chefe; a do motorista só entra se ele tocar no play
+  if(ta.boss&&chefeDe(ta.pistaId)&&!ta.champ&&ta.sound)themePlay('chefe');
+  else if(MU.cur)musicPlay(MU.cur,MU.idx); // a música escolhida entra agora, ainda dentro do toque
  gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   if(prefOn(OVER_KEY,false)&&ta.useMap&&ta.ghosts.length)setOverview(true,true);else overviewUi();
   clearInterval(ta.timer);ta.timer=setInterval(()=>{updateTaView();speedTick();fiscal();ghostTick()},250);
