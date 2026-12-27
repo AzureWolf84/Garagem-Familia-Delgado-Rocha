@@ -1566,7 +1566,7 @@ function updateGauge(force){
   $('#gLimMark').style.display=lim?'':'none';
   boostTela(ta.meEl&&window.GFCars.boost(ta.meEl,ta.state==='running'&&ta.speedAt&&Date.now()-ta.speedAt<6000?ta.speed:NaN,window.GFCars.boostCor(myCar().m)),window.GFCars.boostCor(myCar().m));
   if(ta.meEl){ta.meEl.querySelector('.gh-car').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
-    const v=Number.isFinite(ta.speed)?ta.speed:0;if(v<(ta.meV||0)-4){clearTimeout(ta.brakeT);ta.meEl.classList.add('brake');ta.brakeT=setTimeout(()=>ta.meEl&&ta.meEl.classList.remove('brake'),900)}if(ta.state==='running'&&(ta.meV||0)<3&&v>=8){const el=ta.meEl;el.classList.add('arranca');setTimeout(()=>el.classList.remove('arranca'),2200)}ta.meV=v;ta.meEl.classList.toggle('run',v>=3);ta.meEl.classList.toggle('secreto',myCar().m>=SEC)}
+    carFx(ta.meFx||(ta.meFx={}),ta.meEl,Number.isFinite(ta.speed)?ta.speed:0,Date.now()/1000,ta.state==='running');ta.meEl.classList.toggle('secreto',myCar().m>=SEC)}
   const mx=ta.maxSpeed||0;
   if(mx>0){const a=gAng(mx),[x0,y0]=gPt(103,a,SPD_C,SPD_C),[xl,yl]=gPt(115,a+3,SPD_C,SPD_C),[xr,yr]=gPt(115,a-3,SPD_C,SPD_C);$('#gMaxMark').setAttribute('points',`${x0.toFixed(1)},${y0.toFixed(1)} ${xl.toFixed(1)},${yl.toFixed(1)} ${xr.toFixed(1)},${yr.toFixed(1)}`)}else $('#gMaxMark').setAttribute('points','0,0 0,0 0,0');
   $('#gMax').textContent=mx>0?`MAX ${Math.round(mx)}`:'MAX --';
@@ -1986,6 +1986,15 @@ function trackAt(tr,t){ // posição, rumo, velocidade e limite gravado no segun
   let lo=0,hi=n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(tr[m][2]<=t)lo=m;else hi=m}
   const a=tr[lo],b=tr[hi],f=(t-a[2])/((b[2]-a[2])||1);return {lat:a[0]+f*(b[0]-a[0]),lon:a[1]+f*(b[1]-a[1]),i:hi};
 }
+// 4.42.0: os mesmos efeitos de movimento no seu carro, nos fantasmas e no replay: trepidação, chama da arrancada e luz de freio.
+// Arranca quem estava parado e passou de 8 km/h; freia quem perdeu mais de 4 km/h em um segundo (t em segundos).
+function carFx(o,el,v,t,correndo=true){
+  if(!correndo)v=0;
+  if(v<3)o.parado=true;else if(v>=8&&o.parado!==false){o.parado=false;el.classList.add('arranca');clearTimeout(o.at);o.at=setTimeout(()=>el.classList.remove('arranca'),2200)}
+  if(o.t===undefined||t<o.t){o.v=v;o.t=t}
+  else if(t-o.t>=1){if(v<o.v-4){el.classList.add('brake');clearTimeout(o.bt);o.bt=setTimeout(()=>el.classList.remove('brake'),900)}o.v=v;o.t=t}
+  el.classList.toggle('run',v>=3);
+}
 function ghostState(tr,t){
   const p=trackAt(tr,t),a=trackAt(tr,Math.max(0,t-3)),b=trackAt(tr,t+3),end=tr[tr.length-1][2],dt=Math.min(end,t+3)-Math.max(0,t-3),d=haversine(a,b);
   return {...p,kmh:p.end||dt<=0?0:d/dt*3.6,head:d>3?bearing(a,b):null,lim:tr[p.i][3]||0};
@@ -2069,7 +2078,8 @@ function ghostTick(){
     if(!ta.map)return;
     if(!g.mk)ghostMarker(g,rank);
     g.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)g.el.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;
-    g.el.classList.toggle('done',g.done);window.GFCars.boost(g.el,g.done?NaN:s.kmh,g.color);
+    g.el.classList.toggle('done',g.done);const anda=ta.state==='running'&&!g.done;window.GFCars.boost(g.el,anda?s.kmh:NaN,g.color);
+    carFx(g.fx&&g.fx.el===g.el?g.fx:(g.fx={el:g.el}),g.el,s.kmh,t,anda);
     ghostTrail(g,s);
   });
   if(ta.map){orderTrails();placeGhostLabels()}
@@ -2213,7 +2223,7 @@ function rpFrame(now){
 function rpSeek(t){if(!RP.el)return;RP.t=Math.max(0,Math.min(RP.total,t));rpDraw()}
 function rpDraw(){
   if(!RP.map)return;const t=RP.t,tr=RP.track;let me=null;
-  for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);window.GFCars.boost(c.d,s.kmh,c.d.style.getPropertyValue('--gc'));if(c.main)me=s}
+  for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);window.GFCars.boost(c.d,s.kmh,c.d.style.getPropertyValue('--gc'));carFx(c.fx||(c.fx={}),c.d,s.kmh,t);if(c.main)me=s}
   if(!me)return;
   const k=me.end?tr.length:me.i,pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push([me.lat,me.lon]);
   const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}

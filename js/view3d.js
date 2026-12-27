@@ -625,7 +625,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const sd=noite?0:.12; // de dia a sombra cai para um lado, como o sol; à noite fica embaixo
       oval(-sd,sd,.62,.34,'rgba(0,0,0,.2)');oval(-sd*.6,sd*.6,.52,.26,'rgba(0,0,0,.28)');
       g.globalCompositeOperation='lighter';
-      const freio=cls.contains('brake'),feito=cls.contains('done'),correndo=!feito&&!transito&&(cls.contains('run')||r.corre)&&!(r.meu&&!(state().speed>=3)); // o seu carro parado não solta chama
+      const freio=cls.contains('brake'),feito=cls.contains('done'),fogo=!feito&&!transito&&(cls.contains('boost')||cls.contains('arranca')); // como no desenho de cima: só na arrancada e no impulso
       if(!transito){const cor=r.gc||(r.gc=getComputedStyle(sc).getPropertyValue('--gc').trim()||'#38d6ff');const c=P(0,0),q=P(0,.6),px=Math.max(3,Math.min(r.tam*1.1,Math.hypot(q.x-c.x,q.y-c.y)*1.25)),gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,px),hex=/^#[0-9a-f]{6}$/i.test(cor);
         gr.addColorStop(0,cor);gr.addColorStop(.45,hex?cor+'99':cor);gr.addColorStop(1,hex?cor+'00':'rgba(0,0,0,0)');g.save();g.translate(c.x,c.y);g.scale(1,Math.max(.45,Math.cos(m.getPitch()*Math.PI/180)));g.translate(-c.x,-c.y);
         g.globalAlpha=noite?.5:.28;g.fillStyle=gr;g.fillRect(c.x-px,c.y-px,px*2,px*2);g.restore()}
@@ -636,7 +636,8 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       }
       if(noite||freio)for(const l of [-.17,.17])halo(-.5,l,freio?.42:.2,'255,40,30',freio?.95:.6);
       for(const [lado,l] of [['turn-l',-.24],['turn-r',.24]])if(cls.contains(lado)){anima=true;if(pisca){halo(.42,l,.22,'255,176,0',.95);halo(-.46,l,.22,'255,176,0',.95)}}
-      if(correndo){anima=true;for(const l of [-.13,.13]){const c=.34*treme;poli([[-.5,l-.07],[-.5-c,l],[-.5,l+.07]],'rgba(255,110,20,.85)');poli([[-.5,l-.035],[-.5-c*.6,l],[-.5,l+.035]],'rgba(255,235,150,.95)')}halo(-.62,0,.36,'255,130,30',.45)}
+      if(fogo){anima=true;const pos=window.GFCars.escapes(r.id?+r.id[1].slice(1):0)[0],meia=pos.length<2?.09:pos.length<3?.07:pos.length<4?.055:.04,c=.34*treme; // uma chama por escapamento
+        for(const p of pos){const l=p*.22;poli([[-.5,l-meia],[-.5-c,l],[-.5,l+meia]],'rgba(255,110,20,.85)');poli([[-.5,l-meia/2],[-.5-c*.6,l],[-.5,l+meia/2]],'rgba(255,235,150,.95)')}halo(-.62,0,.36,'255,130,30',.45)}
       g.globalCompositeOperation='source-over';
     }
     return anima;
@@ -828,7 +829,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const car=r.box.querySelector('.gh-car'),svg=car&&car.querySelector('svg'),img=svg&&svg.querySelector(':scope>image:not(.gc-fire)');
     r.moeda=r.box.querySelector('.coin');
     if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
-    r.sc=sc;r.meu=!!sc&&sc.classList.contains('me');r.corre=!!document.querySelector('#timeAttack[data-state="running"]')&&!r.meu;r.gc=null;
+    r.sc=sc;r.meu=!!sc&&sc.classList.contains('me');r.gc=null;
     if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.id=href.match(/cars\/([rt]\d+)-(\d)/);r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
     const turn=car.style.transform||'';r.alt=+svg.getAttribute('height');
     if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.esc=0}
