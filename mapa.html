@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self' https://tiles.openfreemap.org wss://dhtnoavslucsexzhnsud.supabase.co data: blob: https://overpass-api.de https://overpass.private.coffee https://tile.openstreetmap.org; media-src 'self' blob: data: https://relay.rainwave.cc; worker-src 'self'; manifest-src 'self'; object-src 'self' blob: data:; frame-src 'self' blob: data: https://www.youtube-nocookie.com; base-uri 'none'; form-action 'self'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Mapa da Garagem</title>
+<script src="js/theme-boot.js?v=4.32.0"></script>
+<link rel="stylesheet" href="css/vendor/leaflet.css?v=1.9.4">
+<link rel="stylesheet" href="css/vendor/maplibre-gl.css?v=5.24.2">
+<link rel="stylesheet" href="css/cars.css?v=4.32.0">
+<link rel="stylesheet" href="css/app.css?v=4.32.0">
+<link rel="stylesheet" href="css/inicio-mapa.css?v=4.32.0">
+</head>
+<body class="mapa-embed">
+<div class="card home-map" id="homeMapCard">
+    <div class="cardhead"><h3>Mapa</h3><button class="btn small" type="button" id="homeMapFull">Tela cheia</button></div>
+    <div class="home-map-box"><div id="homeMap" aria-label="Mapa para consulta"></div></div>
+    <div class="home-map-bar"><button class="btn small" type="button" id="homeMapMe">Minha posição</button><button class="btn small" type="button" id="homeMap3d">3D</button><button class="btn small" type="button" id="homeMapIn" aria-label="Aproximar">+</button><button class="btn small" type="button" id="homeMapOut" aria-label="Afastar">−</button></div>
+    <div class="home-map-foot"><span id="homeMapMsg" role="status"></span><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap · OpenFreeMap · Overture</a></div>
+  </div>
+<script src="js/vendor/leaflet.js?v=1.9.4"></script>
+<script src="js/vendor/maplibre-gl-csp.js?v=5.24.2"></script>
+<script src="js/vendor/leaflet-maplibre-gl.js?v=0.1.4"></script>
+<script src="js/mapstyle.js?v=4.32.0"></script>
+<script src="js/vendor/earcut.js?v=3.3.0"></script>
+<script src="js/cidade.js?v=4.32.0"></script>
+<script src="js/cars.js?v=4.32.0"></script>
+<script src="js/view3d.js?v=4.32.0"></script>
+<script src="js/mapa-embed.js?v=4.32.0"></script>
+<script src="js/inicio-mapa.js?v=4.32.0"></script>
+<script src="js/mapa-embed-tela.js?v=4.32.0"></script>
+</body>
+</html>
