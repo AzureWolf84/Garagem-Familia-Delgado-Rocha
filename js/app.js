@@ -2851,17 +2851,18 @@ function spendTol(x){
 
 // --- carro do motorista ---
 const carOk=c=>{const i=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;return {m:i(c&&c.m,CARS.length),c:i(c&&c.c,CAR_COLORS.length)}};
-// --- 4.26.0: loja. As moedas de cada tempo salvo vão para a carteira (data.shop, entra no backup); os exóticos são comprados com elas.
+// --- 4.26.0: loja. As moedas de cada tempo salvo vão para a carteira (data.shop, entra no backup); os carros são comprados com elas.
+// 4.36.0: todos começam bloqueados, menos o Kart, que é sempre livre e não se vende
 // 4.27.0: multas. Acabou a barra e as moedas da corrida: multa (art. 218 do CTB; 1 moeda = R$ 1). Em aberto, bloqueia recursos;
 // sem saldo, dá para vender carros (menos o Kart) a 70% e recomprar pelo preço cheio
-const KART=9,CLASSICO=[600,300,350,400,500,600,450,500,550,0],PRECO=i=>i<EXO?CLASSICO[i]:(i-EXO+1)*500,REVENDA=i=>Math.round(PRECO(i)*.7);
+const KART=9,CLASSICO=[600,300,350,400,500,600,450,500,550,0],PRECO=i=>i<EXO?CLASSICO[i]:(i-EXO+1)*850,REVENDA=i=>Math.round(PRECO(i)*.7);
 const GRAV={media:{n:'Média',v:130,p:4,f:'até 20% acima'},grave:{n:'Grave',v:195,p:5,f:'de 20% a 50% acima'},grav:{n:'Gravíssima (3x)',v:880,p:7,f:'mais de 50% acima'}},DIA=864e5;
 const inteiros=(a,min,max)=>[...new Set((Array.isArray(a)?a:[]).filter(i=>Number.isInteger(i)&&i>=min&&i<max))];
 function sanitizeShop(x){x=x&&typeof x==='object'?x:{};const n=Number(x.saldo),m=(Array.isArray(x.multas)?x.multas:[]).filter(m=>m&&GRAV[m.g]&&typeof m.id==='string'&&Number.isFinite(m.at)).slice(-200)
   .map(m=>({id:m.id,at:m.at,g:m.g,vel:Math.round(Number(m.vel)||0),lim:Math.round(Number(m.lim)||0),adv:!!m.adv,pago:Number(m.pago)||0}));
-  return {saldo:Number.isFinite(n)&&n>0?Math.floor(n):0,carros:inteiros(x.carros,EXO,CARS.length),vendidos:inteiros(x.vendidos,0,KART),multas:m}}
+  return {saldo:Number.isFinite(n)&&n>0?Math.floor(n):0,carros:inteiros(x.carros,0,CARS.length).filter(i=>i!==KART),multas:m}}
 const shop=()=>sanitizeShop(data.shop);
-const carLivre=(i,s=shop())=>i<EXO?!s.vendidos.includes(i):s.carros.includes(i);
+const carLivre=(i,s=shop())=>i===KART||s.carros.includes(i);
 function shopCredit(n){const s=shop();s.saldo+=Math.max(0,Math.floor(Number(n)||0));data.shop=s}
 const moedas=n=>n.toLocaleString('pt-BR');
 const abertas=(s=shop())=>s.multas.filter(m=>!m.adv&&!m.pago);
@@ -2900,7 +2901,7 @@ async function shopBuy(i,depois){
   const nome=CARS[i][0],preco=PRECO(i),falta=preco-shop().saldo;
   if(falta>0){notify(`${nome} custa ${moedas(preco)} moedas. Faltam ${moedas(falta)}.`);return}
   if(!await askConfirm(`Comprar ${nome} por ${moedas(preco)} moedas? Sobram ${moedas(-falta)}.`))return;
-  const s=shop();if(carLivre(i,s)||s.saldo<preco)return;s.saldo-=preco;if(i<EXO)s.vendidos=s.vendidos.filter(x=>x!==i);else s.carros.push(i);data.shop=s;
+  const s=shop();if(carLivre(i,s)||s.saldo<preco)return;s.saldo-=preco;s.carros.push(i);data.shop=s;
   if(persist('Carro comprado',`${nome} · ${preco} moedas`))depois();
 }
 function openFines(){
@@ -2919,10 +2920,10 @@ async function onFineClick(e){
   if(p){const m=abertas(s).find(m=>m.id===p.dataset.multaPagar);if(!m)return;const q=valorMulta(m);if(s.saldo<q){notify(`Faltam ${moedas(q-s.saldo)} moedas. Venda um veículo.`);return}
     s.saldo-=q;m.pago=Date.now();data.shop=s;persist('Multa paga',`${q} moedas`);if(!multaAberta())notify('Multas quitadas. Tudo liberado.')}
   else{const i=Number(v.dataset.vender);if(i===KART||!carLivre(i,s))return;if(!await askConfirm(`Vender ${CARS[i][0]} por ${moedas(REVENDA(i))} moedas? Para tê-lo de volta, custa ${moedas(PRECO(i))}.`))return;
-    const t=shop();if(!carLivre(i,t))return;t.saldo+=REVENDA(i);if(i<EXO)t.vendidos.push(i);else t.carros=t.carros.filter(x=>x!==i);data.shop=t;persist('Carro vendido',`${CARS[i][0]} · ${REVENDA(i)} moedas`);drawMyCar();updateGauge()}
+    const t=shop();if(!carLivre(i,t))return;t.saldo+=REVENDA(i);t.carros=t.carros.filter(x=>x!==i);data.shop=t;persist('Carro vendido',`${CARS[i][0]} · ${REVENDA(i)} moedas`);drawMyCar();updateGauge()}
   taOptionsUi();openFines();
 }
-function prefCar(){try{const c=carOk(JSON.parse(localStorage.getItem(CAR_KEY)));return carLivre(c.m)?c:{m:carLivre(0)?0:KART,c:c.c}}catch(e){return carOk(null)}}
+function prefCar(){try{const c=carOk(JSON.parse(localStorage.getItem(CAR_KEY)));return carLivre(c.m)?c:{m:KART,c:c.c}}catch(e){return {m:KART,c:0}}}
 const myCar=()=>ta.champ?ta.champ.car:prefCar();
 const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(c.m,c.c)}</svg>`;
 const tfSvg=(look,w,h)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(look.m,look.c,'t')}</svg>`; // trânsito: veículos de passeio
