@@ -155,7 +155,21 @@ function pintado(modelo,cor){
   return null;
 }
 // resolução do mapa: começa abaixo da máxima do aparelho e se ajusta sozinha conforme os quadros que o aparelho entrega
-const PR0=()=>Math.min(window.devicePixelRatio||1,1.75),PRMIN=1.25;
+// 4.32.0: câmeras rentes ao chão (atrás e pista) pintam muito mais pixels: teto menor nelas
+const PR0=cam=>Math.min(window.devicePixelRatio||1,cam==='atras'||cam==='pista'?1.5:1.75),PRMIN=1;
+// decide a cada janela de medida: baixa depressa quando falta quadro, devolve devagar quando sobra
+function ajustePr(media,pr,teto,nivel,hd,bons){
+  if(pr>teto)return {pr:teto,nivel,bons:0};
+  if(media>.0185&&(pr>PRMIN||nivel>0)){ // menos de 54 quadros: primeiro sai cenário, alternando com a resolução
+    if(nivel===2||nivel===1&&pr<=PRMIN+.25)return {pr,nivel:nivel-1,bons:0};
+    return {pr:Math.max(PRMIN,pr-(media>.025?.5:.25)),nivel,bons:0};
+  }
+  if(media<.0172&&(pr<teto||hd&&nivel<2)){ // folga por 8 janelas seguidas: devolve, na ordem contrária
+    if(++bons<8)return {pr,nivel,bons};
+    return pr<teto?{pr:Math.min(teto,pr+.25),nivel,bons:0}:{pr,nivel:nivel+1,bons:0};
+  }
+  return {pr,nivel,bons:0};
+}
 // céu acima do horizonte (aparece nas câmeras baixas)
 const ceu=n=>n?'linear-gradient(#030816,#0d1b3d 35%,#27406e 55%)':'linear-gradient(#5aa9ee,#a9d6fb 30%,#e4f2ff 55%)';
 const GESTOS=['dragPan','touchZoomRotate','touchPitch'],NUNCA=['dragRotate','scrollZoom','boxZoom','keyboard','doubleClickZoom'];
@@ -864,20 +878,15 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   }
   function ritmo(now,dt){
     if(movendo){soma+=dt;quadros++}
-    if(now-medeEm<2000)return;
+    if(now-medeEm<900)return;
     const s=state();
     if(s.fps){
       if(!medidor){medidor=document.createElement('div');medidor.className='ta-fps';el.appendChild(medidor)}
       medidor.textContent=`${movendo?Math.round(quadros/Math.max(.001,soma)):'parado'}${movendo?' fps':''} · ${Math.round(desenhos*1000/(now-medeEm))} desenhos/s · ${pr}x${hdOn?' · cenário '+cid.nivel:''}`;
     }else if(medidor){medidor.remove();medidor=null}
-    // menos de 50 quadros em movimento: baixa a resolução; folga seguida: devolve
-    if(quadros>6&&soma>.8){
-      const media=soma/quadros;
-      // primeiro sai cenário (árvores longe, depois todas), alternando com a resolução; a volta é na ordem contrária e mais devagar
-      const nv=hdOn?cid.nivel:0;
-      if(media>.0205&&(pr>PRMIN||nv>0)){if(nv===2||(nv===1&&pr<=PRMIN+.25))cid.nivel=nv-1;else{pr=Math.max(PRMIN,pr-.25);m.setPixelRatio(pr)}bons=0}
-      else if(media<.0172&&(pr<PR0()||hdOn&&nv<2)){if(++bons>=4){if(pr<PR0()){pr=Math.min(PR0(),pr+.25);m.setPixelRatio(pr)}else cid.nivel=nv+1;bons=0}}
-      else bons=0;
+    if(quadros>6&&soma>.4){
+      const nv=hdOn?cid.nivel:0,r=ajustePr(soma/quadros,pr,PR0(s.cam),nv,hdOn,bons);
+      if(r.pr!==pr){pr=r.pr;m.setPixelRatio(pr)}if(hdOn&&r.nivel!==nv)cid.nivel=r.nivel;bons=r.bons;
     }
     soma=quadros=desenhos=0;medeEm=now;
   }
