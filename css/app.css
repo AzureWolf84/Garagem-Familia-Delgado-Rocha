@@ -993,8 +993,8 @@ html.ta-open,html.ta-open body{overflow:hidden}
 .ta-opt-grid>#taCarBtn:has(+#taPistaBtn[hidden]){grid-column:1/-1}
 .ta[data-map="on"] .ta-opt-grid>#taCarBtn,.ta[data-map="on"] .ta-opt-grid>#taPistaBtn{grid-column:auto}
 #timeAttack .ta-switch:disabled{opacity:.6}
-.car-models{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.car-models button{display:grid;justify-items:center;gap:4px;padding:8px 4px;border:2px solid var(--line-strong);border-radius:12px;background:#1a2636;color:#eaf6ff;font-size:12px;font-weight:700}
+.car-models{display:flex;flex-wrap:wrap-reverse;gap:8px}
+.car-models button{flex:0 0 calc((100% - 16px)/3);min-width:0;display:grid;justify-items:center;gap:4px;padding:8px 4px;border:2px solid var(--line-strong);border-radius:12px;background:#1a2636;color:#eaf6ff;font-size:12px;font-weight:700}
 .car-models button[aria-pressed="true"]{border-color:#38d6ff;box-shadow:0 0 0 2px #38d6ff}
 .car-colors{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;margin-top:12px}
 .car-colors button{aspect-ratio:1;min-height:0;padding:0;border:2px solid #8a97a8;border-radius:50%;background:var(--gc)}

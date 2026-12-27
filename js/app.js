@@ -2862,6 +2862,8 @@ function sanitizeShop(x){x=x&&typeof x==='object'?x:{};const n=Number(x.saldo),m
   .map(m=>({id:m.id,at:m.at,g:m.g,vel:Math.round(Number(m.vel)||0),lim:Math.round(Number(m.lim)||0),adv:!!m.adv,pago:Number(m.pago)||0}));
   return {saldo:Number.isFinite(n)&&n>0?Math.floor(n):0,carros:inteiros(x.carros,0,CARS.length).filter(i=>i!==KART),multas:m}}
 const shop=()=>sanitizeShop(data.shop);
+// na loja e na venda, do mais barato ao mais caro: o CSS empilha de baixo para cima (o Kart fica embaixo)
+const porPreco=()=>CARS.map((_,i)=>i).sort((a,b)=>PRECO(a)-PRECO(b));
 const carLivre=(i,s=shop())=>i===KART||s.carros.includes(i);
 function shopCredit(n){const s=shop();s.saldo+=Math.max(0,Math.floor(Number(n)||0));data.shop=s}
 const moedas=n=>n.toLocaleString('pt-BR');
@@ -2907,7 +2909,7 @@ async function shopBuy(i,depois){
 function openFines(){
   if(ta.state!=='idle')return;const s=shop(),ab=abertas(s),total=devido(s),b=$('#taBoardSheet'),data_=t=>new Date(t).toLocaleDateString('pt-BR');
   const li=m=>`<li class="multa${m.adv||m.pago?' quitada':''}"><div><strong>${m.adv?'Advertência':'Multa '+GRAV[m.g].n}</strong><small>${data_(m.at)} · ${m.vel} km/h em via de ${m.lim} · ${GRAV[m.g].f} · ${GRAV[m.g].p} pontos</small></div>${m.adv?'<em>sem cobrança</em>':m.pago?`<em>paga em ${data_(m.pago)}</em>`:`<button type="button" class="btn small primary" data-multa-pagar="${esc(m.id)}">Pagar ${moedas(valorMulta(m))}</button>`}</li>`;
-  const vende=ab.length&&s.saldo<total?CARS.map((c,i)=>i).filter(i=>i!==KART&&carLivre(i,s)):[];
+  const vende=ab.length&&s.saldo<total?porPreco().filter(i=>i!==KART&&carLivre(i,s)):[];
   b.innerHTML=`<div class="sheet mu-sheet"><h2>Multas</h2><p class="lp-note">Carteira: <b>${moedas(s.saldo)}</b> moedas${ab.length?` · a pagar: <b>${moedas(total)}</b> (com 20% de desconto até 30 dias)`:' · nada em aberto'}</p>
     <ul class="multas">${[...s.multas].reverse().slice(0,20).map(li).join('')||'<li class="quitada">Nenhuma multa.</li>'}</ul>
     ${vende.length?`<h3 class="car-h">Vender veículo (70% do preço)</h3><div class="car-models">${vende.map(i=>`<button type="button" data-vender="${i}">${carSvg({m:i,c:prefCar().c},40,72)}<span>${CARS[i][0]}</span><em class="car-preco">+ ${moedas(REVENDA(i))}</em></button>`).join('')}</div>`:''}
@@ -2935,7 +2937,7 @@ function drawMyCar(){
   ta.mapMe=L.marker(at||[0,0],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:5000}).addTo(ta.map);ta.meEl=el;
 }
 const carPicker=c=>{const b=(x,i)=>`<button type="button" data-car-m="${i}"${carLivre(i)?'':' data-preco="'+PRECO(i)+'"'} aria-pressed="${i===c.m}" style="--gc:${carColor({m:i,c:c.c})}">${carSvg({m:i,c:c.c},40,72)}<span>${x[0]}</span>${carLivre(i)?'':`<em class="car-preco">🔒 ${PRECO(i).toLocaleString('pt-BR')}</em>`}</button>`;
-  return `<div class="car-pick" data-m="${c.m}" data-c="${c.c}"><h3 class="car-h">Exóticos <small class="car-saldo">Carteira: ${shop().saldo.toLocaleString('pt-BR')} moedas</small></h3><div class="car-models" role="group" aria-label="Modelos exóticos">${CARS.map(b).slice(EXO).join('')}</div><h3 class="car-h">Clássicos da garagem</h3><div class="car-models" role="group" aria-label="Modelos com cor à escolha">${CARS.map(b).slice(0,EXO).join('')}</div><div class="car-colors" role="group" aria-label="Cor" ${c.m>=EXO?'hidden':''}>${CAR_COLORS.map((x,i)=>`<button type="button" data-car-c="${i}" aria-pressed="${i===c.c}" aria-label="${x[0]}" style="--gc:${x[1]}"></button>`).join('')}</div></div>`}
+  return `<div class="car-pick" data-m="${c.m}" data-c="${c.c}"><h3 class="car-h">Exóticos <small class="car-saldo">Carteira: ${shop().saldo.toLocaleString('pt-BR')} moedas</small></h3><div class="car-models" role="group" aria-label="Modelos exóticos">${porPreco().filter(i=>i>=EXO).map(i=>b(CARS[i],i)).join('')}</div><h3 class="car-h">Clássicos da garagem</h3><div class="car-models" role="group" aria-label="Modelos com cor à escolha">${porPreco().filter(i=>i<EXO).map(i=>b(CARS[i],i)).join('')}</div><div class="car-colors" role="group" aria-label="Cor" ${c.m>=EXO?'hidden':''}>${CAR_COLORS.map((x,i)=>`<button type="button" data-car-c="${i}" aria-pressed="${i===c.c}" aria-label="${x[0]}" style="--gc:${x[1]}"></button>`).join('')}</div></div>`}
 function onCarPick(e){ // devolve a nova escolha, ou null se o toque não foi no seletor
   const b=e.target.closest('[data-car-m],[data-car-c]'),box=b&&b.closest('.car-pick');if(!box)return null;
   if(b.dataset.preco){ // bloqueado: oferece a compra e, comprado, já escolhe
