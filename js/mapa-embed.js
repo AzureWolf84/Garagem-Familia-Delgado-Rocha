@@ -1,2 +1,2 @@
-// 4.41.1: página só com o mapa, usada na tela principal do Azure Den. As bibliotecas já vêm no HTML.
+// 4.42.0: página só com o mapa, usada na tela principal do Azure Den. As bibliotecas já vêm no HTML.
 window.GFLoadMap=()=>Promise.resolve();

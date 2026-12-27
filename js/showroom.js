@@ -1,27 +1,30 @@
 // 4.41.0: garagem (pátio com todos os carros e visão de vários ângulos), posição dos botões do cronômetro e
 // retrospectiva do mês em imagem. Carregado antes de app.js, que chama ligar() (app.js é um bloco fechado).
 window.GFShow={ligar(A){'use strict';
-const {$,esc,notify,CARS,EXO,KART,CAR_COLORS,carColor,carSvg,PRECO,REVENDA,carLivre,shopBuy,shop,prefCar,escolherCarro,money,isoDate,ymOf,PAGE_RENDER}=A;
+const {$,esc,notify,CARS,EXO,KART,CAR_COLORS,carColor,carSvg,PRECO,REVENDA,carLivre,shopBuy,shop,prefCar,escolherCarro,money,isoDate,ymOf,PAGE_RENDER,visivel,temSelo,openFines,SEC,chaves}=A;
 const ta=A.ta,moedas=n=>Math.round(n).toLocaleString('pt-BR');
 const tela=()=>$('#timeAttack').hidden?document.body:$('#taStage');
 // com a tela do cronômetro girada por CSS, o arrasto na tela precisa virar arrasto "de dentro" dela
 function local(el,dx,dy){const s=el.closest('.ta-stage');if(s&&s.classList.contains('ta-rot-cw'))return [dy,-dx];if(s&&s.classList.contains('ta-rot-ccw'))return [-dy,dx];return [dx,dy]}
 
 // ---------- garagem ----------
-const ATLAS=new Set([0,1,2,3,4,5,6,7,8,9]); // modelos com as vistas de todos os ângulos (cars/v/r*.webp)
+const ATLAS=new Set([...Array(25).keys()]); // modelos com as vistas de todos os ângulos (cars/v/r*.webp)
 const GIRO=[0,1,2,3,5,6,7,8],TRASEIRA_BAIXA=4; // quadros do atlas em ordem de giro; o 4 é a traseira vista de baixo
 const imagem=(m,c)=>`cars/r${m}-${m>=EXO?0:c}.webp`;
 let patio=null,sel=null;
 function vaga(m){
   const livre=carLivre(m),cor=prefCar().c;
-  return `<button type="button" class="gs-vaga${m===sel?' sel':''}" data-gs="vaga" data-m="${m}" style="--gc:${carColor({m,c:cor})}"><img src="${imagem(m,cor)}" alt="" loading="lazy" draggable="false"><span>${esc(CARS[m][0])}</span><em>${m===prefCar().m?'em uso':livre?'na garagem':'🔒 '+moedas(PRECO(m))}</em></button>`;
+  return `<button type="button" class="gs-vaga${m===sel?' sel':''}" data-gs="vaga" data-m="${m}" style="--gc:${carColor({m,c:cor})}"><img src="${imagem(m,cor)}" alt="" loading="lazy" draggable="false"><span>${esc(CARS[m][0])}</span><em>${m===prefCar().m?'em uso':livre?(m>=SEC&&!temSelo()?'🔒 sem selo':'na garagem'):'🔒 '+moedas(PRECO(m))}</em></button>`;
 }
-function ordem(){return CARS.map((_,i)=>i).sort((a,b)=>PRECO(a)-PRECO(b))}
+function ordem(){return CARS.map((_,i)=>i).filter(i=>visivel(i)).sort((a,b)=>PRECO(a)-PRECO(b))}
 function pintaPatio(){
-  if(!patio)return;const n=CARS.map((_,i)=>i).filter(i=>carLivre(i)).length;
-  patio.querySelector('.gs-saldo').textContent=`${n} de ${CARS.length} carros · ${moedas(shop().saldo)} moedas`;
+  if(!patio)return;const n=ordem().filter(i=>carLivre(i)).length;
+  patio.querySelector('.gs-saldo').textContent=`${n} de ${ordem().length} carros · ${moedas(shop().saldo)} moedas`;
+  const k=chaves(),tem=temSelo();
+  patio.querySelector('.gs-chaves').innerHTML=`<button type="button" class="btn small" data-gs="selo">${tem?'✅ Bom Condutor':'⛔ Selo perdido'}</button><i class="chave-anim" aria-hidden="true"></i><b>${k.total} de 134 chaves</b><span>campeonatos ${k.camp}/4 · mapa ${k.mapa}/50 · pistas ${k.corrida}/30 · viagens ${k.viagem}/25 · rotas ${k.rota}/25</span>`;
+  const sec=ordem().filter(i=>i>=SEC);patio.querySelectorAll('.gs-secretos').forEach(e=>e.hidden=!sec.length);patio.querySelector('[data-gs-ala="s"]').innerHTML=sec.map(vaga).join('');
   patio.querySelector('[data-gs-ala="c"]').innerHTML=ordem().filter(i=>i<EXO).map(vaga).join('');
-  patio.querySelector('[data-gs-ala="e"]').innerHTML=ordem().filter(i=>i>=EXO).map(vaga).join('');
+  patio.querySelector('[data-gs-ala="e"]').innerHTML=ordem().filter(i=>i>=EXO&&i<SEC).map(vaga).join('');
   patio.querySelector('.gs-nome').textContent=CARS[sel][0];
 }
 function abrirPatio(){
@@ -29,7 +32,7 @@ function abrirPatio(){
   const d=patio=document.createElement('div');d.className='gs';d.setAttribute('role','dialog');d.setAttribute('aria-label','Garagem');
   d.innerHTML=`<header class="gs-topo"><strong>Garagem</strong><span class="gs-saldo"></span><button type="button" class="btn small" data-gs="sair">Sair</button></header>
 <div class="gs-rolo"><div class="gs-parede" aria-hidden="true"><div class="gs-luzes"><i></i><i></i><i></i></div><div class="gs-letreiro">DELGADO ROCHA<small>garagem da família</small></div><div class="gs-ferramentas">🔧 🔩 🪛 🧰 ⛽ 🪜</div><div class="gs-pneus"><i></i><i></i><i></i></div><div class="gs-porta"></div><div class="gs-elevador"><i></i><i></i></div></div>
-<div class="gs-piso"><h3>Clássicos</h3><div class="gs-ala" data-gs-ala="c"></div><div class="gs-faixa" aria-hidden="true"></div><h3>Exóticos</h3><div class="gs-ala" data-gs-ala="e"></div></div></div>
+<div class="gs-piso"><div class="gs-chaves"></div><h3 class="gs-secretos">Secretos</h3><div class="gs-ala gs-secretos" data-gs-ala="s"></div><h3>Clássicos</h3><div class="gs-ala" data-gs-ala="c"></div><div class="gs-faixa" aria-hidden="true"></div><h3>Exóticos</h3><div class="gs-ala" data-gs-ala="e"></div></div></div>
 <footer class="gs-barra"><b class="gs-nome"></b><button type="button" class="btn primary" data-gs="detalhes">Ver detalhes do veículo</button></footer>`;
   tela().appendChild(d);pintaPatio();
 }
@@ -51,9 +54,9 @@ async function desenhaCarro(){
 function gira(n){if(!det)return;det.baixa=false;det.i=(det.i+n+GIRO.length)%GIRO.length;desenhaCarro()}
 function ficha(){
   const d=det,m=d.m,livre=carLivre(m),emUso=prefCar().m===m&&(m>=EXO||prefCar().c===d.c);
-  d.el.querySelector('.gs-ficha').innerHTML=`<dl><div><dt>Linha</dt><dd>${m>=EXO?'Exótico':'Clássico'}</dd></div><div><dt>Situação</dt><dd>${m===KART?'Sempre liberado':livre?'Na sua garagem':'Bloqueado'}</dd></div><div><dt>Preço</dt><dd>${m===KART?'—':moedas(PRECO(m))+' moedas'}</dd></div><div><dt>Revenda</dt><dd>${m===KART?'Não se vende':moedas(REVENDA(m))+' moedas'}</dd></div></dl>
+  d.el.querySelector('.gs-ficha').innerHTML=`<dl><div><dt>Linha</dt><dd>${m>=SEC?'Secreto':m>=EXO?'Exótico':'Clássico'}</dd></div><div><dt>Situação</dt><dd>${m===KART?'Sempre liberado':livre?'Na sua garagem':'Bloqueado'}</dd></div><div><dt>Preço</dt><dd>${m===KART?'—':moedas(PRECO(m))+' moedas'}</dd></div><div><dt>Revenda</dt><dd>${m===KART||m>=SEC?'Não se vende':moedas(REVENDA(m))+' moedas'}</dd></div></dl>
 ${m<EXO?`<div class="gs-cores" role="group" aria-label="Cor">${CAR_COLORS.map((c,i)=>`<button type="button" data-gs="cor" data-c="${i}" aria-label="${c[0]}" aria-pressed="${i===d.c}" style="background:${c[1]}"></button>`).join('')}</div>`:''}
-<button type="button" class="btn primary" data-gs="${livre?'usar':'comprar'}" ${emUso?'disabled':''}>${emUso?'Em uso':livre?'Usar este carro':'Comprar por '+moedas(PRECO(m))}</button>`;
+<button type="button" class="btn primary" data-gs="${livre?'usar':'comprar'}" ${emUso||(m>=SEC&&!temSelo())?'disabled':''}>${m>=SEC&&!temSelo()?'Bloqueado: sem o selo Bom Condutor':emUso?'Em uso':livre?'Usar este carro':'Comprar por '+moedas(PRECO(m))}</button>`;
 }
 function abrirDetalhes(m){
   fecharDetalhes();
@@ -76,6 +79,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-gs]');if(!b)return;const k=b.dataset.gs;
   if(k==='abrir')abrirPatio();
   else if(k==='sair'){fecharDetalhes();fecharPatio()}
+  else if(k==='selo'){if($('#timeAttack').hidden)notify('Abra o cronômetro para ver o selo e as multas.');else{fecharDetalhes();fecharPatio();openFines()}}
   else if(k==='vaga'){sel=Number(b.dataset.m);patio.querySelectorAll('.gs-vaga').forEach(x=>x.classList.toggle('sel',x===b));patio.querySelector('.gs-nome').textContent=CARS[sel][0]}
   else if(k==='detalhes')abrirDetalhes(sel);
   else if(k==='voltar'){fecharDetalhes();pintaPatio()}

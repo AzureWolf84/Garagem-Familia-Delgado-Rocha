@@ -490,7 +490,7 @@ const overAt=lim=>lim+.5;
 // campeonatos: cada um abre quando o anterior termina; o Bronze, quando uma pista tem 10 fantasmas
 const CUPS=[{id:'bronze',name:'Bronze',n:3},{id:'prata',name:'Prata',n:4},{id:'ouro',name:'Ouro',n:5},{id:'platina',name:'Platina',n:10}];
 const CUP_PTS=[10,8,7,6,5],CUP_PEN=2,CUP_GHOSTS=10,CAR_KEY='garagemTaCar';
-const {COLORS:CAR_COLORS,CARS,EXO,color:carColor,art:carArt}=window.GFCars; // desenhos em js/cars.js, os mesmos da página de quem assiste
+const {COLORS:CAR_COLORS,CARS,EXO,SEC,color:carColor,art:carArt}=window.GFCars; // desenhos em js/cars.js, os mesmos da página de quem assiste
 function cleanPlayer(x){return [...String(x||'').replace(/[\u0000-\u001f\u007f<>]/g,'').replace(/\s+/g,' ').trim().toUpperCase()].slice(0,10).join('').trim()}
 const byTime=(a,b)=>a.durationMs-b.durationMs||String(a.startAt).localeCompare(String(b.startAt)); // empate: vale quem fez primeiro
 // ordem do ranking: tempo acima do limite conta +2 s (só na ordem). Assim, com até 2 s de diferença, quem respeitou o limite fica na frente, e a ordem nunca fica circular.
@@ -1020,6 +1020,8 @@ function tfPass(c,at,lat,lon){ // compara o lado em que o carrinho está: à sua
 // as falas vêm gravadas no app (audio/tf), geradas com vozes abertas: não dependem das vozes instaladas no celular
 const TFV={buf:new Map(),stop:null};
 const tfClip=(lang,kind,i)=>`audio/tf/${lang}-${kind}-${i+1}.mp3`;
+// 4.42.0: gravações da família. Somam-se aos personagens, com 60% de chance: "calma" dentro do limite, "brava" acima dele
+const TF_FAM={calma:[['Caren',1],['Caleb',1],['Antelmo',1]],brava:[['Antelmo',1],['Antelmo',2],['Caleb',1],['Caren',1]]};
 function tfHush(){if(TFV.stop){try{TFV.stop()}catch(e){}}TFV.stop=null}
 async function tfPlay(url){
   tfHush();
@@ -1033,6 +1035,9 @@ async function tfPlay(url){
 }
 function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem atropela outra voz
   const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
+  if(ta.sound&&Math.random()<.6){const grupo=kind==='angry'?'brava':'calma';let fb=TF.bag[grupo];if(!fb||!fb.length)fb=TF.bag[grupo]=TF_FAM[grupo].map((x,i)=>i).sort(()=>Math.random()-.5);
+    const [nome,n]=TF_FAM[grupo][fb.pop()],bl=c.el.querySelector('.tf-say');bl.textContent=`🔊 ${nome}`;bl.classList.toggle('angry',kind==='angry');bl.hidden=false;setTimeout(()=>{bl.hidden=true},4500);
+    tfPlay(`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`);return}
   const who=c.who,key=who.id||who.lang,id=key+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=who[kind].map((x,i)=>i).sort(()=>Math.random()-.5);
   const i=bag.pop(),[text,pt]=who[kind][i],b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
   if(pt){const t=document.createElement('i');t.textContent=pt;b.appendChild(t)}
@@ -1163,6 +1168,60 @@ function coMake(ways,at){
     return {lat:p[0],lon:p[1],v,graus,mao:c.w.t.oneway==='yes',mk,born:Date.now()};
   }
 }
+// 4.42.0: chave no mapa. Uma por vez, numa rua à frente, a cada 2 a 5 km rodados; só se pega correndo e dentro do limite
+const KY={k:null,falta:null,visto:0,next:0},FALTA_KEY='garagemChaveFalta';
+const chSorteio=()=>2000+Math.random()*3000;
+function keyClear(){if(KY.k){KY.k.mk.remove();KY.k=null}}
+function keyTick(){
+  const fix=ta.lastFix,now=Date.now();
+  if(ta.state!=='running'){keyClear();return}
+  if(!fix||!ta.map)return;const c=shop().ch;if(c.m>=CH.MAPA||chTotal(c)>=CH.TOTAL){keyClear();return}
+  if(KY.falta===null){let n=NaN;try{n=Number(localStorage.getItem(FALTA_KEY))}catch(e){}KY.falta=n>0?Math.min(5000,n):chSorteio()}
+  const metros=(ta.gps&&ta.gps.meters)||0,andou=Math.max(0,metros-KY.visto);KY.visto=metros;
+  const at=[fix.lat,fix.lon],kmh=Number.isFinite(ta.speed)?ta.speed:0;
+  if(KY.k){
+    const d=tfDist(at[0],at[1],KY.k.lat,KY.k.lon),a=KY.ant||at;KY.ant=at;
+    if(d>700||now-KY.k.born>240000){keyClear();KY.falta=500;return}
+    const salto=tfDist(a[0],a[1],at[0],at[1]),passos=salto>150?1:Math.max(1,Math.ceil(salto/10));let perto=false;
+    for(let k=1;k<=passos&&!perto;k++){const f=salto>150?1:k/passos;perto=tfDist(a[0]+(at[0]-a[0])*f,a[1]+(at[1]-a[1])*f,KY.k.lat,KY.k.lon)<=25}
+    const lm=currentLimit();
+    if(perto&&!(lm&&kmh>overAt(lm.value))){
+      keyClear();KY.falta=chSorteio();const s=shop();if(s.ch.m>=CH.MAPA)return;s.ch.m++;data.shop=s;persist('Chave encontrada',`${chTotal(s.ch)} de ${CH.TOTAL}`);
+      window.GFChaves&&chUi.pega(chTotal(s.ch));if(chTotal(s.ch)===CH.TOTAL)chUi.conquista(['A última chave!'],CH.TOTAL,[SEC+4]);
+    }
+    return;
+  }
+  KY.falta-=andou<500?andou:0;try{localStorage.setItem(FALTA_KEY,String(Math.max(1,Math.round(KY.falta))))}catch(e){}
+  if(KY.falta>0||now<KY.next||kmh<10||!Number.isFinite(ta.head))return;KY.next=now+3000;
+  const ways=tfWays(at[0],at[1]),here=ways.length&&nearestRoad(ways,{lat:at[0],lon:at[1]},ta.head);if(!here)return;
+  let bd=1e9,i=0;for(let k=0;k<here.g.length/2;k++){const d=tfDist(at[0],at[1],here.g[k*2],here.g[k*2+1]);if(d<bd){bd=d;i=k}}
+  const n=here.g.length/2,j=i<n-1?i+1:i-1,cs=Math.cos(at[0]*Math.PI/180),h=ta.head*Math.PI/180;
+  let dir=j-i;if((here.g[j*2]-here.g[i*2])*Math.cos(h)+(here.g[j*2+1]-here.g[i*2+1])*cs*Math.sin(h)<0)dir=-dir;
+  const car={};tfUse(car,here,i,dir);const p=tfAdvance(car,150+Math.random()*200);if(!p)return;
+  const d=tfDist(at[0],at[1],p[0],p[1]);if(d<80||d>450)return;
+  const el=document.createElement('div');el.className='chave-mapa';el.innerHTML='<i class="chave-anim"></i>';el.dataset.ll=`${p[0]},${p[1]}`;
+  const mk=window.L.marker([p[0],p[1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[40,40],iconAnchor:[20,20]}),interactive:false,keyboard:false,zIndexOffset:-900}).addTo(ta.map);
+  KY.k={lat:p[0],lon:p[1],mk,born:now};KY.ant=at;
+}
+let chUi=null;
+// na chegada: conta as barras vazias seguidas (selo), a chave do campeonato vencido e a do percurso perfeito
+function chegadaChaves(p,pistaId,champRes){
+  if(!p||p.noOdo)return;
+  const s=shop(),linhas=[],antes=CARS.map((_,i)=>i).filter(i=>i>=SEC&&visivel(i,s));
+  if(p.tol>=1){if(!s.selo.x){s.selo.s++;if(s.selo.s>=CH.SEGUIDAS){s.selo={s:0,x:true};notify('Você perdeu o selo Bom Condutor: 5 chegadas seguidas com a tolerância vazia. Os carros secretos estão bloqueados.')}}}
+  else s.selo.s=0;
+  const c=s.ch;
+  if(champRes&&champRes.ok&&champRes.end&&champRes.table[0]&&champRes.table[0].me&&!c.c.includes(champRes.cup)){c.c.push(champRes.cup);linhas.push(`Campeonato ${cupBy(champRes.cup).name} vencido`)}
+  // perfeito: nenhum segundo acima do limite, pelo menos 5 km e limite conhecido em 80% do tempo (sem limite não há o que ultrapassar)
+  if(ta.overSec===0&&(p.gpsKm||0)>=CH.KM&&p.limPct>=CH.COM_LIMITE&&chTotal(c)<CH.TOTAL){
+    const pi=pistaId&&pistaById(pistaId);
+    if(pistaId){if(pi&&matchesPista(pi,p.track)&&(c.p[pi.id]||0)<CH.POR_PISTA&&chCorrida(c)<CH.CORRIDA){c.p[pi.id]=(c.p[pi.id]||0)+1;linhas.push(`Corrida perfeita em ${pi.name} (${chCorrida(c)} de ${CH.CORRIDA})`)}}
+    else if(ta.teveRota){if(c.r<CH.ROTA){c.r++;linhas.push(`Rota perfeita (${c.r} de ${CH.ROTA})`)}}
+    else if(c.v<CH.VIAGEM){c.v++;linhas.push(`Viagem perfeita (${c.v} de ${CH.VIAGEM})`)}
+  }
+  data.shop=s;persist('Chegada',linhas.join(' · '));
+  if(linhas.length&&chUi){const novos=CARS.map((_,i)=>i).filter(i=>i>=SEC&&visivel(i,s)&&!antes.includes(i));setTimeout(()=>chUi.conquista(linhas,chTotal(s.ch),novos),900)}
+}
 function coTick(dt){
   if(ta.state!=='running'){if(CO.list.length)coClear();return}
   const lm=currentLimit(),kmh=Number.isFinite(ta.speed)?ta.speed:0;
@@ -1227,6 +1286,7 @@ function tfTick(){
   const at=ta.mapCenter;
   egTick(dt,at);
   coTick(dt);
+  keyTick();
   if(!ta.trafficOn||!at||ta.map.getZoom()<14){tfClear();return}
   TF.cars=TF.cars.filter(c=>{
     const p=tfAdvance(c,tfPasso(c)*dt);if(!p){c.mk.remove();return false}
@@ -1400,7 +1460,7 @@ function digital(txt){ // desenha a velocidade em dígitos de sete segmentos
   return [...txt].map((ch,i)=>{const d=ch==='-'?'g':SEG7[+ch]||'';return [...d].map(k=>`<path transform="translate(${x0+i*w} -19) skewX(-6)" d="${SEG7P[k]}"/>`).join('')}).join('');
 }
 function vestirVel(){ // troca a moldura só quando o carro muda
-  const g=$('#taGauge'),m=myCar().m,v=VEL[m]||VEL[0];if(!g||g.dataset.vel===String(m))return;
+  const g=$('#taGauge'),c=myCar().m,m=c>=SEC?[10,13,16,14,12][c-SEC]:c,v=VEL[m]||VEL[0];if(!g||g.dataset.vel===String(m))return;
   g.dataset.vel=m;const im=g.querySelector('.g-art');im.src=`vel/${m}.webp`;
   for(const e of [g,$('#taCompass')])if(e){e.style.setProperty('--vc',v[1]);e.style.setProperty('--vf',v[2])}
   g.classList.toggle('lcd',!!v[3]);g.classList.toggle('exo',m>=EXO);
@@ -1506,7 +1566,7 @@ function updateGauge(force){
   $('#gLimMark').style.display=lim?'':'none';
   boostTela(ta.meEl&&window.GFCars.boost(ta.meEl,ta.state==='running'&&ta.speedAt&&Date.now()-ta.speedAt<6000?ta.speed:NaN,window.GFCars.boostCor(myCar().m)),window.GFCars.boostCor(myCar().m));
   if(ta.meEl){ta.meEl.querySelector('.gh-car').style.transform=`rotate(${Math.round(ta.head||0)}deg)`;
-    const v=Number.isFinite(ta.speed)?ta.speed:0;if(v<(ta.meV||0)-4){clearTimeout(ta.brakeT);ta.meEl.classList.add('brake');ta.brakeT=setTimeout(()=>ta.meEl&&ta.meEl.classList.remove('brake'),900)}ta.meV=v;ta.meEl.classList.toggle('run',v>=3)}
+    const v=Number.isFinite(ta.speed)?ta.speed:0;if(v<(ta.meV||0)-4){clearTimeout(ta.brakeT);ta.meEl.classList.add('brake');ta.brakeT=setTimeout(()=>ta.meEl&&ta.meEl.classList.remove('brake'),900)}if(ta.state==='running'&&(ta.meV||0)<3&&v>=8){const el=ta.meEl;el.classList.add('arranca');setTimeout(()=>el.classList.remove('arranca'),2200)}ta.meV=v;ta.meEl.classList.toggle('run',v>=3);ta.meEl.classList.toggle('secreto',myCar().m>=SEC)}
   const mx=ta.maxSpeed||0;
   if(mx>0){const a=gAng(mx),[x0,y0]=gPt(103,a,SPD_C,SPD_C),[xl,yl]=gPt(115,a+3,SPD_C,SPD_C),[xr,yr]=gPt(115,a-3,SPD_C,SPD_C);$('#gMaxMark').setAttribute('points',`${x0.toFixed(1)},${y0.toFixed(1)} ${xl.toFixed(1)},${yl.toFixed(1)} ${xr.toFixed(1)},${yr.toFixed(1)}`)}else $('#gMaxMark').setAttribute('points','0,0 0,0 0,0');
   $('#gMax').textContent=mx>0?`MAX ${Math.round(mx)}`:'MAX --';
@@ -1644,7 +1704,7 @@ function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnl
 function resetTaRunState(){
   ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.headDe=null;ta.beeps=0;
   window.GFJogo?.largada?.();ta.tol=0;ta.multa=null;ta.exc=null;ta.coins=0;CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
-  ta.overSec=0;ta.overMax=0;ta.overPeak=0;ta.overLim=0;ta.limMs=0;ta.limTick=0;ta.ghostEval=0;ta.noLimWarned=false;
+  ta.overSec=0;ta.overMax=0;KY.visto=0;KY.next=0;ta.teveRota=false;ta.overPeak=0;ta.overLim=0;ta.limMs=0;ta.limTick=0;ta.ghostEval=0;ta.noLimWarned=false;
   const L0=ta.limit||{};ta.limit={manual:L0.manual||null,auto:ta.limitOnline&&L0.auto||null,status:L0.status||'',wayId:L0.wayId||null,at:L0.at||null,miss:0,cand:null,alerted:false,alertAt:0};
 }
 
@@ -2020,7 +2080,7 @@ function renderGhostInfo(){
   if(info){
     const r=ta.ghosts[0]&&ta.ghosts[0].run,pi=ta.pistaId&&pistaById(ta.pistaId),idle=ta.state==='idle';
     const d=pi?startDistance(pi):null,far=d!==null&&d>200?` · largada a ${fmtDist(d)}`:'';
-  const fb=$('#taFineBtn'),ms=shop().multas,na=abertas().length;fb.hidden=!(idle&&ms.length);fb.querySelector('span').textContent=na?`Multas (${na} a pagar)`:'Multas';fb.classList.toggle('devendo',na>0);
+  const fb=$('#taFineBtn'),ms=shop().multas,na=abertas().length;const tem=temSelo();fb.hidden=!idle;fb.querySelector('span').textContent=na?`Multas (${na} a pagar)`:!tem?'Selo perdido':ms.length?'Selo e multas':'Bom Condutor';fb.classList.toggle('devendo',na>0||!tem);fb.classList.toggle('sem-selo',!tem);if(!fb.querySelector('.selo-ic'))fb.insertAdjacentHTML('afterbegin','<img class="selo-ic" src="fx/selo.webp" alt="">');
     const pb=$('#taPistaBtn');if(pb){pb.hidden=!(idle&&pistas().length&&!ta.champ);pb.querySelector('span').textContent=pi?`Pista: ${pi.name}${far}`:'Escolher pista';pb.classList.toggle('on',!!pi)}
     let h;
     if(ta.champ)h=`${esc(cupTitle(ta.champ))} · ${ta.ghosts.length} adversários${esc(far)}`;
@@ -2480,7 +2540,7 @@ function navMarca(p){
 function navSet(r){
   if(r&&ta.state!=='running'&&barrado('Rota'))return;
   NAV.avisou=false;NAV.recalc=0;NAV.dito=false;NAV.man=null;
-  NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();navPrep(NAV.r);
+  NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;if(NAV.r&&ta.state==='running')ta.teveRota=true;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();navPrep(NAV.r);
   if(NAV.r&&ta.lastFix)navFix(ta.lastFix);else navUi();
   if(NAV.r&&ta.map&&ta.state==='idle'){ta.follow=false;$('#taRecenter').hidden=false;ta.map.fitBounds(window.L.latLngBounds(NAV.r.line),{padding:[40,40],maxZoom:16,animate:false})}
 }
@@ -2859,15 +2919,28 @@ const carOk=c=>{const i=(x,n)=>Number.isInteger(x)&&x>=0&&x<n?x:0;return {m:i(c&
 // 4.36.0: todos começam bloqueados, menos o Kart, que é sempre livre e não se vende
 // 4.27.0: multas. Acabou a barra e as moedas da corrida: multa (art. 218 do CTB; 1 moeda = R$ 1). Em aberto, bloqueia recursos;
 // sem saldo, dá para vender carros (menos o Kart) a 70% e recomprar pelo preço cheio
-const KART=9,CLASSICO=[600,300,350,400,500,600,450,500,550,0],PRECO=i=>i<EXO?CLASSICO[i]:(i-EXO+1)*850,REVENDA=i=>Math.round(PRECO(i)*.7);
+const KART=9,CLASSICO=[600,300,350,400,500,600,450,500,550,0],PRECO=i=>i<EXO?CLASSICO[i]:i<SEC?(i-EXO+1)*850:[15000,20000,25000,30000,50000][i-SEC],REVENDA=i=>Math.round(PRECO(i)*.7);
+// 4.42.0: carros secretos. 20 a 23 aparecem com a chave do campeonato vencido (Bronze a Platina); o 24 (Lupus) com as 134 chaves:
+// 4 de campeonatos, 50 no mapa, 30 corridas perfeitas em pistas salvas (até 3 por pista), 25 viagens e 25 rotas perfeitas.
+// Selo Bom Condutor: perdido com multa em aberto ou em 5 chegadas seguidas com a barra vazia; sem ele os secretos ficam bloqueados. Secretos não se vendem
+const CH={MAPA:50,CORRIDA:30,POR_PISTA:3,VIAGEM:25,ROTA:25,TOTAL:134,KM:5,COM_LIMITE:80,SELO:1000,SEGUIDAS:5};
+const teto=(n,max)=>Number.isFinite(+n)&&n>0?Math.min(max,Math.floor(n)):0;
+function sanitizeChaves(c){c=c&&typeof c==='object'?c:{};const p={};for(const [k,n] of Object.entries(c.p&&typeof c.p==='object'?c.p:{}).slice(0,200))if(teto(n,CH.POR_PISTA))p[k]=teto(n,CH.POR_PISTA);
+  return {c:CUPS.map(x=>x.id).filter(id=>Array.isArray(c.c)&&c.c.includes(id)),m:teto(c.m,CH.MAPA),p,v:teto(c.v,CH.VIAGEM),r:teto(c.r,CH.ROTA)}}
+const chCorrida=c=>Math.min(CH.CORRIDA,Object.values(c.p).reduce((t,n)=>t+n,0));
+const chTotal=(c=shop().ch)=>c.c.length+c.m+chCorrida(c)+c.v+c.r;
+const visivel=(i,s=shop())=>i<SEC||(i<SEC+4?s.ch.c.includes(CUPS[i-SEC].id):chTotal(s.ch)>=CH.TOTAL);
+const temSelo=(s=shop())=>!s.selo.x&&!s.multas.some(m=>!m.adv&&!m.pago);
+const usavel=(i,s=shop())=>carLivre(i,s)&&(i<SEC||temSelo(s));
 const GRAV={media:{n:'Média',v:130,p:4,f:'até 20% acima'},grave:{n:'Grave',v:195,p:5,f:'de 20% a 50% acima'},grav:{n:'Gravíssima (3x)',v:880,p:7,f:'mais de 50% acima'}},DIA=864e5;
 const inteiros=(a,min,max)=>[...new Set((Array.isArray(a)?a:[]).filter(i=>Number.isInteger(i)&&i>=min&&i<max))];
 function sanitizeShop(x){x=x&&typeof x==='object'?x:{};const n=Number(x.saldo),m=(Array.isArray(x.multas)?x.multas:[]).filter(m=>m&&GRAV[m.g]&&typeof m.id==='string'&&Number.isFinite(m.at)).slice(-200)
   .map(m=>({id:m.id,at:m.at,g:m.g,vel:Math.round(Number(m.vel)||0),lim:Math.round(Number(m.lim)||0),adv:!!m.adv,pago:Number(m.pago)||0}));
-  return {saldo:Number.isFinite(n)&&n>0?Math.floor(n):0,carros:inteiros(x.carros,0,CARS.length).filter(i=>i!==KART),multas:m}}
+  const sl=x.selo&&typeof x.selo==='object'?x.selo:{};
+  return {saldo:Number.isFinite(n)&&n>0?Math.floor(n):0,carros:inteiros(x.carros,0,CARS.length).filter(i=>i!==KART),multas:m,ch:sanitizeChaves(x.ch),selo:{s:teto(sl.s,CH.SEGUIDAS),x:!!sl.x}}}
 const shop=()=>sanitizeShop(data.shop);
 // na loja e na venda, do mais barato ao mais caro: o CSS empilha de baixo para cima (o Kart fica embaixo)
-const porPreco=()=>CARS.map((_,i)=>i).sort((a,b)=>PRECO(a)-PRECO(b));
+const porPreco=()=>CARS.map((_,i)=>i).filter(i=>visivel(i)).sort((a,b)=>PRECO(a)-PRECO(b));
 const carLivre=(i,s=shop())=>i===KART||s.carros.includes(i);
 function shopCredit(n){const s=shop();s.saldo+=Math.max(0,Math.floor(Number(n)||0));data.shop=s}
 const moedas=n=>n.toLocaleString('pt-BR');
@@ -2904,6 +2977,8 @@ function fiscalFim(){ // o excesso pode ter aumentado depois do aviso: a multa f
 }
 async function shopBuy(i,depois){
   if(barrado('Comprar carro'))return;
+  if(!visivel(i))return;
+  if(i>=SEC&&!temSelo()){notify('Sem o selo Bom Condutor os carros secretos ficam bloqueados.');return}
   const nome=CARS[i][0],preco=PRECO(i),falta=preco-shop().saldo;
   if(falta>0){notify(`${nome} custa ${moedas(preco)} moedas. Faltam ${moedas(falta)}.`);return}
   if(!await askConfirm(`Comprar ${nome} por ${moedas(preco)} moedas? Sobram ${moedas(-falta)}.`))return;
@@ -2913,23 +2988,30 @@ async function shopBuy(i,depois){
 function openFines(){
   if(ta.state!=='idle')return;const s=shop(),ab=abertas(s),total=devido(s),b=$('#taBoardSheet'),data_=t=>new Date(t).toLocaleDateString('pt-BR');
   const li=m=>`<li class="multa${m.adv||m.pago?' quitada':''}"><div><strong>${m.adv?'Advertência':'Multa '+GRAV[m.g].n}</strong><small>${data_(m.at)} · ${m.vel} km/h em via de ${m.lim} · ${GRAV[m.g].f} · ${GRAV[m.g].p} pontos</small></div>${m.adv?'<em>sem cobrança</em>':m.pago?`<em>paga em ${data_(m.pago)}</em>`:`<button type="button" class="btn small primary" data-multa-pagar="${esc(m.id)}">Pagar ${moedas(valorMulta(m))}</button>`}</li>`;
-  const vende=ab.length&&s.saldo<total?porPreco().filter(i=>i!==KART&&carLivre(i,s)):[];
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Multas</h2><p class="lp-note">Carteira: <b>${moedas(s.saldo)}</b> moedas${ab.length?` · a pagar: <b>${moedas(total)}</b> (com 20% de desconto até 30 dias)`:' · nada em aberto'}</p>
+  const vende=ab.length&&s.saldo<total?porPreco().filter(i=>i!==KART&&i<SEC&&carLivre(i,s)):[];
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Selo e multas</h2>${seloHtml(s)}<p class="lp-note">Carteira: <b>${moedas(s.saldo)}</b> moedas${ab.length?` · a pagar: <b>${moedas(total)}</b> (com 20% de desconto até 30 dias)`:' · nada em aberto'}</p>
     <ul class="multas">${[...s.multas].reverse().slice(0,20).map(li).join('')||'<li class="quitada">Nenhuma multa.</li>'}</ul>
     ${vende.length?`<h3 class="car-h">Vender veículo (70% do preço)</h3><div class="car-models">${vende.map(i=>`<button type="button" data-vender="${i}">${carSvg({m:i,c:prefCar().c},40,72)}<span>${CARS[i][0]}</span><em class="car-preco">+ ${moedas(REVENDA(i))}</em></button>`).join('')}</div>`:''}
     <div class="lp-actions"><button type="button" class="btn primary" data-board-close>Fechar</button></div></div>`;
   b.classList.add('open');
 }
+function seloHtml(s){
+  const tem=temSelo(s),motivo=s.selo.x?`5 chegadas seguidas com a tolerância vazia${abertas(s).length?' e multa em aberto':''}`:abertas(s).length?'multa em aberto: pague para recuperar':'';
+  return `<div class="selo${tem?'':' perdido'}"><img src="fx/selo.webp" alt="Selo Bom Condutor"><div><strong>${tem?'Selo Bom Condutor ativo':'Selo perdido'}</strong><small>${tem?(s.selo.s?`${s.selo.s} de 5 chegadas seguidas com a barra vazia`:'Carros secretos liberados'):motivo+'. Carros secretos bloqueados'}</small></div>${s.selo.x?`<button type="button" class="btn small primary" data-selo-pagar>Readquirir por ${moedas(CH.SELO)}</button>`:''}</div>`;
+}
 async function onFineClick(e){
-  const p=e.target.closest('[data-multa-pagar]'),v=e.target.closest('[data-vender]');if(!p&&!v)return;
+  const p=e.target.closest('[data-multa-pagar]'),v=e.target.closest('[data-vender]'),q=e.target.closest('[data-selo-pagar]');if(!p&&!v&&!q)return;
+  if(q){const t=shop();if(!t.selo.x)return;if(t.saldo<CH.SELO){notify(`O selo custa ${moedas(CH.SELO)} moedas. Faltam ${moedas(CH.SELO-t.saldo)}.`);return}
+    if(!await askConfirm(`Readquirir o selo Bom Condutor por ${moedas(CH.SELO)} moedas?`))return;
+    const u=shop();if(!u.selo.x||u.saldo<CH.SELO)return;u.saldo-=CH.SELO;u.selo={s:0,x:false};data.shop=u;persist('Selo readquirido',`${CH.SELO} moedas`);drawMyCar();updateGauge();taOptionsUi();return openFines()}
   const s=shop();
   if(p){const m=abertas(s).find(m=>m.id===p.dataset.multaPagar);if(!m)return;const q=valorMulta(m);if(s.saldo<q){notify(`Faltam ${moedas(q-s.saldo)} moedas. Venda um veículo.`);return}
     s.saldo-=q;m.pago=Date.now();data.shop=s;persist('Multa paga',`${q} moedas`);if(!multaAberta())notify('Multas quitadas. Tudo liberado.')}
-  else{const i=Number(v.dataset.vender);if(i===KART||!carLivre(i,s))return;if(!await askConfirm(`Vender ${CARS[i][0]} por ${moedas(REVENDA(i))} moedas? Para tê-lo de volta, custa ${moedas(PRECO(i))}.`))return;
+  else{const i=Number(v.dataset.vender);if(i===KART||i>=SEC||!carLivre(i,s))return;if(!await askConfirm(`Vender ${CARS[i][0]} por ${moedas(REVENDA(i))} moedas? Para tê-lo de volta, custa ${moedas(PRECO(i))}.`))return;
     const t=shop();if(!carLivre(i,t))return;t.saldo+=REVENDA(i);t.carros=t.carros.filter(x=>x!==i);data.shop=t;persist('Carro vendido',`${CARS[i][0]} · ${REVENDA(i)} moedas`);drawMyCar();updateGauge()}
   taOptionsUi();openFines();
 }
-function prefCar(){try{const c=carOk(JSON.parse(localStorage.getItem(CAR_KEY)));return carLivre(c.m)?c:{m:KART,c:c.c}}catch(e){return {m:KART,c:0}}}
+function prefCar(){try{const c=carOk(JSON.parse(localStorage.getItem(CAR_KEY)));return usavel(c.m)?c:{m:KART,c:c.c}}catch(e){return {m:KART,c:0}}}
 const myCar=()=>ta.champ?ta.champ.car:prefCar();
 const carSvg=(c,w=29,h=52)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(c.m,c.c)}</svg>`;
 const tfSvg=(look,w,h)=>`<svg viewBox="0 0 40 72" width="${w}" height="${h}" aria-hidden="true">${carArt(look.m,look.c,'t')}</svg>`; // trânsito: veículos de passeio
@@ -2941,12 +3023,11 @@ function drawMyCar(){
   window.GFJogo?.vestir?.(el);
   ta.mapMe=L.marker(at||[0,0],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:5000}).addTo(ta.map);ta.meEl=el;
 }
-const carPicker=c=>{const b=(x,i)=>`<button type="button" data-car-m="${i}"${carLivre(i)?'':' data-preco="'+PRECO(i)+'"'} aria-pressed="${i===c.m}" style="--gc:${carColor({m:i,c:c.c})}">${carSvg({m:i,c:c.c},40,72)}<span>${x[0]}</span>${carLivre(i)?'':`<em class="car-preco">🔒 ${PRECO(i).toLocaleString('pt-BR')}</em>`}</button>`;
-  return `<div class="car-pick" data-m="${c.m}" data-c="${c.c}"><h3 class="car-h">Exóticos <small class="car-saldo">Carteira: ${shop().saldo.toLocaleString('pt-BR')} moedas</small></h3><div class="car-models" role="group" aria-label="Modelos exóticos">${porPreco().filter(i=>i>=EXO).map(i=>b(CARS[i],i)).join('')}</div><h3 class="car-h">Clássicos da garagem</h3><div class="car-models" role="group" aria-label="Modelos com cor à escolha">${porPreco().filter(i=>i<EXO).map(i=>b(CARS[i],i)).join('')}</div><div class="car-colors" role="group" aria-label="Cor" ${c.m>=EXO?'hidden':''}>${CAR_COLORS.map((x,i)=>`<button type="button" data-car-c="${i}" aria-pressed="${i===c.c}" aria-label="${x[0]}" style="--gc:${x[1]}"></button>`).join('')}</div></div>`}
+const carPicker=c=>{const b=i=>`<button type="button" data-car-m="${i}" aria-pressed="${i===c.m}" style="--gc:${carColor({m:i,c:c.c})}">${carSvg({m:i,c:c.c},40,72)}<span>${CARS[i][0]}</span></button>`,
+  grupo=(titulo,l)=>l.length?`<h3 class="car-h">${titulo}</h3><div class="car-models" role="group" aria-label="${titulo}">${l.map(b).join('')}</div>`:'',meus=porPreco().filter(i=>usavel(i));
+  return `<div class="car-pick" data-m="${c.m}" data-c="${c.c}">${grupo('Secretos',meus.filter(i=>i>=SEC))}${grupo('Exóticos',meus.filter(i=>i>=EXO&&i<SEC))}${grupo('Clássicos da garagem',meus.filter(i=>i<EXO))}<div class="car-colors" role="group" aria-label="Cor" ${c.m>=EXO?'hidden':''}>${CAR_COLORS.map((x,i)=>`<button type="button" data-car-c="${i}" aria-pressed="${i===c.c}" aria-label="${x[0]}" style="--gc:${x[1]}"></button>`).join('')}</div><p class="muted">Compras de carros só na Garagem.</p></div>`}
 function onCarPick(e){ // devolve a nova escolha, ou null se o toque não foi no seletor
   const b=e.target.closest('[data-car-m],[data-car-c]'),box=b&&b.closest('.car-pick');if(!box)return null;
-  if(b.dataset.preco){ // bloqueado: oferece a compra e, comprado, já escolhe
-    shopBuy(Number(b.dataset.carM),()=>{delete b.dataset.preco;b.querySelector('.car-preco').remove();box.querySelector('.car-saldo').textContent=`Carteira: ${shop().saldo.toLocaleString('pt-BR')} moedas`;b.click()});return null}
   if(b.dataset.carM)box.dataset.m=b.dataset.carM;else box.dataset.c=b.dataset.carC;
   const c=carOk({m:Number(box.dataset.m),c:Number(box.dataset.c)});
   box.querySelectorAll('[data-car-m]').forEach(x=>{x.setAttribute('aria-pressed',Number(x.dataset.carM)===c.m);x.style.setProperty('--gc',carColor({m:Number(x.dataset.carM),c:c.c}));if(Number(x.dataset.carM)<EXO)x.querySelector('svg').outerHTML=carSvg({m:Number(x.dataset.carM),c:c.c},40,72)});
@@ -3475,6 +3556,7 @@ function startTa(){
   closePistaScreen();themeStop();taAudioUnlock();loadVoices();resetTaRunState();
   const pi=ta.pistaId&&pistaById(ta.pistaId),far=pi?startDistance(pi):null;if(far!==null&&far>200)notify(`Atenção: você está a ${fmtDist(far)} da largada de “${pi.name}”.`);
   largadaPlay();sfxUnlock(); // dentro do toque em Iniciar, para o navegador liberar o áudio
+  ta.teveRota=!!NAV.r;chUi&&chUi.fechar();
   setTaState('running');
   coHud();
   if(MU.cur)musicPlay(MU.cur,MU.idx); // a música escolhida entra agora, ainda dentro do toque
@@ -3502,7 +3584,8 @@ function stopTa(){
   ta.pending.suave=window.GFJogo?.chegada?.(ta.pending.gpsKm||0,ta.pending.durationMs)||null;ta.pending.torcida=window.GFJogo?.bonusTorcida?.()||0;
   window.GFViagem?.encerrou?.(ta.pending);
   if(ta.champ)ta.champRes=finishStage(ta.pending);
-  fiscal();fiscalFim();
+  const pistaDaCorrida=ta.pistaId;
+  fiscal();fiscalFim();keyClear();chegadaChaves(ta.pending,pistaDaCorrida,ta.champRes);
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
   taMapFit(ta.pending.track);
   openTaSaveForm();
@@ -4698,7 +4781,8 @@ await hydrateBlobs();requestPersistentStorage();wire();installExtensions();insta
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});if(window.GFGaragem)window.GFGaragem.ligar({get data(){return data},$,esc,uid,money,fmtDate,today,isoDate,ymOf,recurringDue,vehicleById,vehicleName,activeVehicle,activeVehicles,persist,notify,openModal,closeModal,askConfirm,refreshAll,download,fuelMetrics,setPage,openDocumentForm,openRecordForm,openTimeAttack,PAGE_RENDER});
   if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
   if(window.GFViagem)window.GFViagem.ligar({ta,NAV,$,esc,notify,barrado,say,VOICES,VO,navSet,rtGraph,rtRota,rtTrechos,rtNaRua,rtKm,rtM,rtList,addrFind,myPosition,routeRuns,routeSummary,fmtDur,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
-  if(window.GFShow)window.GFShow.ligar({get data(){return data},ta,$,esc,notify,CARS,EXO,KART,CAR_COLORS,carColor,carSvg,PRECO,REVENDA,carLivre,shopBuy,shop,prefCar,money,isoDate,ymOf,download,PAGE_RENDER,
+  if(window.GFChaves)chUi=window.GFChaves.ligar({$,ta,CARS,esc,notas:coNotas});
+  if(window.GFShow)window.GFShow.ligar({visivel,temSelo,openFines,SEC,chaves:()=>{const c=shop().ch;return {total:chTotal(c),camp:c.c.length,mapa:c.m,corrida:chCorrida(c),viagem:c.v,rota:c.r}},get data(){return data},ta,$,esc,notify,CARS,EXO,KART,CAR_COLORS,carColor,carSvg,PRECO,REVENDA,carLivre,shopBuy,shop,prefCar,money,isoDate,ymOf,download,PAGE_RENDER,
     escolherCarro:c=>{try{localStorage.setItem(CAR_KEY,JSON.stringify(carOk(c)))}catch(e){}taOptionsUi();drawMyCar();updateGauge()}});
   applyTheme();syncSettingsForm();refreshAll();setReportPreset('month');if(storageLoadIssue){const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice){recoveryNotice.style.display='block';recoveryNotice.textContent='Atenção: '+storageLoadIssue+' As gravações estão bloqueadas para evitar sobrescrever os dados anteriores. Acesse “Backup e dados” e restaure um backup válido. Se não houver backup, não limpe os dados do navegador.'}}runSelfTests();
   denRota();
