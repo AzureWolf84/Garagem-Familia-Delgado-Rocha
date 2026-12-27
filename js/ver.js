@@ -82,6 +82,17 @@ async function cast(k,o={}){
   const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify({k,id:cid,...o})))),out=new Uint8Array(12+ct.length);
   out.set(iv);out.set(ct,12);push(topic,'broadcast',{type:'broadcast',event:'call',payload:{d:btoa(String.fromCharCode(...out)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}});
 }
+// torcida: uma a cada 9 s (o carro aceita no máximo uma a cada 8)
+async function torcer(t){
+  if(!joined||!key||!live)return;
+  const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify({t,n:Date.now()})))),out=new Uint8Array(12+ct.length);
+  out.set(iv);out.set(ct,12);push(topic,'broadcast',{type:'broadcast',event:'torcida',payload:{d:btoa(String.fromCharCode(...out)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}});
+  torcendo=Date.now();torcidaUi();setTimeout(torcidaUi,9100);
+}
+let torcendo=0;
+function torcidaUi(){for(const b of document.querySelectorAll('#torcida button'))b.disabled=!live||Date.now()-torcendo<9000}
+document.getElementById('torcida').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(b)torcer(b.dataset.t).catch(()=>{})});
+setInterval(torcidaUi,2000);
 async function dial(){
   if(cs||!canCall)return;const id=cid=hex(12);cs='ring';rang=false;note='';callUi();const mine=()=>cid===id&&!!cs;
   // o áudio tem de nascer dentro do toque no botão, senão o celular não deixa tocar

@@ -1257,7 +1257,7 @@ async function taMapOn(){
   m.on('moveend',()=>{clearTimeout(TA_MAP.freshT);TA_MAP.freshT=setTimeout(checkMapFreshness,1500)});
   ta.map=m;ta.follow=true;
   ta.mapOutline=L.polyline([],{color:'#02111f',weight:11,opacity:.6,lineCap:'round',lineJoin:'round'}).addTo(m);
-  ta.mapLine=L.polyline([],{color:'#38d6ff',weight:6,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(m);
+  ta.mapLine=L.polyline([],{color:window.GFJogo?.corRastro?.()||'#38d6ff',weight:6,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(m);
   drawMyCar();
   m.on('dragstart',()=>{setOverview(false);ta.follow=false;$('#taRecenter').hidden=false});
   if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)});ta.gps.raw.forEach((p,i)=>{if(i&&p[4])liveOver(ta.gps.raw[i-1],p)})}
@@ -1643,7 +1643,7 @@ function taOptionsUi(){
 function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;setPref('garagemTaLimit',ta.limitOnline);if(!ta.limitOnline){ta.limit.auto=null;limitInfo('')}else{idlePosition();autoPacks()}taOptionsUi()}
 function resetTaRunState(){
   ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.headDe=null;ta.beeps=0;
-  ta.tol=0;ta.multa=null;ta.exc=null;ta.coins=0;CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
+  window.GFJogo?.largada?.();ta.tol=0;ta.multa=null;ta.exc=null;ta.coins=0;CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
   ta.overSec=0;ta.overMax=0;ta.overPeak=0;ta.overLim=0;ta.limMs=0;ta.limTick=0;ta.ghostEval=0;ta.noLimWarned=false;
   const L0=ta.limit||{};ta.limit={manual:L0.manual||null,auto:ta.limitOnline&&L0.auto||null,status:L0.status||'',wayId:L0.wayId||null,at:L0.at||null,miss:0,cand:null,alerted:false,alertAt:0};
 }
@@ -2567,6 +2567,7 @@ async function shConnect(){
     else if(m.event==='broadcast'&&m.payload.event==='eye'){const v=m.payload.payload||{},id=String(v.id).slice(0,40),known=SH.eyes.has(id);
       if(known||SH.eyes.size<20){SH.eyes.set(id,{v:!!v.v,at:Date.now()});shEye();if(!known)shSend()}}
     else if(m.event==='broadcast'&&m.payload.event==='call')callMsg(m.payload.payload||{});
+    else if(m.event==='broadcast'&&m.payload.event==='torcida')torcidaMsg(m.payload.payload||{});
     else if(m.event==='broadcast'&&m.payload.event==='voz'){if(CALL.voz)CALL.voz.receber((m.payload.payload||{}).d)}};
   ws.onclose=()=>{if(SH.ws!==ws)return;SH.ws=null;SH.joined=false;shEye();if(ta.state==='running'){setTimeout(shConnect,SH.wait);SH.wait=Math.min(30000,SH.wait*2)}};
 }
@@ -2587,6 +2588,9 @@ function shState(state){
 const CALL_AUTO=5000,CALL_RING=30000,CALL_JOIN=20000;
 const CALL={id:'',st:'',pub:'',answer:'',voz:null,mic:null,ctx:null,done:new Set(),t:0,auto:0,ring:0,tick:0,lost:0,since:0,quiet:false,music:false};
 const callSend=(k,o={})=>{const c=shCfg();if(c)shCast(c,'call',{n:Date.now(),k,id:CALL.id,...o}).catch(()=>{})};
+async function torcidaMsg(x){ // torcida de quem assiste: só quem tem o link sabe a chave
+  try{const b=unb64u(x.d),p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},SH.key,b.slice(12))));const c=shCfg();if(c)window.GFJogo?.torcida?.(p,c.name)}catch(e){}
+}
 async function callMsg(x){
   let p;try{const b=unb64u(x.d);p=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},SH.key,b.slice(12))))}catch(e){return}
   if(!p||typeof p.id!=='string'||!/^[0-9a-f]{16,40}$/.test(p.id)||ta.state!=='running')return;
@@ -2934,6 +2938,7 @@ function drawMyCar(){
   if(ta.mapMe)ta.mapMe.remove();
   el.className='gh me';el.style.setProperty('--gc',carColor(c));el.hidden=!at||!!(ta.meEl&&ta.meEl.hidden);
   el.innerHTML=`<div class="gh-car">${carSvg(c,36,64)}</div><div class="gh-tag">Você</div>`;
+  window.GFJogo?.vestir?.(el);
   ta.mapMe=L.marker(at||[0,0],{icon:L.divIcon({className:'gh-icon',html:el,iconSize:[60,60],iconAnchor:[30,30]}),interactive:false,keyboard:false,zIndexOffset:5000}).addTo(ta.map);ta.meEl=el;
 }
 const carPicker=c=>{const b=(x,i)=>`<button type="button" data-car-m="${i}"${carLivre(i)?'':' data-preco="'+PRECO(i)+'"'} aria-pressed="${i===c.m}" style="--gc:${carColor({m:i,c:c.c})}">${carSvg({m:i,c:c.c},40,72)}<span>${x[0]}</span>${carLivre(i)?'':`<em class="car-preco">🔒 ${PRECO(i).toLocaleString('pt-BR')}</em>`}</button>`;
@@ -3494,6 +3499,7 @@ function stopTa(){
   if(ta.noLimWarned){const n=$('#persistentNotice');if(n&&/voz de velocidade/.test(n.textContent))n.classList.remove('show')}
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
   ta.speed=NaN;updateGauge();
+  ta.pending.suave=window.GFJogo?.chegada?.(ta.pending.gpsKm||0,ta.pending.durationMs)||null;ta.pending.torcida=window.GFJogo?.bonusTorcida?.()||0;
   if(ta.champ)ta.champRes=finishStage(ta.pending);
   fiscal();fiscalFim();
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
@@ -3606,6 +3612,7 @@ async function saveTaRun(){
   ta.pending=null;setTaState('idle');hideTa();refreshAll();
   if(endKm===startKm&&!p.noOdo)say('cancel',5); // salvo sem mudança no odômetro (depois de hideTa, que cala as vozes)
   showTaResult(run,before);
+  window.GFJogo?.salvou?.(run,p.track,p.suave,p.torcida);
 }
 // 4.0.0: vermelho = barra de tolerância esvaziada; tempos anteriores à barra seguem a regra antiga (3 s ou mais acima do limite)
 const isOver=r=>!!r&&(Number.isFinite(r.tol)?r.tol>=1:r.overSec>=3);
@@ -4687,6 +4694,7 @@ window.cgToggleTheme=function(){
 };
 await hydrateBlobs();requestPersistentStorage();wire();installExtensions();installV14Events();installBackgroundOptions();installV16Events();installV18Events();installGuideEvents();installSettingsEvents();installDecimalInputs();installUiEvents();installConfirmEvents();installTripEvents();installMergeEvents();installSearchEvents();installV17Events();installTabSync();installSheets();installTableLabels();installMoreMenus();installTimeAttack();
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});if(window.GFGaragem)window.GFGaragem.ligar({get data(){return data},$,esc,uid,money,fmtDate,today,isoDate,ymOf,recurringDue,vehicleById,vehicleName,activeVehicle,activeVehicles,persist,notify,openModal,closeModal,askConfirm,refreshAll,download,fuelMetrics,setPage,openDocumentForm,openRecordForm,openTimeAttack,PAGE_RENDER});
+  if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
   applyTheme();syncSettingsForm();refreshAll();setReportPreset('month');if(storageLoadIssue){const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice){recoveryNotice.style.display='block';recoveryNotice.textContent='Atenção: '+storageLoadIssue+' As gravações estão bloqueadas para evitar sobrescrever os dados anteriores. Acesse “Backup e dados” e restaure um backup válido. Se não houver backup, não limpe os dados do navegador.'}}runSelfTests();
   denRota();
 

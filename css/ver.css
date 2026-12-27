@@ -22,3 +22,6 @@ header{display:flex;gap:10px;justify-content:space-between;align-items:center;pa
 #mapbox[data-view="3d"] #map .leaflet-control-zoom{visibility:visible}
 #vista{position:absolute;right:10px;top:10px;z-index:900;width:46px;height:46px;border-radius:50%;border:2px solid #2f9bff;background:#0b1e44;color:#fff;font:800 15px system-ui,Roboto,sans-serif}
 .attr.ver{position:absolute;left:4px;bottom:0;pointer-events:none}
+#torcida{display:flex;gap:8px;padding:6px 10px;justify-content:center}
+#torcida button{flex:1;max-width:160px;padding:10px;border-radius:10px;border:1px solid #2a4a73;background:#0f2545;color:#fff;font-weight:700}
+#torcida button:disabled{opacity:.45}
