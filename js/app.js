@@ -3107,17 +3107,21 @@ async function playVoice(n,seq){
 async function voiceFile(n,seq){
   const a=new Audio(`audio/${n}.mp3`);VO.stop=()=>{a.onended=null;a.pause()};a.onended=()=>voiceEnd(seq);VO.until=Date.now()+11000;setTimeout(()=>voiceEnd(seq),11000);await a.play();
 }
-// --- músicas do app: uma na espera da largada (repete) e outra na chegada (uma vez) ---
-const THEMES={menu:'audio/tema-menu.mp3',fim:'audio/tema-fim.mp3'},TH_VOL=.7,TH_DUCK=.08;
-const TH={audio:null,name:null,duck:false};
+// --- músicas do app: na espera da largada, sorteadas (de dia umas, de noite outras, sem repetir a anterior); uma na chegada ---
+const THEMES={dia:['audio/tema-menu.mp3','audio/tema-menu-2.mp3'],noite:['audio/tema-noite-1.mp3','audio/tema-noite-2.mp3'],fim:'audio/tema-fim.mp3'},TH_VOL=.7,TH_DUCK=.08;
+const TH={audio:null,name:null,duck:false,faixa:''};
+const thLista=()=>THEMES[nightNow()?'noite':'dia']; // o mesmo dia e noite do mapa (automático pelo sol, ou o que foi escolhido em Mapa)
+function thMenu(){const l=thLista(),outras=l.filter(x=>x!==TH.faixa);TH.faixa=outras[Math.random()*outras.length|0];TH.audio.src=TH.faixa;TH.audio.play().catch(()=>{})}
+const thTrocou=()=>TH.name==='menu'&&!thLista().includes(TH.faixa); // anoiteceu ou amanheceu com o app parado
 function themeStop(){if(TH.audio){TH.audio.pause();TH.audio.removeAttribute('src');TH.audio.load()}TH.name=null}
 function themePlay(name){
   if(!ta.sound||multaAberta()||(name==='menu'&&MU.playing)){themeStop();return} // som desligado ou música escolhida pelo motorista: o app não toca a dele
-  if(!TH.audio){TH.audio=new Audio();TH.audio.preload='auto'}
-  if(TH.name===name)return;
-  TH.name=name;const a=TH.audio;a.loop=name==='menu';a.src=THEMES[name];a.volume=TH.duck?TH_DUCK:TH_VOL;a.play().catch(()=>{});
+  if(!TH.audio){TH.audio=new Audio();TH.audio.preload='auto';TH.audio.onended=()=>{if(TH.name==='menu')thMenu()}}
+  if(TH.name===name&&!thTrocou())return;
+  TH.name=name;const a=TH.audio;a.volume=TH.duck?TH_DUCK:TH_VOL;
+  if(name==='menu')thMenu();else{a.src=THEMES[name];a.play().catch(()=>{})}
 }
-function themeResume(){if(TH.name&&TH.audio&&TH.audio.paused&&!TH.audio.ended&&!document.hidden)TH.audio.play().catch(()=>{})}
+function themeResume(){if(thTrocou()&&!document.hidden){thMenu();return}if(TH.name&&TH.audio&&TH.audio.paused&&!TH.audio.ended&&!document.hidden)TH.audio.play().catch(()=>{})}
 function installThemes(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(TH.audio)TH.audio.pause()}else themeResume()});
   $('#timeAttack').addEventListener('click',themeResume); // se o celular barrar o início automático, o primeiro toque toca
