@@ -1489,3 +1489,10 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 .gs-editando :is(.ta-actions,.ta-zoom,#taRecenter,#ta3dBtn,#taTexBtn,#taCompass,#taGauge,#taTime,#taRadarMark,#taClose,#taRotate){outline:3px dashed #ffd21f;outline-offset:2px;touch-action:none;cursor:move}
 .gs-editando .ta-options{visibility:hidden}
 .gs-edicao{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:50;display:flex;gap:8px;align-items:center;background:#0a0e16ee;color:#fff;padding:8px 12px;border-radius:12px;font-size:13px;white-space:nowrap}
+
+/* chefe da pista: maior, com aura fixa (sem animação, para não esquentar o aparelho) */
+.gh.chefe .gh-car{transform-origin:center;scale:1.3;filter:drop-shadow(0 0 5px #ff2d55) drop-shadow(0 0 10px #a020f0)}
+.gh.chefe .gh-tag{background:#4a0b2a;border-color:#ff2d55}
+.hs-chefe{width:40px;height:40px;border:0;border-radius:10px;background:rgba(120,190,255,.14);color:#cfe9ff;font-size:17px;filter:grayscale(1);opacity:.7}
+.hs-chefe.on{filter:none;opacity:1;background:#a3123a;color:#fff}
+.hs-titulo{display:block;font-style:normal;font-size:10px;font-weight:800;color:#ff7b9c}
