@@ -1792,6 +1792,7 @@ function loadPack(name){
 async function prefetchPacks(lat,lon){ // grava no aparelho o bloco atual e os 8 vizinhos (~27 km)
   const ix=await packIndex();if(!ix)return;const [x,y]=tileXY(lat,lon,12);
   for(let i=-1;i<=1;i++)for(let k=-1;k<=1;k++){const n=(x+i)+'-'+(y+k);if(ix.has(n))await packFile(n).catch(()=>{})}
+  const num=await numIndex().catch(()=>null);if(num)for(let i=-1;i<=1;i++)for(let k=-1;k<=1;k++){const n=(x+i)+'-'+(y+k);if(num.has(n))await numFile(n).catch(()=>{})}
 }
 async function packStatus(){const ix=await packIndex(),c=await packStore();if(!ix||!c)return {total:ix?ix.size:0,have:0};const ks=await c.keys();const core=new Set(PACK.core.map(packUrl));return {total:core.size,have:ks.filter(k=>core.has(k.url)).length}}
 async function downloadPacks(){ // Grande SP e Baixada, uma vez (cerca de 12 MB de transferência)
@@ -2241,7 +2242,7 @@ function rtTrechos(g,p,raio=300,folga=25){
 }
 // caminho mais rápido entre dois pontos quaisquer. head (graus da bússola, se o carro anda) desencoraja sair para trás
 function rtRota(g,de,para,head){
-  const ida=rtTrechos(g,de),fim=rtTrechos(g,para,300,6); // o destino é o que foi pedido: não vale parar numa rua vizinhaif(!ida.length||!fim.length)return null;
+  const ida=rtTrechos(g,de),fim=rtTrechos(g,para,300,6);if(!ida.length||!fim.length)return null; // folga pequena no fim: o destino é o que foi pedido
   const inicios=ida.map(x=>({n:x.b,p:x.a,q:x.q,c:(1-x.t)*x.w+x.d/4+(Number.isFinite(head)&&rtAng(90-head,rtRumo(x.a,x.b))>100?90:0)})),fins=new Map();
   for(const x of fim){if(!fins.has(x.a))fins.set(x.a,[]);fins.get(x.a).push({b:x.b,q:x.q,c:x.t*x.w+x.d})}
   const st=rtBusca(inicios,fins,para,0);if(!st)return null;
@@ -2275,19 +2276,87 @@ async function rtAdd(p){
 const ADDR={ix:null,hits:[],busy:false};
 const addrNorm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const ADDR_ABBR={r:'rua',av:'avenida',al:'alameda',tv:'travessa',trav:'travessa',pc:'praca',pca:'praca',rod:'rodovia',est:'estrada',dr:'doutor',prof:'professor',eng:'engenheiro',cel:'coronel',sen:'senador',pres:'presidente',pe:'padre',sto:'santo',sta:'santa'};
-function addrWords(q){ // tira número, bairro e cidade: só a rua é procurada
-  return addrNorm(String(q).split(/,|\s[-–]\s|\bn[º°.]/i)[0]).replace(/\s+\d+$/,'').split(' ').filter(Boolean).map((w,i,all)=>ADDR_ABBR[w]&&all.length>1?ADDR_ABBR[w]:w);
+// 4.33.0: o número da casa. Aceita "Av. Brasil, 150", "Av. Brasil 150" e "nº 150"; "Rua 7" continua sendo o nome da rua
+const ADDR_TIPO=new Set(['rua','avenida','alameda','travessa','praca','rodovia','estrada','via','viela','largo','passagem','servidao','acesso','marginal','caminho','beco','ladeira']);
+const ADDR_TITULO=new Set(['doutor','professor','engenheiro','coronel','senador','presidente','padre','de','da','do','das','dos','e']);
+const addrExpande=w=>w.map((x,i,all)=>ADDR_ABBR[x]&&all.length>1?ADDR_ABBR[x]:x);
+function addrParse(q){
+  let t=String(q||'').trim(),num=0,m=t.match(/(?:,|\bn[º°.o]\.?)\s*(\d{1,6})(?!\d)/i);
+  if(m){num=+m[1];t=t.slice(0,m.index)+','+t.slice(m.index+m[0].length)}
+  else if((m=t.split(/,|\s[-–]\s/)[0].match(/^(.*\S)\s+(\d{1,6})$/))&&addrNorm(m[1]).split(' ').some(w=>!ADDR_TIPO.has(ADDR_ABBR[w]||w))){num=+m[2];t=t.replace(m[0],m[1])}
+  const partes=t.split(/,|\s[-–]\s/);
+  return {num,rua:partes[0],resto:addrNorm(partes.slice(1).join(' '))};
 }
+function addrWords(q){ // só a rua é procurada no índice de nomes
+  return addrExpande(addrNorm(addrParse(q).rua).split(' ').filter(Boolean));
+}
+// mesmo nome escrito de outro jeito no IBGE e no mapa: compara sem o tipo da via e sem títulos
+const addrNucleo=n=>n.split(' ').filter(w=>!ADDR_TIPO.has(w)&&!ADDR_TITULO.has(w)).join(' ')||n;
+const addrChave=s=>addrExpande(addrNorm(s).split(' ')).join(' ');
 async function addrIndex(){
   if(!ADDR.ix){const j=await (await packFile('nomes')).json();ADDR.ix={names:j.n,norm:j.n.map(n=>' '+addrNorm(n)+' '),p:j.p}}
   return ADDR.ix;
 }
+const NUM={ix:null,mem:new Map()},NUM_CACHE='garagem-vias-numeros';
+async function numFile(n){
+  const url=new URL('./numeros/'+n+'.json',location.href).href;let c=null;
+  try{c=await caches.open(NUM_CACHE);const hit=await c.match(url);if(hit)return await hit.json()}catch(e){}
+  const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),20000);
+  try{const r=await fetch(url,{credentials:'omit',signal:ctl.signal});if(!r.ok)throw new Error('HTTP '+r.status);if(c)try{await c.put(url,r.clone())}catch(e){}return await r.json()}finally{clearTimeout(tm)}
+}
+async function numIndex(){if(!NUM.ix)NUM.ix=new Set((await numFile('index')).blocos);return NUM.ix}
+function numBloco(n){
+  if(!NUM.mem.has(n)){NUM.mem.set(n,numFile(n).catch(e=>{NUM.mem.delete(n);throw e}));if(NUM.mem.size>40)NUM.mem.delete(NUM.mem.keys().next().value)}
+  return NUM.mem.get(n);
+}
+// numeração de uma rua num bloco: onde fica o número pedido. Entre dois números conhecidos, interpola; fora da faixa, o extremo
+function numPonto(nome,deltas,num,x,y){
+  const v=decDeltas(deltas),n2=2**12,p=[];let n=0,la=Math.round(Math.atan(Math.sinh(Math.PI*(1-2*y/n2)))*180/Math.PI*1e5),lo=Math.round((x/n2*360-180)*1e5);
+  for(let i=0;i+2<v.length;i+=3){n+=v[i];la+=v[i+1];lo+=v[i+2];p.push([n,la/1e5,lo/1e5])}
+  let i=0;while(i<p.length&&p[i][0]<num)i++;
+  if(i<p.length&&p[i][0]===num)return {to:[p[i][1],p[i][2]],erro:0};
+  if(i>0&&i<p.length){const a=p[i-1],b=p[i],t=(num-a[0])/(b[0]-a[0]);return {to:[a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t],erro:0}}
+  const e=p[i?p.length-1:0];return {to:[e[1],e[2]],erro:Math.abs(e[0]-num),perto:e[0]};
+}
+async function numFind(trechos,num,resto,at){
+  const ix=await numIndex(),achados=[];
+  for(const h of trechos){
+    const chave=addrChave(h.name),nucleo=addrNucleo(chave),[x,y]=tileXY(h.to[0],h.to[1],12);let melhor=null;
+    for(let i=-1;i<=1;i++)for(let k=-1;k<=1;k++){
+      const n=(x+i)+'-'+(y+k);if(!ix.has(n))continue;
+      const b=await numBloco(n),exata=b.s[chave],listas=exata||Object.keys(b.s).filter(c=>addrNucleo(c)===nucleo).flatMap(c=>b.s[c]);
+      for(const [ci,d] of listas){
+        const r=numPonto(h.name,d,num,x+i,y+k),cidade=b.c[ci]||'',longe=rtM(h.to,r.to);
+        if(longe>6000||r.erro>500||resto&&cidade&&!(' '+resto+' ').includes(' '+addrNorm(cidade)+' ')&&addrCidade(resto,b.c))continue;
+        const nota=r.erro*20+longe;if(!melhor||nota<melhor.nota)melhor={nota,name:h.name+', '+num,cidade,to:r.to,erro:r.erro,perto:r.perto,rua:h.name,rank:h.rank};
+      }
+    }
+    if(melhor&&!achados.some(a=>rtM(a.to,melhor.to)<250)){melhor.m=at?rtM(at,melhor.to):0;achados.push(melhor)}
+    if(achados.length>=16)break;
+  }
+  return achados.sort((a,b)=>a.rank-b.rank||(a.erro>50)-(b.erro>50)||a.m-b.m).slice(0,8);
+}
+const addrCidade=(resto,cidades)=>cidades.some(c=>c&&(' '+resto+' ').includes(' '+addrNorm(c)+' ')); // o texto depois da vírgula cita uma cidade?
 async function addrFind(q,at){
-  const words=addrWords(q);if(!words.length||words.join('').length<3)return [];
+  const {num,resto}=addrParse(q),words=addrWords(q);if(!words.length||words.join('').length<3)return [];
   const ix=await addrIndex(),ok=new Map(),exact=' '+words.join(' ')+' ';
   ix.norm.forEach((n,i)=>{if(words.every(w=>n.includes(' '+w)))ok.set(i,n===exact?0:1)});
-  return ix.p.filter(p=>ok.has(p[0])).map(p=>{const to=[p[1]/1e5,p[2]/1e5];return {name:ix.names[p[0]],to,rank:ok.get(p[0]),m:at?rtM(at,to):0}})
-    .sort((x,y)=>x.rank-y.rank||x.m-y.m).slice(0,8);
+  const trechos=ix.p.filter(p=>ok.has(p[0])).map(p=>{const to=[p[1]/1e5,p[2]/1e5];return {name:ix.names[p[0]],to,rank:ok.get(p[0]),m:at?rtM(at,to):0}})
+    .sort((x,y)=>x.rank-y.rank||x.m-y.m);
+  if(num&&trechos.length){
+    try{const r=await numFind(trechos.slice(0,60),num,resto,at);if(r.length)return r}catch(e){}
+    return trechos.slice(0,8).map(t=>({...t,semNumero:num}));
+  }
+  return trechos.slice(0,8);
+}
+// o ponto da rua pedida em frente ao número (o endereço fica no lote; sem isso a rota podia parar na rua dos fundos)
+function rtNaRua(g,p,rua){
+  const alvo=addrNucleo(addrChave(rua)),kx=111320*Math.cos(p[0]*Math.PI/180),ky=110540;let best=null,bd=200;
+  for(const n of g.nodes){if(Math.abs(n.p[0]-p[0])>.005||Math.abs(n.p[1]-p[1])>.005)continue;
+    for(const [m] of n.e){if(addrNucleo(addrChave(n.v.get(m)))!==alvo)continue;
+      const ax=(n.p[1]-p[1])*kx,ay=(n.p[0]-p[0])*ky,dx=(m.p[1]-n.p[1])*kx,dy=(m.p[0]-n.p[0])*ky,q=dx*dx+dy*dy,t=q?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/q)):0,d=Math.hypot(ax+dx*t,ay+dy*t);
+      if(d<bd){bd=d;best=[n.p[0]+(m.p[0]-n.p[0])*t,n.p[1]+(m.p[1]-n.p[1])*t]}}}
+  return best||p;
 }
 const myPosition=()=>new Promise(res=>{
   if(ta.lastFix)return res([ta.lastFix.lat,ta.lastFix.lon]);
@@ -2301,7 +2370,7 @@ async function addrSearch(){
     const at=await myPosition(),hits=ADDR.hits=await addrFind(q.value,at),el=$('#taBoardSheet [data-rt-found]');
     if(!el){ADDR.busy=false;return}
     if(!hits.length)el.textContent='Não achei essa rua no estado de São Paulo. Escreva o nome como está na placa.';
-    else el.innerHTML=`<ul class="rt-list">${hits.map((h,i)=>`<li><div><b>${esc(h.name)}</b><small>${at?'a '+fmtDist(h.m)+' em linha reta':'distância desconhecida'}</small></div><button type="button" class="btn small primary" data-rt-go="${i}">Gerar</button></li>`).join('')}</ul>`;
+    else el.innerHTML=`<ul class="rt-list">${hits.map((h,i)=>`<li><div><b>${esc(h.name)}</b><small>${esc([h.cidade,h.semNumero?'número '+h.semNumero+' não encontrado: leva até a rua':h.erro>50?'numeração mais próxima: '+h.perto:'',at?'a '+fmtDist(h.m)+' em linha reta':'distância desconhecida'].filter(Boolean).join(' · '))}</small></div><button type="button" class="btn small primary" data-rt-go="${i}">Gerar</button></li>`).join('')}</ul>`;
   }catch(e){addrStatus('Não foi possível abrir a lista de ruas. Conecte à internet uma vez para gravá-la.')}
   ADDR.busy=false;
 }
@@ -2312,7 +2381,7 @@ async function addrRoute(hit,typed){
     await new Promise(r=>setTimeout(r,30)); // deixa o aviso aparecer antes da conta
     const g=await rtGraph([from,hit.to],90);
     if(!rtTrechos(g,from).length)throw new Error('Não há rua gravada perto de onde você está.');
-    const path=rtRota(g,from,hit.to,ta.speed>=8?ta.head:NaN);if(!path||path.length<2)throw new Error('Não achei caminho até essa rua.');
+    const path=rtRota(g,from,hit.rua?rtNaRua(g,hit.to,hit.rua):hit.to,ta.speed>=8?ta.head:NaN);if(!path||path.length<2)throw new Error('Não achei caminho até essa rua.');
     ADDR.busy=false;await rtOpen({pts:[path[0],path[path.length-1]],leg:path,name:hit.name.slice(0,30),addr:String(typed||hit.name).slice(0,80)});
   }catch(e){ADDR.busy=false;addrStatus(e.message||'Não foi possível calcular.')}
 }
@@ -2347,7 +2416,7 @@ function rtSave(){
 }
 function openRouteSheet(){
   if(ta.state!=='idle'||barrado('Rota'))return;const b=$('#taBoardSheet'),list=rtList().slice().reverse();
-  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e, se você sair do caminho, calcula outra rota até o destino, sem internet. Com o cronômetro rodando, uma voz avisa as curvas: a distância, o lado e o nome da rua.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Endereço ou nome da rua" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho (SP e Baixada Santista) e leva até a rua, sem o número da casa.</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
+  b.innerHTML=`<div class="sheet mu-sheet"><h2>Rotas definidas</h2><p class="lp-note">O traçado aparece no mapa do cronômetro. Com o cronômetro rodando, mostra quanto falta e, se você sair do caminho, calcula outra rota até o destino, sem internet. Com o cronômetro rodando, uma voz avisa as curvas: a distância, o lado e o nome da rua.</p><div class="rt-find"><input type="search" maxlength="80" enterkeyhint="search" placeholder="Rua e número (ex.: Av. Brasil, 150)" aria-label="Endereço do destino" data-rt-q><button type="button" class="btn small primary" data-rt-search>Buscar</button></div><p class="lp-note">A busca é feita no aparelho, no estado de São Paulo. Numeração: IBGE (Cadastro Nacional de Endereços).</p><div data-rt-found></div>${list.length?`<ul class="rt-list">${list.map(r=>`<li><div><b>${esc(r.name)}</b><small>${esc(r.addr||'sem endereço')} · ${fmtKm(r.km)} km</small></div><button type="button" class="btn small${NAV.r&&NAV.r.id===r.id?' primary':''}" data-rt-use="${esc(r.id)}">${NAV.r&&NAV.r.id===r.id?'Em uso':'Usar'}</button><button type="button" class="btn small" data-rt-del="${esc(r.id)}">Apagar</button></li>`).join('')}</ul>`:'<p class="muted">Nenhuma rota salva.</p>'}<div class="lp-actions">${NAV.r?'<button type="button" class="btn" data-rt-stop>Parar rota</button>':''}<button type="button" class="btn" data-rt-new>Nova rota</button><button type="button" class="btn primary" data-board-close>Pronto</button></div></div>`;
   b.classList.add('open');b.querySelector('[data-board-close]').focus({preventScroll:true});
   b.querySelector('[data-rt-q]').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addrSearch()}});
 }
