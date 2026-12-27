@@ -138,10 +138,10 @@ function cartao(pagina,id,titulo,antes){
   return el;
 }
 function renderInicio(){
-  const venc=cartao('page-dashboard','gVence','O que vence primeiro','#upcomingServicesPanel');
+  const venc=cartao('page-dashboard','gVence','O que vence primeiro','.home-map');
   if(venc){
-    const l=vencimentos().slice(0,6);
-    venc.innerHTML=l.length?l.map(v=>{const n=dias(v.data);return `<div class="setting-row"><div><strong>${esc(v.titulo)}</strong><small>${fmtDate(v.data)} · ${esc(v.detalhe)}</small></div><div><span class="pill ${classe(n)}">${prazoTexto(n)}</span> <button class="btn small" data-g="agenda-um" data-id="${esc(v.id)}">Pôr na agenda</button></div></div>`}).join('')+'<div class="setting-row"><div></div><button class="btn" data-g="agenda">Pôr todos na agenda</button></div>':'<div class="empty"><strong>Nada a vencer</strong>Cadastre documentos, serviços planejados, despesas fixas, CNH ou multas.</div>';
+    const todos=vencimentos(),l=todos.slice(0,6),atrasados=todos.filter(v=>dias(v.data)<0).length,mes=todos.filter(v=>{const n=dias(v.data);return n>=0&&n<=30}).length;
+    venc.innerHTML=l.length?`<div class="notice gs-prazo"><strong>${esc(l[0].titulo)}: ${prazoTexto(dias(l[0].data))}</strong><small>${atrasados} vencido${atrasados===1?'':'s'} · ${mes} nos próximos 30 dias · ${todos.length} no total</small></div>`+l.map(v=>{const n=dias(v.data);return `<div class="setting-row"><div><strong>${esc(v.titulo)}</strong><small>${fmtDate(v.data)} · ${esc(v.detalhe)}</small></div><div><span class="pill ${classe(n)}">${prazoTexto(n)}</span> <button class="btn small" data-g="agenda-um" data-id="${esc(v.id)}">Pôr na agenda</button></div></div>`}).join('')+'<div class="setting-row"><div></div><button class="btn" data-g="agenda">Pôr todos na agenda</button></div>':'<div class="empty"><strong>Nada a vencer</strong>Cadastre documentos, serviços planejados, despesas fixas, CNH ou multas.</div>';
   }
   const v=activeVehicle(),a=v&&alertaConsumo(v.id),av=cartao('page-dashboard','gConsumo','Alerta de consumo','#upcomingServicesPanel');
   if(av){av.parentNode.style.display=a?'':'none';av.innerHTML=a?`<div class="notice">${textoAlerta(a)}</div>`:''}

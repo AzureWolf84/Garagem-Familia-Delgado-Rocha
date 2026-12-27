@@ -31,5 +31,12 @@ function boost(gh,kmh,cor){
   gh.style.setProperty('--bc',cor);const caixa=gh.closest('.m3');if(caixa)caixa.style.setProperty('--bc',cor);
   return true;
 }
-window.GFCars={COLORS:CAR_COLORS,CARS,EXO,color,art,boost,boostCor,BST};
+// repinta um atlas vermelho na cor escolhida (vistas 3D e garagem): só a pintura vermelha muda, o branco do brilho fica
+const TINTA=[null,[101,165,255],[255,225,101],[96,215,165],[254,175,100],[188,143,255],[249,251,254],[62,68,78]];
+function repintar(g,w,h,cor){
+  const t=TINTA[cor];if(!t)return;const d=g.getImageData(0,0,w,h),p=d.data;
+  for(let i=0;i<p.length;i+=4){const r=p[i],v=p[i+1],b=p[i+2],m=Math.min(v,b),q=r-m;if(!p[i+3]||q<18||q<r*.18||v-b>q*.3||b-v>q*.3)continue;for(let j=0;j<3;j++)p[i+j]=Math.min(255,m*.8+q*t[j]/240)}
+  g.putImageData(d,0,0);
+}
+window.GFCars={COLORS:CAR_COLORS,CARS,EXO,color,art,boost,boostCor,BST,repintar};
 })();

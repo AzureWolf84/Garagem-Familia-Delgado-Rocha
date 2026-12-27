@@ -1435,3 +1435,57 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 .gv-caixa p{margin:0;font-weight:700}
 .gv-botoes{display:flex;flex-wrap:wrap;gap:8px}
 .gv-botoes>*{flex:1 1 140px;justify-content:center;text-align:center;text-decoration:none}
+
+/* 4.41.0: garagem, posição dos botões e retrospectiva */
+.gs{position:fixed;inset:0;z-index:85;display:flex;flex-direction:column;background:#10151f;color:#fff}
+.ta-stage>.gs{position:absolute}
+.gs-topo,.gs-barra{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#0a0e16;flex:0 0 auto}
+.gs-topo strong{font-size:18px;margin-right:auto}
+.gs-saldo{font-size:13px;color:#ffd21f;font-weight:700}
+.gs-barra{justify-content:space-between}
+.gs-rolo{flex:1 1 0;overflow:auto;overscroll-behavior:contain}
+.gs-parede{position:relative;height:210px;background:repeating-linear-gradient(0deg,#56422f 0 1px,transparent 1px 18px),repeating-linear-gradient(90deg,#56422f55 0 1px,transparent 1px 44px),#6d5139;border-bottom:8px solid #232a36;overflow:hidden}
+.gs-luzes{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-around}
+.gs-luzes i{width:70px;height:8px;background:#fff7d6;border-radius:0 0 8px 8px;box-shadow:0 10px 40px 14px #fff3b055}
+.gs-letreiro{position:absolute;left:50%;top:26px;transform:translateX(-50%);text-align:center;font-weight:900;letter-spacing:.12em;font-size:20px;white-space:nowrap;color:#7ee7ff;text-shadow:0 0 6px #25c8ff,0 0 18px #25c8ff}
+.gs-letreiro small{display:block;font-size:11px;letter-spacing:.3em;color:#ffb3e6;text-shadow:0 0 8px #ff2d95}
+.gs-ferramentas{position:absolute;left:12px;bottom:14px;background:#c99a5b;border:3px solid #5b3f22;border-radius:6px;padding:8px 10px;font-size:20px;max-width:42%;line-height:1.5}
+.gs-porta{position:absolute;right:12px;bottom:0;width:34%;max-width:240px;height:120px;background:repeating-linear-gradient(0deg,#9aa4b4 0 12px,#6f7a8c 12px 15px);border:5px solid #2b3342;border-bottom:0;border-radius:6px 6px 0 0}
+.gs-pneus{position:absolute;left:48%;bottom:4px;display:flex;flex-direction:column}
+.gs-pneus i{width:52px;height:17px;border-radius:50%/60%;background:#14171d;border:3px solid #333a47;margin-top:-3px}
+.gs-elevador{position:absolute;left:58%;bottom:0;display:flex;gap:28px}
+.gs-elevador i{width:9px;height:86px;background:#e8b50a;border-top:10px solid #c92a2a}
+.gs-piso{padding:12px;background:linear-gradient(#303846,#1d232e)}
+.gs-piso h3{margin:6px 0 8px;font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:#cfd8ea}
+.gs-ala{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:0}
+.gs-vaga{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px 8px;background:none;border:0;border-left:3px solid #ffd21f;border-right:3px solid #ffd21f;border-top:3px solid #ffd21f;color:#fff;margin:0 3px 12px;cursor:pointer}
+.gs-vaga img{width:62px;height:112px;filter:drop-shadow(0 6px 6px #0009)}
+.gs-vaga span{font-size:12px;font-weight:800;text-align:center}
+.gs-vaga em{font-size:11px;font-style:normal;color:#a9b8d6}
+.gs-vaga.sel{background:color-mix(in srgb,var(--gc) 26%,transparent);box-shadow:inset 0 0 0 2px var(--gc)}
+.gs-faixa{height:14px;margin:4px 0 14px;background:repeating-linear-gradient(45deg,#ffd21f 0 14px,#14171d 14px 28px);border-radius:4px}
+.gs-det{z-index:86}
+.gs-corpo{flex:1 1 0;display:flex;flex-wrap:wrap;gap:12px;padding:12px;overflow:auto;align-content:flex-start;justify-content:center;background:radial-gradient(circle at 50% 20%,#2c3a55,#10151f 70%)}
+.gs-palco{position:relative;flex:1 1 280px;max-width:460px;display:flex;flex-direction:column;align-items:center}
+.gs-mesa{position:relative;width:min(100%,380px);display:flex;justify-content:center}
+.gs-prato{position:absolute;left:2%;right:2%;bottom:1%;height:20%;border-radius:50%;background:radial-gradient(#6b7a99,#232c3f 70%);box-shadow:0 0 0 4px #47546f}
+.gs-palco canvas{position:relative;width:100%;height:auto;touch-action:none;cursor:grab}
+.gs-cima{position:relative;height:300px}
+.gs-giro{display:flex;gap:10px;margin-top:6px}
+.gs-aviso{font-size:12px;color:#a9b8d6;text-align:center}
+.gs-ficha{flex:1 1 240px;max-width:380px;display:flex;flex-direction:column;gap:12px}
+.gs-ficha dl{margin:0}
+.gs-ficha dl div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #ffffff1f;padding:7px 0}
+.gs-ficha dt{color:#a9b8d6}.gs-ficha dd{margin:0;font-weight:800}
+.gs-cores{display:flex;flex-wrap:wrap;gap:8px}
+.gs-cores button{width:38px;height:38px;border-radius:50%;border:2px solid #ffffff55}
+.gs-cores button[aria-pressed="true"]{border:4px solid #fff}
+.gs-entradas{display:flex;flex-wrap:wrap;gap:10px}
+.gs-retro select{max-width:52%;font-size:14px}
+@media(max-width:599px){.gs-elevador{display:none}}
+.gs-previa{flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;padding:10px}
+.gs-previa img{max-width:100%;max-height:100%}
+.gs-prazo small{display:block}
+.gs-editando :is(.ta-actions,.ta-zoom,#taRecenter,#ta3dBtn,#taTexBtn,#taCompass,#taGauge,#taTime,#taRadarMark,#taClose,#taRotate){outline:3px dashed #ffd21f;outline-offset:2px;touch-action:none;cursor:move}
+.gs-editando .ta-options{visibility:hidden}
+.gs-edicao{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:50;display:flex;gap:8px;align-items:center;background:#0a0e16ee;color:#fff;padding:8px 12px;border-radius:12px;font-size:13px;white-space:nowrap}
