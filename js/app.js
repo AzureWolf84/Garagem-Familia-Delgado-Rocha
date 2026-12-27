@@ -980,6 +980,14 @@ function tfAdvance(c,left){ // anda "left" metros pela rua; devolve a posição,
     s=tfSeg(c)}
   c.m+=left;const f=s.m?c.m/s.m:0;return [s.la+(s.lb-s.la)*f,s.lo+(s.ob-s.lo)*f,s];
 }
+// cada um na sua faixa: à direita do próprio sentido; quem vem de trás para ultrapassar passa pela esquerda (CTB, art. 29, IX)
+function tfFaixa(c,lat,lon,dir){const o=c.passa?-2.6:2.6;return [lat-Math.sin(dir)*o/110540,lon+Math.cos(dir)*o/(111320*Math.cos(lat*Math.PI/180))]}
+// não atravessa o carrinho da frente: perto dele, na mesma faixa e sentido, anda no ritmo dele
+function tfPasso(c){if(!c.ll)return c.v;let v=c.v;const k=Math.cos(c.ll[0]*Math.PI/180),sn=Math.sin(c.rumo),cs=Math.cos(c.rumo);
+  for(const o of TF.cars){if(o===c||!o.ll||!o.passa!==!c.passa||Math.cos(o.rumo-c.rumo)<.5)continue;
+    const y=(o.ll[0]-c.ll[0])*110540,x=(o.ll[1]-c.ll[1])*111320*k,frente=x*sn+y*cs,lado=Math.abs(x*cs-y*sn);
+    if(frente>=0&&frente<12&&lado<3&&(frente>.5||TF.cars.indexOf(o)<TF.cars.indexOf(c)))v=Math.min(v,o.v*(frente<8?.5:1))}
+  return v}
 function tfMake(w,i,dir){
   const c={who:TF_CHARS[TF.next++%TF_CHARS.length]},look={m:Math.random()*10|0,c:Math.random()*CAR_COLORS.length|0};
   tfUse(c,w,i,dir);
@@ -995,7 +1003,7 @@ function tfNearCar(ways,at,behind){ // na sua rua: um mais lento à frente (voc�
   if(behind)dir=-dir;else if(w.t.oneway==='yes')dir=1;
   const c=tfMake(w,best,dir);let p=tfAdvance(c,behind?40+Math.random()*50:60+Math.random()*90);
   if(!p){c.mk.remove();return null}
-  if(behind){const m=tfSeg(c).m;c.i+=c.dir;c.dir=-c.dir;c.m=m-c.m} // dá meia-volta: agora vem na sua direção de viagem
+  if(behind){const m=tfSeg(c).m;c.i+=c.dir;c.dir=-c.dir;c.m=m-c.m;c.passa=true} // dá meia-volta: agora vem na sua direção de viagem
   c.v=(behind?Math.max(25,ta.speed*(1.35+Math.random()*.3)):Math.max(8,ta.speed*(.4+Math.random()*.2)))/3.6;
   c.mk.setLatLng([p[0],p[1]]);return c;
 }
@@ -1221,12 +1229,12 @@ function tfTick(){
   coTick(dt);
   if(!ta.trafficOn||!at||ta.map.getZoom()<14){tfClear();return}
   TF.cars=TF.cars.filter(c=>{
-    const p=tfAdvance(c,c.v*dt);if(!p){c.mk.remove();return false}
+    const p=tfAdvance(c,tfPasso(c)*dt);if(!p){c.mk.remove();return false}
     const [lat,lon,s]=p;
     if(tfDist(at[0],at[1],lat,lon)>TF_GONE){c.mk.remove();return false}
     tfPass(c,at,lat,lon);
-    c.mk.setLatLng([lat,lon]);
     const dir=Math.atan2((s.ob-s.lo)*Math.cos(lat*Math.PI/180),s.lb-s.la);
+    c.ll=[lat,lon];c.rumo=dir;c.mk.setLatLng(tfFaixa(c,lat,lon,dir));
     c.el.firstChild.style.transform=`rotate(${Math.round(dir*180/Math.PI)}deg)`;
     if(c.was!==undefined){const turn=Math.atan2(Math.sin(dir-c.was),Math.cos(dir-c.was));c.was=undefined;if(Math.abs(turn)>.6){const k=turn>0?'turn-r':'turn-l';c.el.classList.add(k,'brake');setTimeout(()=>c.el.classList.remove(k),1600);setTimeout(()=>c.el.classList.remove('brake'),600)}}
     return true;

@@ -526,7 +526,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     const fator=Math.max(.25,Math.min(1.2,2**(m.getZoom()-18))).toFixed(2);
     // o seu carro nunca fica menor que 38 px; os outros ganham a mesma ampliação, para todos continuarem na mesma proporção
     // com a câmera inclinada, o que está atrás dela ou a mais de 450 m não é desenhado: a projeção jogava carros e placas no céu
-    const baixa=m.getPitch()>=50,kx=mLon(c.lat),longe=(r,q)=>{const x=(q.lng-c.lng)*kx,y=(q.lat-c.lat)*M_LAT,fora=baixa&&(Math.hypot(x,y)>450||x*Math.sin(b)+y*Math.cos(b)+d*Math.sin(pi)<=4);if(fora!==!!r.fora){r.fora=fora;r.box.classList.toggle('longe',fora);if(r.pe&&fora)r.pe.hidden=true}return fora};
+    const baixa=m.getPitch()>=50,kx=mLon(c.lat),longe=(r,q)=>{const x=(q.lng-c.lng)*kx,y=(q.lat-c.lat)*M_LAT,fora=baixa&&(Math.hypot(x,y)>450||x*Math.sin(b)+y*Math.cos(b)+d*Math.sin(pi)<=4);if(fora!==!!r.fora){r.fora=fora;r.box.classList.toggle('longe',fora);if(r.pe&&fora)r.pe.hidden=true;if(r.fala&&fora)r.fala.hidden=true}return fora};
     for(const r of [...marks.values()].sort((a,b)=>(b.meu?1:0)-(a.meu?1:0))){
       if(longe(r,r.mk.getLngLat()))continue;
       if(!r.vol){
@@ -556,8 +556,19 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
         if(meu){const fosco=some;if(fosco!==!!r.fosco){r.fosco=fosco;r.mk.setOpacity(fosco?'.3':'1','.3');if(r.pe)r.pe.style.opacity=fosco?'.3':''}}
         else if(some!==r.some){r.some=some;r.mk.getElement().style.display=some?'none':''}
       }
-      vista(r,ll,meu);
+      vista(r,ll,meu);fala(r,ll);
     }
+  }
+  // o balão do trânsito fica em pé, de frente para quem olha: preso ao carro ele deitava no chão e não dava para ler
+  function fala(r,ll){
+    const b=r.sc&&r.sc.querySelector('.tf-say'),p=b&&!b.hidden&&!r.some&&!r.fora?m.project(ll):null,W=el.clientWidth;
+    if(!p||p.x<0||p.x>W||p.y<0||p.y>el.clientHeight){if(r.fala)r.fala.hidden=true;return}
+    if(!r.fala){r.fala=document.createElement('div');el.appendChild(r.fala)}
+    const cl='ta-fala'+(b.classList.contains('angry')?' angry':'');
+    if(r.fala.className!==cl||r.fala.dataset.t!==b.textContent){r.fala.className=cl;r.fala.dataset.t=b.textContent;r.fala.replaceChildren(...[...b.childNodes].map(n=>n.cloneNode(true)))}
+    r.fala.hidden=false;
+    const w=r.fala.offsetWidth,h=r.fala.offsetHeight,x=Math.max(4,Math.min(W-w-4,p.x+(r.dx||0)-w/2)),y=Math.max(4,p.y+(r.dy||0)-(r.tam||40)*.7-h);
+    r.fala.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
   }
   // com a câmera inclinada, o carro que tem vistas vira um desenho em pé, escolhido pelo ângulo entre o rumo dele e o da câmera
   function vista(r,ll,meu){
@@ -587,6 +598,8 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     if(fx.width!==W||fx.height!==H){fx.width=W;fx.height=H}
     const g=fx.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,el.clientWidth,el.clientHeight);
     const pisca=(now%800)<400,treme=.85+.15*Math.sin(now/37)+.1*Math.sin(now/11);let anima=false;
+    // onde a câmera está: um carro rente a ela (ou atrás) projeta a luz invertida, e ela cobria a tela inteira
+    const c0=m.getCenter(),bx=m.getBearing()*Math.PI/180,recuo=1.5*el.clientHeight*mpp(c0.lat,m.getZoom())*Math.sin(m.getPitch()*Math.PI/180),kx0=mLon(c0.lat),baixa=m.getPitch()>=50;
     for(const r of marks.values()){
       if(!r.vol||r.vol.hidden||r.some||!r.tam||!(r.ppm>0))continue;
       const sc=r.sc;if(sc&&sc.hidden)continue;
@@ -594,15 +607,18 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       const ll=r.mk.getLngLat(),L=r.tam/r.ppm,a=(Number.isFinite(r.graus)?r.graus:0)*Math.PI/180,sa=Math.sin(a),ca=Math.cos(a),kx=mLon(ll.lat);
       // ponto no chão: f metros-de-carro à frente, l para a direita
       const P=(f,l)=>{const q=m.project([ll.lng+(f*sa+l*ca)*L/kx,ll.lat+(f*ca-l*sa)*L/M_LAT]);q.x+=r.dx||0;q.y+=r.dy||0;return q};
-      const poli=(pts,cor)=>{g.beginPath();pts.forEach(([f,l],i)=>{const q=P(f,l);i?g.lineTo(q.x,q.y):g.moveTo(q.x,q.y)});g.closePath();g.fillStyle=cor;g.fill()};
+      const c1=P(0,0),teto=r.tam*5,fora=Math.max(r.tam*2,60);
+      if(baixa&&(ll.lng-c0.lng)*kx0*Math.sin(bx)+(ll.lat-c0.lat)*M_LAT*Math.cos(bx)+recuo<Math.max(9,L*3+3))continue;
+      if(c1.x<-fora||c1.y<-fora||c1.x>el.clientWidth+fora||c1.y>el.clientHeight+fora)continue;
+      const poli=(pts,cor)=>{const q=pts.map(([f,l])=>P(f,l));if(q.some(v=>Math.hypot(v.x-c1.x,v.y-c1.y)>teto))return;g.beginPath();q.forEach((v,i)=>i?g.lineTo(v.x,v.y):g.moveTo(v.x,v.y));g.closePath();g.fillStyle=cor;g.fill()};
       const oval=(f,l,rf,rl,cor)=>poli(OVAL.map(([c,s])=>[f+c*rf,l+s*rl]),cor);
-      const halo=(f,l,raio,rgb,forca)=>{const c=P(f,l),b=P(f,l+raio),px=Math.max(2,Math.hypot(b.x-c.x,b.y-c.y)),gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,px);gr.addColorStop(0,`rgba(${rgb},${forca})`);gr.addColorStop(1,`rgba(${rgb},0)`);g.fillStyle=gr;g.fillRect(c.x-px,c.y-px,px*2,px*2)};
+      const halo=(f,l,raio,rgb,forca)=>{const c=P(f,l),b=P(f,l+raio),px=Math.max(2,Math.min(r.tam*.6,Math.hypot(b.x-c.x,b.y-c.y))),gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,px);gr.addColorStop(0,`rgba(${rgb},${forca})`);gr.addColorStop(1,`rgba(${rgb},0)`);g.fillStyle=gr;g.fillRect(c.x-px,c.y-px,px*2,px*2)};
       g.globalCompositeOperation='source-over';
       const sd=noite?0:.12; // de dia a sombra cai para um lado, como o sol; à noite fica embaixo
       oval(-sd,sd,.62,.34,'rgba(0,0,0,.2)');oval(-sd*.6,sd*.6,.52,.26,'rgba(0,0,0,.28)');
       g.globalCompositeOperation='lighter';
       const freio=cls.contains('brake'),feito=cls.contains('done'),correndo=!feito&&!transito&&(cls.contains('run')||r.corre)&&!(r.meu&&!(state().speed>=3)); // o seu carro parado não solta chama
-      if(!transito){const cor=r.gc||(r.gc=getComputedStyle(sc).getPropertyValue('--gc').trim()||'#38d6ff');const c=P(0,0),q=P(0,.6),px=Math.max(3,Math.hypot(q.x-c.x,q.y-c.y)*1.25),gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,px),hex=/^#[0-9a-f]{6}$/i.test(cor);
+      if(!transito){const cor=r.gc||(r.gc=getComputedStyle(sc).getPropertyValue('--gc').trim()||'#38d6ff');const c=P(0,0),q=P(0,.6),px=Math.max(3,Math.min(r.tam*1.1,Math.hypot(q.x-c.x,q.y-c.y)*1.25)),gr=g.createRadialGradient(c.x,c.y,0,c.x,c.y,px),hex=/^#[0-9a-f]{6}$/i.test(cor);
         gr.addColorStop(0,cor);gr.addColorStop(.45,hex?cor+'99':cor);gr.addColorStop(1,hex?cor+'00':'rgba(0,0,0,0)');g.save();g.translate(c.x,c.y);g.scale(1,Math.max(.45,Math.cos(m.getPitch()*Math.PI/180)));g.translate(-c.x,-c.y);
         g.globalAlpha=noite?.5:.28;g.fillStyle=gr;g.fillRect(c.x-px,c.y-px,px*2,px*2);g.restore()}
       if(noite&&!feito){
@@ -810,7 +826,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.esc=0}
     r.vol.hidden=!!(sc&&sc.hidden);
   }
-  function drop(l,r){if(hdOn&&r.moeda&&euEm){const q=r.mk.getLngLat();if(Math.hypot((q.lng-euEm.lng)*mLon(q.lat),(q.lat-euEm.lat)*M_LAT)<40)cid.estoura({lng:q.lng,lat:q.lat,v:+r.moeda.textContent||10,raio:r.raioHd||1.8,h:r.h||0})}if(r.pe)r.pe.remove();if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
+  function drop(l,r){if(hdOn&&r.moeda&&euEm){const q=r.mk.getLngLat();if(Math.hypot((q.lng-euEm.lng)*mLon(q.lat),(q.lat-euEm.lat)*M_LAT)<40)cid.estoura({lng:q.lng,lat:q.lat,v:+r.moeda.textContent||10,raio:r.raioHd||1.8,h:r.h||0})}if(r.pe)r.pe.remove();if(r.fala)r.fala.remove();if(r.vol)r.vol.remove();r.mk.remove();if(r.nodes)r.icon.append(...r.nodes);marks.delete(l)}
   const tras=document.createElement('div');tras.className='ta-tras';tras.hidden=true;tras.innerHTML=TRASEIRA;
   tras.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:3';el.appendChild(tras);
   tras.insertAdjacentHTML('afterbegin',window.GFCars.BST+window.GFCars.BST);
