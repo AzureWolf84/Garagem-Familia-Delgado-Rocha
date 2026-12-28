@@ -3168,6 +3168,7 @@ function navSpeak(clip,nome){
 let perfectA=null,perfectAte=0;
 function perfectVoz(){
   if(!ta.sound)return;voiceStop();const seq=VO.seq;VO.prio=5;VO.until=perfectAte=Date.now()+8400;VO.ducked=true;musicDuck(true);
+  if(TH.audio&&TH.name==='perfeito')TH.audio.volume=.35; // a música toca junto, por baixo da voz; volta ao normal quando ela termina
   perfectA=perfectA||new Audio('audio/perfect.mp3');VO.stop=()=>{perfectA.pause();perfectAte=0};
   perfectA.onended=()=>voiceEnd(seq);try{perfectA.currentTime=0}catch(e){}perfectA.play().catch(()=>{if(seq===VO.seq)voiceStop()});
 }
@@ -3194,7 +3195,7 @@ async function voiceFile(n,seq){
   const a=new Audio(`audio/${n}.mp3`);VO.stop=()=>{a.onended=null;a.pause()};a.onended=()=>voiceEnd(seq);VO.until=Date.now()+11000;setTimeout(()=>voiceEnd(seq),11000);await a.play();
 }
 // --- músicas do app: na espera da largada, sorteadas (de dia umas, de noite outras, sem repetir a anterior); uma na chegada ---
-const THEMES={dia:['audio/tema-menu.mp3','audio/tema-menu-2.mp3'],noite:['audio/tema-noite-1.mp3','audio/tema-noite-2.mp3'],chefe:'audio/tema-chefe.mp3',fim:'audio/tema-fim.mp3'},TH_VOL=.7,TH_DUCK=.08;
+const THEMES={dia:['audio/tema-menu.mp3','audio/tema-menu-2.mp3'],noite:['audio/tema-noite-1.mp3','audio/tema-noite-2.mp3'],chefe:'audio/tema-chefe.mp3',fim:'audio/tema-fim.mp3',perfeito:'audio/tema-perfect.mp3'},TH_VOL=.7,TH_DUCK=.08;
 const TH={audio:null,name:null,duck:false,faixa:''};
 const thLista=()=>THEMES[nightNow()?'noite':'dia']; // o mesmo dia e noite do mapa (automático pelo sol, ou o que foi escolhido em Mapa)
 function thMenu(){const l=thLista(),outras=l.filter(x=>x!==TH.faixa);TH.faixa=outras[Math.random()*outras.length|0];TH.audio.src=TH.faixa;TH.audio.play().catch(()=>{})}
@@ -3212,7 +3213,7 @@ function installThemes(){
   document.addEventListener('visibilitychange',()=>{if(document.hidden){if(TH.audio)TH.audio.pause()}else themeResume()});
   $('#timeAttack').addEventListener('click',themeResume); // se o celular barrar o início automático, o primeiro toque toca
   // fechar a tela do resultado encerra a música da chegada
-  new MutationObserver(()=>{if(TH.name==='fim'&&ta.state!=='finished'&&!$('#modalBack').classList.contains('open'))themeStop()}).observe($('#modalBack'),{attributes:true,attributeFilter:['class']});
+  new MutationObserver(()=>{if((TH.name==='fim'||TH.name==='perfeito')&&ta.state!=='finished'&&!$('#modalBack').classList.contains('open'))themeStop()}).observe($('#modalBack'),{attributes:true,attributeFilter:['class']});
 }
 
 // --- efeitos sonoros (não música) escolhidos pelo motorista: guardados só neste aparelho, não vão para o site nem para o backup ---
@@ -3679,10 +3680,11 @@ function stopTa(){
     gpsKm:g.fixes>1&&g.meters>0?Math.round(g.meters/100)/10:null,gpsGaps:g.gaps||0,gpsCoverage:ta.endAt>ta.startAt?Math.max(0,Math.min(1,1-(g.gapMs||0)/(ta.endAt-ta.startAt))):null};
   if(g.raw&&g.raw.length>1&&ta.lastFix)g.raw.push([ta.lastFix.lat,ta.lastFix.lon,ta.pending.durationMs/1000,g.raw[g.raw.length-1][3],0]); // fecha a trilha no instante da parada
   ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.prof=g.raw&&g.raw.length>1?tripProfile(g.raw):null;ta.pending.tol=ta.tol>=1?1:Math.floor(ta.tol*1000)/1000;ta.pending.coins=coSaldo();ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);ta.pending.limPct=ta.pending.durationMs>0?Math.min(100,Math.round((ta.limMs||0)/ta.pending.durationMs*100)):0;
-  musicPause();themePlay('fim');
+  musicPause();
   ta.pending.noOdo=g.fixes>1&&Math.round(ta.pending.gpsKm||0)===0; // o GPS não mediu nem 1 km inteiro de mudança no odômetro
   // perfeito só com o limite conhecido em 80% do trajeto: sem limite não há o que respeitar
   ta.pending.perfeito=ta.overSec===0&&(ta.pending.limPct||0)>=CH.COM_LIMITE&&!ta.pending.noOdo;
+  themePlay(ta.pending.perfeito?'perfeito':'fim');
   voiceStop();if(ta.pending.perfeito)perfectVoz();else say(ta.pending.noOdo?'cancel':ta.tol>=1?'bad':'good',5); // junto com a música da chegada
   if(ta.noLimWarned){const n=$('#persistentNotice');if(n&&/voz de velocidade/.test(n.textContent))n.classList.remove('show')}
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
