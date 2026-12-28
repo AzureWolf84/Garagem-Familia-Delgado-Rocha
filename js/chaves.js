@@ -1,6 +1,6 @@
 // 4.42.0: chaves dos carros secretos e selo Bom Condutor: tela de conquista, som e painel. Carregado antes de app.js (ele chama ligar()).
 window.GFChaves={ligar(A){'use strict';
-const {$,ta,CARS,esc,notas}=A;
+const {$,ta,CARS,esc,notas,espera=()=>0}=A;
 // correndo, dentro da tela do cronômetro (que pode estar girada); parado, por cima de tudo, inclusive do formulário da chegada
 const tela=()=>ta.state==='running'&&!$('#timeAttack').hidden?$('#taStage'):document.body;
 let audio=null,buf=null,fecha=0;
@@ -11,7 +11,7 @@ function som(){
   [523,659,784,1047].forEach(f=>n.push([f,.46,1.6,.07,'triangle']));
   [4186,3520,4699,3951,5274].forEach((f,i)=>n.push([f,.9+i*.23,.3,.035,'sine']));
   notas(n);
-  setTimeout(()=>{audio=audio||new Audio('audio/chave.mp3');audio.currentTime=0;audio.play().catch(()=>{})},650);
+  setTimeout(()=>{audio=audio||new Audio('audio/chave.mp3');audio.currentTime=0;audio.play().catch(()=>{})},650+espera()); // depois do "Perfect", para as duas vozes não se atropelarem
 }
 const chave=cls=>`<i class="chave-anim ${cls||''}" aria-hidden="true"></i>`;
 function fechar(){clearTimeout(fecha);document.querySelectorAll('.chave-tela').forEach(e=>e.remove())}

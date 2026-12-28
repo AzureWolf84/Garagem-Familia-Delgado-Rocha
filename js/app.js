@@ -3164,6 +3164,13 @@ function navSpeak(clip,nome){
   return true;
 }
 // prio: 5 chegada, 4 barra vazia, 3 velocidade, 2 posição, 1.5 voando, 1 atrás. Uma fala só interrompe outra de prioridade menor. Devolve false se não pôde falar agora
+// chegada sem passar do limite nenhuma vez: a sua gravação "Perfect", no lugar da voz de chegada
+let perfectA=null,perfectAte=0;
+function perfectVoz(){
+  if(!ta.sound)return;voiceStop();const seq=VO.seq;VO.prio=5;VO.until=perfectAte=Date.now()+8400;VO.ducked=true;musicDuck(true);
+  perfectA=perfectA||new Audio('audio/perfect.mp3');VO.stop=()=>{perfectA.pause();perfectAte=0};
+  perfectA.onended=()=>voiceEnd(seq);try{perfectA.currentTime=0}catch(e){}perfectA.play().catch(()=>{if(seq===VO.seq)voiceStop()});
+}
 function say(kind,prio,{force,duck,fallback}={}){
   if(!ta.sound&&!force)return false;
   if(VO.until>Date.now()&&VO.prio>=prio&&!force)return false;
@@ -3674,7 +3681,9 @@ function stopTa(){
   ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.prof=g.raw&&g.raw.length>1?tripProfile(g.raw):null;ta.pending.tol=ta.tol>=1?1:Math.floor(ta.tol*1000)/1000;ta.pending.coins=coSaldo();ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);ta.pending.limPct=ta.pending.durationMs>0?Math.min(100,Math.round((ta.limMs||0)/ta.pending.durationMs*100)):0;
   musicPause();themePlay('fim');
   ta.pending.noOdo=g.fixes>1&&Math.round(ta.pending.gpsKm||0)===0; // o GPS não mediu nem 1 km inteiro de mudança no odômetro
-  voiceStop();say(ta.pending.noOdo?'cancel':ta.tol>=1?'bad':'good',5); // junto com a música da chegada, no volume normal dela
+  // perfeito só com o limite conhecido em 80% do trajeto: sem limite não há o que respeitar
+  ta.pending.perfeito=ta.overSec===0&&(ta.pending.limPct||0)>=CH.COM_LIMITE&&!ta.pending.noOdo;
+  voiceStop();if(ta.pending.perfeito)perfectVoz();else say(ta.pending.noOdo?'cancel':ta.tol>=1?'bad':'good',5); // junto com a música da chegada
   if(ta.noLimWarned){const n=$('#persistentNotice');if(n&&/voz de velocidade/.test(n.textContent))n.classList.remove('show')}
   ta.pending.maxKmh=ta.maxSpeed>0?Math.round(ta.maxSpeed):null;ta.pending.beeps=ta.beeps||0;
   ta.speed=NaN;updateGauge();
@@ -3728,11 +3737,13 @@ function renderOdoConfirm(){
     box.innerHTML=`<label for="ta-km-end">Km no painel do carro agora *</label><input id="ta-km-end" type="number" min="0" step="1" inputmode="numeric" required value="${est!==null?est:''}"><small>${est!==null?'Digite o valor exato do painel; ele passa a ser o odômetro do app.':'Sem distância pelo GPS: digite o km que o painel do carro mostra.'}</small>`;
   }
 }
+// faixa de comemoração no topo do registro; as animações rodam poucas vezes e param (não esquenta o aparelho)
+const perfectHtml=()=>`<div class="pf" role="status" aria-label="Perfect! Nenhum excesso de velocidade"><div class="pf-luz" aria-hidden="true"></div>${Array.from({length:18},(_,i)=>`<i class="pf-c" aria-hidden="true" style="--x:${(i*53)%100}%;--d:${(i%6)*.15}s;--c:${['#ffd24a','#ff3b30','#1f7bff','#19c37d','#ff5fd2'][i%5]}"></i>`).join('')}<strong aria-hidden="true">${[...'PERFECT!'].map((l,i)=>`<b style="--i:${i}">${l}</b>`).join('')}</strong><small>★ Nenhum excesso de velocidade ★</small></div>`;
 function openTaSaveForm(){
   const p=ta.pending;if(!p)return;
   const vs=activeVehicles();const places=knownPlaces();
   const gpsTxt=p.gpsKm?`${fmtKm(p.gpsKm)} km pelo GPS · média ${Math.round(p.gpsKm/(p.durationMs/3600000))} km/h${p.gpsGaps?` · ${p.gpsGaps} intervalo(s) sem sinal (distância aproximada)`:''}`:'Sem distância pelo GPS.';
-  openModal('Trajeto concluído',`<form id="taForm"><div class="ta-summary"><strong>${fmtDur(p.durationMs)}</strong><span>Saída ${fmtClock(p.startAt)} · chegada ${fmtClock(p.endAt)}${new Date(p.startAt).toDateString()!==new Date(p.endAt).toDateString()?' (dia seguinte)':''}</span><span>${esc(gpsTxt)}</span></div>
+  openModal('Trajeto concluído',`${p.perfeito?perfectHtml():''}<form id="taForm"><div class="ta-summary"><strong>${fmtDur(p.durationMs)}</strong><span>Saída ${fmtClock(p.startAt)} · chegada ${fmtClock(p.endAt)}${new Date(p.startAt).toDateString()!==new Date(p.endAt).toDateString()?' (dia seguinte)':''}</span><span>${esc(gpsTxt)}</span></div>
   <datalist id="taPlaces">${places.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>
   <div class="formgrid"><div class="field full form-section"><strong>Trajeto feito</strong></div>
   <div class="field"><label for="ta-from">De (lugar X) *</label><input id="ta-from" list="taPlaces" required maxlength="80" autocomplete="off" placeholder="Ex.: Casa"></div>
@@ -4882,7 +4893,7 @@ await hydrateBlobs();requestPersistentStorage();wire();installExtensions();insta
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});if(window.GFGaragem)window.GFGaragem.ligar({get data(){return data},$,esc,uid,money,fmtDate,today,isoDate,ymOf,recurringDue,vehicleById,vehicleName,activeVehicle,activeVehicles,persist,notify,openModal,closeModal,askConfirm,refreshAll,download,fuelMetrics,setPage,openDocumentForm,openRecordForm,openTimeAttack,PAGE_RENDER});
   if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
   if(window.GFViagem)window.GFViagem.ligar({ta,NAV,$,esc,notify,barrado,say,VOICES,VO,navSet,rtGraph,rtRota,rtTrechos,rtNaRua,rtKm,rtM,rtList,addrFind,myPosition,routeRuns,routeSummary,fmtDur,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
-  if(window.GFChaves)chUi=window.GFChaves.ligar({$,ta,CARS,esc,notas:coNotas});
+  if(window.GFChaves)chUi=window.GFChaves.ligar({$,ta,CARS,esc,notas:coNotas,espera:()=>Math.max(0,perfectAte-Date.now())});
   if(window.GFShow)window.GFShow.ligar({visivel,temSelo,openFines,SEC,chaves:()=>{const c=shop().ch;return {total:chTotal(c),camp:c.c.length,mapa:c.m,corrida:chCorrida(c),viagem:c.v,rota:c.r}},get data(){return data},ta,$,esc,notify,CARS,EXO,KART,CAR_COLORS,carColor,carSvg,PRECO,REVENDA,carLivre,shopBuy,shop,prefCar,money,isoDate,ymOf,download,PAGE_RENDER,
     escolherCarro:c=>{try{localStorage.setItem(CAR_KEY,JSON.stringify(carOk(c)))}catch(e){}taOptionsUi();drawMyCar();updateGauge()}});
   applyTheme();syncSettingsForm();refreshAll();setReportPreset('month');if(storageLoadIssue){const recoveryNotice=$('#storageRecoveryNotice');if(recoveryNotice){recoveryNotice.style.display='block';recoveryNotice.textContent='Atenção: '+storageLoadIssue+' As gravações estão bloqueadas para evitar sobrescrever os dados anteriores. Acesse “Backup e dados” e restaure um backup válido. Se não houver backup, não limpe os dados do navegador.'}}runSelfTests();
