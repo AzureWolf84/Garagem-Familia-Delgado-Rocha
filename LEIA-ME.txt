@@ -1,4 +1,4 @@
-SAFE (5.0.0, branch safe-branch): regularidade em vez de corrida; dados em área própria; ver docs/superpowers/specs/2026-12-28-safe-branch-design.md.
+SAFE (SAFE-4.50.0, branch safe-branch): regularidade em vez de corrida; dados em área própria; ver docs/superpowers/specs/2026-12-28-safe-branch-design.md.
 
 GARAGEM DA FAMILIA DELGADO ROCHA - versao 4.9.0 (GitHub Pages)
 Envie para a raiz do repositorio: index.html, sw.js, manifest.webmanifest, icon*.png, icon.svg e as pastas css/, js/, fonts/, audio/, pistas/ e radares/ (inclui js/vendor e css/vendor com a biblioteca Leaflet).
