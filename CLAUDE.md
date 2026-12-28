@@ -1,0 +1,20 @@
+# Duas linhas de desenvolvimento
+
+| Linha | Branch | Versão | Quando usar |
+|---|---|---|---|
+| Main | `main` | `x.y.z` | **Padrão**: todo pedido de mudança |
+| Safe | `safe-branch` | `SAFE-x.y.z` | Só quando o dono do app disser que é na Safe |
+
+- Sem indicação no pedido, trabalhe no `main` como de costume e não abra nem altere o `safe-branch`.
+- Não leve mudanças de uma linha para a outra sem pedido.
+- Publicar no `main` exige permissão a cada versão.
+- Toda mudança publicada no app muda o texto de versão (`?v=`, rodapé, título e nome do cache em `sw.js`).
+
+## Só para pedidos na Safe
+
+- Leia antes `docs/HISTORICO.md` e `docs/superpowers/specs/2026-12-28-safe-branch-design.md` (existem no `safe-branch`).
+- Se um pedido afrouxar essas regras de segurança, avise antes de fazer.
+- Os dados são separados: a Safe só lê os dados do main.
+- Ao publicar, acrescente uma linha em `docs/HISTORICO.md`.
+
+Histórico do main: `git log main`.
