@@ -3072,7 +3072,7 @@ async function shopBuy(i,depois){
   if(falta>0){notify(`${nome} custa ${moedas(preco)} moedas. Faltam ${moedas(falta)}.`);return}
   if(!await askConfirm(`Comprar ${nome} por ${moedas(preco)} moedas? Sobram ${moedas(-falta)}.`))return;
   const s=shop();if(carLivre(i,s)||s.saldo<preco)return;s.saldo-=preco;s.carros.push(i);data.shop=s;
-  if(persist('Carro comprado',`${nome} · ${preco} moedas`))depois();
+  if(persist('Carro comprado',`${nome} · ${preco} moedas`)){depois();chUi&&chUi.compra(nome,carSvg({m:i,c:prefCar().c},150,270),moedas(preco),moedas(shop().saldo))}
 }
 function openFines(){
   if(ta.state!=='idle')return;const s=shop(),ab=abertas(s),total=devido(s),b=$('#taBoardSheet'),data_=t=>new Date(t).toLocaleDateString('pt-BR');

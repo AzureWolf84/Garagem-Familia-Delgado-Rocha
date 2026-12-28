@@ -196,3 +196,14 @@ body>.chave-tela,body>.chave-toast{position:fixed;z-index:400}
 .ta[data-map="off"][data-state="idle"] .ta-stage.ta-land .ta-opt-grid>#taFineBtn .selo-ic{display:none}
 /* 4.42.0: o fantasma pode ser qualquer carro; a cor dele continua no contorno luminoso */
 .gh:not(.me) .gh-car{filter:drop-shadow(0 0 4px var(--gc)) drop-shadow(0 2px 3px rgba(0,0,0,.8))}
+/* carro comprado: confete que cai uma vez (sem animação contínua, além dos raios da conquista) */
+.compra-tela h2{font-size:34px}
+.compra-carro{z-index:1;animation:compraEntra .9s cubic-bezier(.2,1.4,.4,1) both;filter:drop-shadow(0 0 18px #ffd24a)}
+.compra-carro svg{max-height:44vh;width:auto}
+.compra-nome{font:900 26px system-ui,sans-serif}.compra-toque{opacity:.7;font-size:12px}
+.confete{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.confete i{position:absolute;top:-16px;left:var(--x);width:8px;height:14px;background:var(--c);animation:confeteCai var(--t) linear var(--d) 2 both}
+@keyframes confeteCai{to{translate:0 110vh;rotate:720deg}}
+@keyframes compraEntra{from{scale:.2;rotate:-25deg;opacity:0}}
+@media (prefers-reduced-motion:reduce){.compra-carro,.confete i{animation:none!important}.confete{display:none}}
+.compra-tela{overflow:hidden}
