@@ -674,6 +674,7 @@ const fmtDist=m=>m>=1000?(m/1000).toLocaleString('pt-BR',{maximumFractionDigits:
 function armPista(id){
   if(id&&barrado('Pistas'))return;
   ta.pistaId=pistaById(id)?id:null;ta.boss=false;$('#taBoardSheet').classList.remove('open');closePistaScreen();
+  chefeSorteio();
   setGhosts(null,[]);evalGhosts(ta.lastFix);
   drawPista();renderGhostInfo();if(ta.pistaId)idlePosition();
 }
@@ -2030,6 +2031,15 @@ function chefePremio(c){ // paga uma vez; só paga de novo se vencer um chefe ma
   const w=data.bossWins&&typeof data.bossWins==='object'?data.bossWins:{};
   if(w[c.pistaId]&&c.ms>=w[c.pistaId])return 0;
   data.bossWins={...w,[c.pistaId]:c.ms};shopCredit(CHEFE_PREMIO);return CHEFE_PREMIO;
+}
+const CHEFE_CHANCE=.25;
+function chefeSorteio(){ // 1 em 4: ao escolher a pista, o chefe aparece sozinho; o aviso é escrito e falado (voz do aparelho)
+  const b=ta.state==='idle'&&!ta.champ&&chefeDe(ta.pistaId);if(!b||Math.random()>=CHEFE_CHANCE)return;
+  ta.boss=true;if(!ta.ghostsOn){ta.ghostsOn=true;taOptionsUi()}
+  notify(`⚔ O chefe ${b.name} apareceu!`);
+  const S=window.speechSynthesis,v=ta.sound&&S&&S.getVoices().find(v=>/^pt/i.test(v.lang)&&v.localService);if(!v)return;
+  const u=new SpeechSynthesisUtterance(`Atenção! O chefe ${b.name.toLowerCase()} apareceu. Vença sem passar do limite.`);u.voice=v;u.lang=v.lang;u.rate=1.05;
+  u.onend=u.onerror=()=>musicDuck(false);musicDuck(true);S.cancel();S.speak(u);
 }
 const chefeTitulo=nome=>!!nome&&timedRuns().some(r=>r.chefe&&r.player===nome);
 function openChefeForm(runId,pistaId){
