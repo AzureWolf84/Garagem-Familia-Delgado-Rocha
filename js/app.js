@@ -106,6 +106,8 @@ function readingsOf(v){
       if(!(km>0))continue;
       out.push({km,ts:recordTimestampMs(r)});
     }
+  // saída e chegada das viagens (cronômetro ou registro manual) também são leituras do odômetro
+  for(const r of data.readings||[])if(r.vehicleId===v.id&&Number(r.km)>0)out.push({km:Number(r.km),ts:Date.parse(r.at||r.date+'T12:00:00')});
   return out;
 }
 function lastReadingTs(v){
