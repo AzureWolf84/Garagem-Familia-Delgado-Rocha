@@ -1511,3 +1511,11 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 @keyframes pfCai{to{translate:0 150px;rotate:540deg}}
 @media (prefers-reduced-motion:reduce){.pf,.pf b,.pf-luz{animation:none}.pf-c{display:none}}
 @media (max-height:520px){.pf{padding:6px 8px}.pf strong{font-size:34px}}
+
+/* PERFECT nos rankings: selo dourado com estrelinhas piscando */
+.hs-flag.perfect,.pill.perfect{padding:2px 10px;border-radius:6px;background:linear-gradient(90deg,#ffd24a,#ff9d1f);color:#3a1500;font-style:italic;font-weight:900;letter-spacing:.06em}
+.hs-flag.perfect,.pill.perfect{position:relative;display:inline-block}
+.hs-flag.perfect{margin:4px 14px 8px 8px}
+.estrela{position:absolute;z-index:2;font-style:normal;line-height:1;color:#ffe45c;text-shadow:0 0 6px #ffb300,0 0 2px #7a4a00;pointer-events:none;translate:-50% 0;opacity:0;animation:estrelaPisca 1.6s ease-in-out infinite}
+@keyframes estrelaPisca{0%,100%{opacity:0;scale:.3}50%{opacity:1;scale:1.2;rotate:45deg}}
+@media (prefers-reduced-motion:reduce){.estrela{animation:none;opacity:1}}
