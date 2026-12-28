@@ -4649,7 +4649,7 @@ function setReportPreset(which){const now=new Date(),pad=n=>String(n).padStart(2
 
 async function handleDelete(value){const [type,id]=value.split(':');const arr=type==='maintenance'?data.maintenance:type==='fuel'?data.fuel:data.expenses;const r=arr.find(x=>x.id===id);if(!r)return;if(!await askConfirm(`Excluir "${r.title||r.date}"? Essa ação será registrada no histórico local.`))return;const idx=arr.findIndex(x=>x.id===id);arr.splice(idx,1);if(!persist('Registro excluído',`${typeLabel(type)}: ${r.title||r.date}`)){refreshAll();return}refreshAll();notify('Registro excluído e alteração gravada localmente.')}
 function applyTheme(){
-  const t=data.settings.theme;
+  const t=window.azureDenPonte?.tema()||data.settings.theme;
   const dark=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme=dark?'dark':'light';
   try{localStorage.setItem('garagemTheme',t||'system')}catch(e){}
