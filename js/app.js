@@ -673,7 +673,7 @@ const startDistance=pi=>{const t=runTrack(pi);return ta.lastFix&&t.length?havers
 const fmtDist=m=>m>=1000?(m/1000).toLocaleString('pt-BR',{maximumFractionDigits:1})+' km':Math.round(m)+' m';
 function armPista(id){
   if(id&&barrado('Pistas'))return;
-  ta.pistaId=pistaById(id)?id:null;ta.boss=false;$('#taBoardSheet').classList.remove('open');closePistaScreen();
+  ta.pistaId=pistaById(id)?id:null;ta.boss=false;if(ta.pistaId)ta.bossRota=null;$('#taBoardSheet').classList.remove('open');closePistaScreen();
   chefeSorteio();
   setGhosts(null,[]);evalGhosts(ta.lastFix);
   drawPista();renderGhostInfo();if(ta.pistaId)idlePosition();
@@ -1689,7 +1689,7 @@ function checkSpeedAlert(){
   if(sp>overAt(lim.value)){if(!L.alerted){L.alerted=true;L.alertAt=Date.now();speedVoice()}} // uma fala a cada vez que passa do limite
   else if(sp<=overAt(lim.value)-3)L.alerted=false;
 }
-function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound){speedVoice(true);if(ta.state==='idle')themePlay('menu');else if(ta.state==='running'&&ta.boss)themePlay('chefe')}else{voiceStop();themeStop()}updateGauge()}
+function toggleTaSound(){ta.sound=!ta.sound;try{localStorage.setItem('garagemTaSound',ta.sound?'1':'0')}catch(e){}if(ta.sound){speedVoice(true);if(ta.state==='idle')themePlay('menu');else if(ta.state==='running'&&chefeAtivo())themePlay('chefe')}else{voiceStop();themeStop()}updateGauge()}
 
 // --- opções antes de iniciar (mapa e limite online) ---
 function taOptionsUi(){
@@ -2022,24 +2022,49 @@ function sanitizeBosses(o){
   return out;
 }
 const chefeItem=b=>({run:{...b.run,car:b.car},tag:'⚔ '+b.name,mark:'',chefe:true});
+// rota: o chefe é o seu melhor tempo sem excesso que fez esse mesmo caminho (o marcado numa pista tem preferência)
+const perto=(a,b)=>haversine(ptOf(a),ptOf(b))<=200;
+const mesmoCaminho=(line,tr)=>!!tr&&tr.length>1&&perto(tr[0],line[0])&&perto(tr[tr.length-1],line[line.length-1])&&sameWay(tr,line)&&sameWay(line,tr);
+function chefeDaRota(line){
+  const vale=r=>r.overSec===0&&r.limPct>=CH.COM_LIMITE&&isGhostable(r)&&mesmoCaminho(line,runTrack(r));
+  const marcado=Object.values(chefes()).find(b=>vale(b.run));if(marcado)return {...marcado,line};
+  const run=timedRuns().filter(vale).sort((a,b)=>a.durationMs-b.durationMs)[0];
+  return run?{name:'CHEFE',car:{...CHEFE_CARRO},run,line}:null;
+}
+const chefeAtivo=()=>ta.champ?null:ta.bossRota||(ta.boss?chefeDe(ta.pistaId):null);
 function chefeVitoria(p,pistaId){ // vale o mesmo caminho, mais rápido, sem 1 s de excesso e com o limite conhecido
-  const b=chefeDe(pistaId),pi=pistaId&&pistaById(pistaId);if(!b||!pi)return null;
-  const falha=!matchesPista(pi,p.track)?'o percurso da pista não foi completado':ta.overSec>0?'houve excesso de velocidade':(p.limPct||0)<CH.COM_LIMITE?'o limite da via não foi verificado em 80% do trajeto':p.durationMs>=b.run.durationMs?'o tempo do chefe foi mais rápido':'';
-  return {ok:!falha,falha,pistaId,name:b.name,ms:b.run.durationMs};
+  const rota=ta.bossRota,b=chefeAtivo(),pi=pistaId&&pistaById(pistaId);if(!b||(!rota&&!pi))return null;
+  const feito=rota?mesmoCaminho(rota.line,p.track):matchesPista(pi,p.track);
+  const falha=!feito?`o percurso da ${rota?'rota':'pista'} não foi completado`:ta.overSec>0?'houve excesso de velocidade':(p.limPct||0)<CH.COM_LIMITE?'o limite da via não foi verificado em 80% do trajeto':p.durationMs>=b.run.durationMs?'o tempo do chefe foi mais rápido':'';
+  return {ok:!falha,falha,pistaId:rota?null:pistaId,line:rota&&[rota.line[0],rota.line[rota.line.length-1]],name:b.name,ms:b.run.durationMs};
 }
 function chefePremio(c){ // paga uma vez; só paga de novo se vencer um chefe mais rápido que o já vencido
+  if(c.line){ // rotas: identificadas pela saída e chegada, porque a rota traçada na hora muda de código
+    const l=Array.isArray(data.bossRotas)?data.bossRotas:[],v=l.find(x=>x&&x.a&&x.b&&perto(x.a,c.line[0])&&perto(x.b,c.line[1]));
+    if(v&&c.ms>=v.ms)return 0;
+    data.bossRotas=[...l.filter(x=>x!==v),{a:c.line[0],b:c.line[1],ms:c.ms}].slice(-100);shopCredit(CHEFE_PREMIO);return CHEFE_PREMIO;
+  }
   const w=data.bossWins&&typeof data.bossWins==='object'?data.bossWins:{};
   if(w[c.pistaId]&&c.ms>=w[c.pistaId])return 0;
   data.bossWins={...w,[c.pistaId]:c.ms};shopCredit(CHEFE_PREMIO);return CHEFE_PREMIO;
 }
 const CHEFE_CHANCE=.25;
-function chefeSorteio(){ // 1 em 4: ao escolher a pista, o chefe aparece sozinho; o aviso é escrito e falado (voz do aparelho)
-  const b=ta.state==='idle'&&!ta.champ&&chefeDe(ta.pistaId);if(!b||Math.random()>=CHEFE_CHANCE)return;
-  ta.boss=true;if(!ta.ghostsOn){ta.ghostsOn=true;taOptionsUi()}
-  notify(`⚔ O chefe ${b.name} apareceu!`);
+function chefeAnuncia(nome){ // o aviso é escrito e falado (voz do próprio aparelho)
+  if(!ta.ghostsOn){ta.ghostsOn=true;taOptionsUi()}
+  notify(`⚔ O chefe ${nome} apareceu!`);
   const S=window.speechSynthesis,v=ta.sound&&S&&S.getVoices().find(v=>/^pt/i.test(v.lang)&&v.localService);if(!v)return;
-  const u=new SpeechSynthesisUtterance(`Atenção! O chefe ${b.name.toLowerCase()} apareceu. Vença sem passar do limite.`);u.voice=v;u.lang=v.lang;u.rate=1.05;
+  const u=new SpeechSynthesisUtterance(`Atenção! O chefe ${nome.toLowerCase()} apareceu. Vença sem passar do limite.`);u.voice=v;u.lang=v.lang;u.rate=1.05;
   u.onend=u.onerror=()=>musicDuck(false);musicDuck(true);S.cancel();S.speak(u);
+}
+function chefeSorteio(){ // 1 em 4: ao escolher a pista, o chefe aparece sozinho
+  const b=ta.state==='idle'&&!ta.champ&&chefeDe(ta.pistaId);if(!b||Math.random()>=CHEFE_CHANCE)return;
+  ta.boss=true;chefeAnuncia(b.name);
+}
+function chefeSorteioRota(){ // 1 em 4: ao definir a rota antes da largada (com pista escolhida, vale a pista)
+  const era=ta.bossRota;ta.bossRota=null;
+  if(ta.state!=='idle'||ta.champ)return;
+  if(NAV.r&&!ta.pistaId&&Math.random()<CHEFE_CHANCE){ta.bossRota=chefeDaRota(NAV.r.line);if(ta.bossRota)chefeAnuncia(ta.bossRota.name)}
+  if(era||ta.bossRota){setGhosts(null,[]);evalGhosts(ta.lastFix);renderGhostInfo()}
 }
 const chefeTitulo=nome=>!!nome&&timedRuns().some(r=>r.chefe&&r.player===nome);
 function openChefeForm(runId,pistaId){
@@ -2057,6 +2082,7 @@ function openChefeForm(runId,pistaId){
 
 // 4.16.5: fantasma só existe com uma pista escolhida; sem pista, nenhum aparece.
 function evalGhosts(){
+  if(ta.bossRota&&!ta.champ){setGhosts('rota',[chefeItem(ta.bossRota)]);return}
   const pi=ta.ghostsOn&&ta.pistaId&&pistaById(ta.pistaId);
   if(!pi){setGhosts(null,[]);return}
   const k=routeKey(pi.from,pi.to);
@@ -2146,7 +2172,7 @@ function renderGhostInfo(){
     let h;
     if(ta.champ)h=`${esc(cupTitle(ta.champ))} · ${ta.ghosts.length} adversários${esc(far)}`;
     else if(!ta.ghostsOn)h='Fantasmas desligados.';
-    else if(ta.boss&&chefeDe(ta.pistaId)&&idle){const b=chefeDe(ta.pistaId);h=`<button type="button" id="taBossBtn">⚔ Desafio: ${esc(b.name)} em ${fmtDur(b.run.durationMs)}, sem excesso · <u>sair</u></button>`}
+    else if(chefeAtivo()&&idle){const b=chefeAtivo();h=`<button type="button" id="taBossBtn">⚔ Desafio${ta.bossRota?' na rota':''}: ${esc(b.name)} em ${fmtDur(b.run.durationMs)}, sem excesso · <u>sair</u></button>`}
     else if(r&&ta.state!=='running')h=`<button type="button" id="taBoardBtn">${ta.ghosts.length} fantasma(s): ${pi?esc(pi.name):esc(r.from)+' → '+esc(r.to)} · <u>ver Top 10</u></button>`;
     else h=esc(r?`${ta.ghosts.length} fantasma(s): ${r.from} → ${r.to}`:pi?'Fantasmas: a pista ainda não tem tempo com percurso.':'Fantasmas: escolha uma pista para vê-los.');
     if(idle&&pi&&!ta.champ&&!ta.boss&&chefeDe(pi.id))h+=` <button type="button" id="taBossBtn">⚔ <u>Desafiar ${esc(chefeDe(pi.id).name)}</u></button>`;
@@ -2603,7 +2629,7 @@ function navMarca(p){
 function navSet(r){
   if(r&&ta.state!=='running'&&barrado('Rota'))return;
   NAV.avisou=false;NAV.recalc=0;NAV.dito=false;NAV.man=null;
-  NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;if(NAV.r&&ta.state==='running')ta.teveRota=true;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();navPrep(NAV.r);
+  NAV.r=r&&Array.isArray(r.line)&&r.line.length>1?r:null;if(NAV.r&&ta.state==='running')ta.teveRota=true;NAV.off=0;NAV.state='';NAV.left=NAV.r?NAV.r.km*1000:0;navDraw();navPrep(NAV.r);chefeSorteioRota();
   if(NAV.r&&ta.lastFix)navFix(ta.lastFix);else navUi();
   if(NAV.r&&ta.map&&ta.state==='idle'){ta.follow=false;$('#taRecenter').hidden=false;ta.map.fitBounds(window.L.latLngBounds(NAV.r.line),{padding:[40,40],maxZoom:16,animate:false})}
 }
@@ -2956,7 +2982,7 @@ function installV38(){
   $('#taMusicBtn').addEventListener('click',openMusic);$('#taMusicTitle').addEventListener('click',openMusic);
   $('#taMusicPlay').addEventListener('click',musicToggle);$('#taMusicNext').addEventListener('click',musicNext);
   $('#taMusicSheet').addEventListener('click',onMusicClick);$('#taRoad').addEventListener('click',openLimitPicker);
-  $('#taGhostInfo').addEventListener('click',e=>{if(e.target.closest('#taBoardBtn')&&ta.ghostRoute)openBoard(ta.ghostRoute);else if(e.target.closest('#taBossBtn')&&ta.state==='idle'){ta.boss=!ta.boss;if(ta.boss&&!ta.ghostsOn){ta.ghostsOn=true;taOptionsUi()}setGhosts(null,[]);evalGhosts(ta.lastFix);renderGhostInfo()}});
+  $('#taGhostInfo').addEventListener('click',e=>{if(e.target.closest('#taBoardBtn')&&ta.ghostRoute)openBoard(ta.ghostRoute);else if(e.target.closest('#taBossBtn')&&ta.state==='idle'){if(ta.bossRota)ta.bossRota=null;else ta.boss=!ta.boss;if(ta.boss&&!ta.ghostsOn){ta.ghostsOn=true;taOptionsUi()}setGhosts(null,[]);evalGhosts(ta.lastFix);renderGhostInfo()}});
   $('#taBoardSheet').addEventListener('click',e=>{if(e.target===e.currentTarget||e.target.closest('[data-board-close]'))e.currentTarget.classList.remove('open')});
   window.addEventListener('message',onYtMessage);
   document.addEventListener('keydown',e=>{const b=$('#taBoardSheet').classList.contains('open')?$('#taBoardSheet'):$('#taMusicSheet');if(e.key==='Escape'&&b.classList.contains('open')&&!$('#confirmBack').classList.contains('open')){b.classList.remove('open');e.stopPropagation()}},true);
@@ -3602,7 +3628,7 @@ function openTimeAttack(){
   try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
   // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
   ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);ta.trafficOn=prefOn('garagemTaTraffic',true);
-  ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.boss=false;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
+  ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.boss=false;ta.bossRota=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
   let snd=true;Object.defineProperty(ta,'sound',{configurable:true,get:()=>snd&&!CALL.quiet,set:v=>{snd=v}}); // na ligação, todo efeito do app se cala
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
   buildGauge();taOptionsUi();loadVoices();radarLoad();sfxLoad();
@@ -3627,7 +3653,7 @@ function startTa(){
   setTaState('running');
   coHud();
   // no desafio toca a música do chefe; a do motorista só entra se ele tocar no play
-  if(ta.boss&&chefeDe(ta.pistaId)&&!ta.champ&&ta.sound)themePlay('chefe');
+  if(chefeAtivo()&&ta.sound)themePlay('chefe');
   else if(MU.cur)musicPlay(MU.cur,MU.idx); // a música escolhida entra agora, ainda dentro do toque
  gpsStart();wakeOn();ta.follow=true;$('#taRecenter').hidden=true;
   if(prefOn(OVER_KEY,false)&&ta.useMap&&ta.ghosts.length)setOverview(true,true);else overviewUi();
@@ -3654,7 +3680,7 @@ function stopTa(){
   window.GFViagem?.encerrou?.(ta.pending);
   if(ta.champ)ta.champRes=finishStage(ta.pending);
   const pistaDaCorrida=ta.pistaId;
-  ta.pending.chefe=ta.boss&&!ta.champ?chefeVitoria(ta.pending,pistaDaCorrida):null;ta.boss=false;
+  ta.pending.chefe=chefeVitoria(ta.pending,pistaDaCorrida);ta.boss=false;ta.bossRota=null;
   if(ta.pending.chefe)notify(ta.pending.chefe.ok?`Você venceu ${ta.pending.chefe.name}! Salve o tempo para receber o prêmio.`:`${ta.pending.chefe.name} não foi vencido: ${ta.pending.chefe.falha}.`);
   fiscal();fiscalFim();keyClear();chegadaChaves(ta.pending,pistaDaCorrida,ta.champRes);
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
