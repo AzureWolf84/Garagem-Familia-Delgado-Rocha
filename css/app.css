@@ -1519,3 +1519,10 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 .estrela{position:absolute;z-index:2;font-style:normal;line-height:1;color:#ffe45c;text-shadow:0 0 6px #ffb300,0 0 2px #7a4a00;pointer-events:none;translate:-50% 0;opacity:0;animation:estrelaPisca 1.6s ease-in-out infinite}
 @keyframes estrelaPisca{0%,100%{opacity:0;scale:.3}50%{opacity:1;scale:1.2;rotate:45deg}}
 @media (prefers-reduced-motion:reduce){.estrela{animation:none;opacity:1}}
+
+/* Safe: sem itens de jogo no cronômetro */
+#taGhostToggle,#taTrafficToggle,#taCupBtn,#taFineBtn,#taBeepTest~#taBossBtn,#taBossBtn,#tiRef,.ti:has(#tiRef),#taGhosts,.co-hud,#taCoins{display:none!important}
+/* carro andando: só velocidade, limite e rota; nada para tocar */
+#timeAttack.movendo :is(.ta-top,.ta-hud,.ta-sub,.ta-gps,.ta-info,.ta-actions,.ta-zoom,#ta3dBtn,#taCamBtn,#taTexBtn,#taOverview,#taRecenter,#taRadarMark,#taRadarAsk,#taEye,.ta-media,.ta-plate,.ta-compass){display:none!important}
+#timeAttack.movendo :is(#taRoad,#taMini,#taGauge){pointer-events:none}
+#gMax,#gMaxMark{display:none!important}

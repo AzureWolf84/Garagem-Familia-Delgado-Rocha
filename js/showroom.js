@@ -20,8 +20,8 @@ function ordem(){return CARS.map((_,i)=>i).filter(i=>visivel(i)).sort((a,b)=>PRE
 function pintaPatio(){
   if(!patio)return;const n=ordem().filter(i=>carLivre(i)).length;
   patio.querySelector('.gs-saldo').textContent=`${n} de ${ordem().length} carros · ${moedas(shop().saldo)} moedas`;
-  const k=chaves(),tem=temSelo();
-  patio.querySelector('.gs-chaves').innerHTML=`<button type="button" class="btn small" data-gs="selo">${tem?'✅ Bom Condutor':'⛔ Selo perdido'}</button><i class="chave-anim" aria-hidden="true"></i><b>${k.total} de 134 chaves</b><span>campeonatos ${k.camp}/4 · mapa ${k.mapa}/50 · pistas ${k.corrida}/30 · viagens ${k.viagem}/25 · rotas ${k.rota}/25</span>`;
+  const k=chaves();
+  patio.querySelector('.gs-chaves').innerHTML=`<span>Carros secretos: derrote o chefão que usa cada um. Sem chaves nesta versão.</span>`;
   const sec=ordem().filter(i=>i>=SEC);patio.querySelectorAll('.gs-secretos').forEach(e=>e.hidden=!sec.length);patio.querySelector('[data-gs-ala="s"]').innerHTML=sec.map(vaga).join('');
   patio.querySelector('[data-gs-ala="c"]').innerHTML=ordem().filter(i=>i<EXO).map(vaga).join('');
   patio.querySelector('[data-gs-ala="e"]').innerHTML=ordem().filter(i=>i>=EXO&&i<SEC).map(vaga).join('');

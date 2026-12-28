@@ -33,7 +33,7 @@ function art(m,c,kind='r'){
 // Desliga abaixo de 76, para não piscar. Os clássicos usam branco e ciano; cada exótico, a própria cor. Textura própria (fx/boost.png e raio.png)
 const BOOST=80,BST='<span class="bst" aria-hidden="true"><i class="g"></i><i class="n"></i><i class="r"></i><i class="o"></i></span>';
 const boostCor=m=>m>=EXO&&CARS[m]?CARS[m][1]:'#4de8ff';
-function boost(gh,kmh,cor){
+function boost(gh,kmh,cor){kmh=NaN; // Safe: sem efeito que premie velocidade
   const on=Number.isFinite(kmh)&&kmh>=(gh.classList.contains('boost')?BOOST-4:BOOST);gh.classList.toggle('boost',on);if(!on)return false;
   const car=gh.querySelector('.gh-car');if(car&&!car.querySelector('.bst'))car.insertAdjacentHTML('beforeend',BST);
   gh.style.setProperty('--bc',cor);const caixa=gh.closest('.m3');if(caixa)caixa.style.setProperty('--bc',cor);

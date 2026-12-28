@@ -40,10 +40,10 @@ setInterval(passo,1000);
 function duracao(ms){const s=Math.round(ms/1000),h=Math.floor(s/3600),m=Math.floor(s/60)%60;return [h&&`${h} hora${h>1?'s':''}`,m&&`${m} minuto${m>1?'s':''}`,!h&&`${s%60} segundos`].filter(Boolean).join(' e ')}
 function encerrou(p){
   const km=p.gpsKm?` ${String(p.gpsKm).replace('.',',')} quilômetros.`:'';
-  const texto=`Trajeto de ${duracao(p.durationMs)}.${km} ${p.coins||0} moedas.`;
+  const texto=`Trajeto de ${duracao(p.durationMs)}.${km}`;
   setTimeout(()=>fala(texto),1500);return texto;
 }
-function salvou(run){
+function salvou(run){return ''; // Safe: sem anúncio de recorde de tempo
   const outros=routeRuns(run.from,run.to).filter(r=>r.id!==run.id),s=outros.length&&routeSummary(outros);
   if(!s)return '';
   const d=run.durationMs-s.best.durationMs;

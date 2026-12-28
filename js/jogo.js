@@ -48,7 +48,7 @@ function chegada(km,durMs){
 // ---------- missões do dia ----------
 const MISSOES={
   limpo:['Conclua um trajeto sem passar do limite (limite conhecido em 80% dele)',30,l=>l.some(r=>isClean(r))],
-  tolerancia:['Conclua um trajeto usando no máximo 10% da barra de tolerância',25,l=>l.some(r=>Number.isFinite(r.tol)&&r.tol<=.1)],
+
   suave:['Conclua um trajeto com condução suave',30,l=>l.some(r=>jogo().corridas[r.id]?.suave)],
   cinco:['Some 5 km cronometrados hoje',20,l=>l.reduce((t,r)=>t+Number(r.gpsKm),0)>=5],
   dois:['Conclua 2 trajetos hoje',20,l=>l.length>=2],
