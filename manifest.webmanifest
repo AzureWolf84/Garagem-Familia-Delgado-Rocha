@@ -1,8 +1,8 @@
 {
-  "name": "Garagem da Família Delgado Rocha",
-  "short_name": "Garagem",
+  "name": "Garagem SAFE da Família Delgado Rocha",
+  "short_name": "Garagem Safe",
   "description": "Controle de veículos, manutenção, despesas e documentos da família.",
-  "id": "./",
+  "id": "garagem-safe",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
