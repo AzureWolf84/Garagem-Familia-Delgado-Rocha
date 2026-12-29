@@ -1548,3 +1548,12 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 .gs-vaga{animation:taEntra .32s ease-out backwards}
 .gs-vaga:active{scale:.94}
 @media (prefers-reduced-motion:reduce){#timeAttack *,#pistaScreen *,.gs-vaga{animation:none!important;transition:none!important}}
+
+/* SAFE-4.53.0: nome do modo no menu do cronômetro, no lugar do título (que continua para leitores de tela). Some com o cronômetro correndo. */
+@font-face{font-family:"Garagem Modo";src:url("../fonts/ModoSafe.woff2") format("woff2");font-display:swap}
+#timeAttack .ta-head #taTitle{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#timeAttack .ta-modo{position:relative;top:3px;display:block;font-family:"Garagem Modo",sans-serif;font-style:normal;white-space:nowrap;text-align:center;letter-spacing:.03em}
+#timeAttack[data-state="running"] .ta-modo{display:none}
+#timeAttack .ta-modo{font-weight:700;font-size:clamp(14px,4.6vw,19px);line-height:1.25;color:#8ff0c8;text-shadow:0 0 8px rgba(80,220,190,.55);animation:taCalma 4s ease-in-out infinite}
+#timeAttack .ta-stage.ta-land .ta-modo{font-size:19px}
+@keyframes taCalma{0%,100%{scale:1;color:#8ff0c8;translate:0 1px}50%{scale:1.06;color:#8fd8ff;translate:0 -1px}}
