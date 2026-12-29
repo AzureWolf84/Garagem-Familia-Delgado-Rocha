@@ -1526,3 +1526,25 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 #timeAttack.movendo :is(.ta-top,.ta-hud,.ta-sub,.ta-gps,.ta-info,.ta-actions,.ta-zoom,#ta3dBtn,#taCamBtn,#taTexBtn,#taOverview,#taRecenter,#taRadarMark,#taRadarAsk,#taEye,.ta-media,.ta-plate,.ta-compass){display:none!important}
 #timeAttack.movendo :is(#taRoad,#taMini,#taGauge){pointer-events:none}
 #gMax,#gMaxMark{display:none!important}
+
+/* 4.52.0: menus e botões do cronômetro animados. Só escala e opacidade: não mexem na posição (nem na escolhida em "Mover botões").
+   O que se repete só existe com o cronômetro parado; com o carro andando, nada fica piscando. */
+@keyframes taEntra{from{opacity:0;scale:.7}70%{scale:1.05}}
+@keyframes taMenu{from{opacity:0;scale:.9}70%{scale:1.02}}
+@keyframes taRespira{50%{scale:1.05}}
+@keyframes taIcone{0%,82%,100%{scale:1;rotate:0deg}86%{scale:1.3;rotate:-10deg}91%{scale:1.3;rotate:10deg}96%{rotate:-4deg}}
+#timeAttack button,#pistaScreen button{transition:scale .12s ease-out,filter .12s}
+#timeAttack button:active,#pistaScreen button:active{scale:.91;filter:brightness(1.25)}
+#timeAttack[data-state="idle"] :is(.ta-switch,.ta-top .iconbtn,.ta-zoom button,#taRoad,#ta3dBtn),#timeAttack[data-state="finished"] #taDone{animation:taEntra .34s ease-out backwards}
+#timeAttack .ta-switch:nth-child(2){animation-delay:.03s}#timeAttack .ta-switch:nth-child(3){animation-delay:.06s}#timeAttack .ta-switch:nth-child(4){animation-delay:.09s}
+#timeAttack .ta-switch:nth-child(5){animation-delay:.12s}#timeAttack .ta-switch:nth-child(6){animation-delay:.15s}#timeAttack .ta-switch:nth-child(7){animation-delay:.18s}
+#timeAttack .ta-switch:nth-child(8){animation-delay:.21s}#timeAttack .ta-switch:nth-child(9){animation-delay:.24s}#timeAttack .ta-switch:nth-child(n+10){animation-delay:.27s}
+#timeAttack[data-state="idle"] #taStart{animation:taEntra .34s .2s ease-out backwards,taRespira 2.4s .7s ease-in-out infinite}
+#timeAttack[data-state="idle"] .ta-switch>svg{animation:taIcone 6s ease-in-out infinite}
+#timeAttack .ta-switch:nth-child(3n+2)>svg{animation-delay:2s}#timeAttack .ta-switch:nth-child(3n)>svg{animation-delay:4s}
+#timeAttack .sheet-back.open>.sheet{animation:taMenu .26s ease-out backwards}
+#timeAttack .sheet-back.open>.sheet :is(.btn,.lp-grid button,li,label){animation:taEntra .3s .06s ease-out backwards}
+#pistaScreen:not([hidden]) #psStage{animation:taMenu .28s ease-out backwards}
+.gs-vaga{animation:taEntra .32s ease-out backwards}
+.gs-vaga:active{scale:.94}
+@media (prefers-reduced-motion:reduce){#timeAttack *,#pistaScreen *,.gs-vaga{animation:none!important;transition:none!important}}
