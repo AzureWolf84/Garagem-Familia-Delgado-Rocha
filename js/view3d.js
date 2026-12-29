@@ -420,6 +420,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   let m;
   try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,centerClampedToGround:false,fadeDuration:0,pixelRatio:PR0()})}
   catch(e){el.remove();onFail();return null}
+  window.GFMap.enfeitar?.(m);
   // toque livre (4.12.0): só com o carro parado. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
   let euEm=null;
   let livre=false,tocando=false,solto=false,zPlano=lmap.getZoom();
@@ -441,7 +442,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   const PLANAS=['menor','terciaria','secundaria','primaria','rodovia'].flatMap(k=>['borda-'+k,'via-'+k]).concat('rota','rota-borda','faixa','caminho','fundo','terreno','escola','hospital','grama','mata','areia','parque','agua','mar','margem','sombra-predio3d','clarao','miolo','cura-borda','cura-miolo','cura-setas');
   let hdOn=false,sinaisVer=-1,vivoEm=0; // parado, a animação (água, moedas, cura) corre a 10 ou 20 quadros por segundo para poupar bateria
   function poeCidade(){
-    if(!cid||m.getLayer('hd-cidade'))return;m.addLayer(cid.camadas[0],['brilho'].find(x=>m.getLayer(x)));hdOn=false;cid.aoFicarPronto(()=>{if(!dead)vesteHD()});
+    if(!cid||m.getLayer('hd-cidade'))return;m.addLayer(cid.camadas[0],['brilho'].find(x=>m.getLayer(x)));hdOn=false;for(let i=0;i<3;i++)if(m.getLayer('enfeite-'+i))m.moveLayer('enfeite-'+i); // os enfeites de festa ficam por cima da cidadecid.aoFicarPronto(()=>{if(!dead)vesteHD()});
   }
   function vesteHD(){ // liga a cidade nova e esconde o que ela substitui (e o contrário)
     if(!cid||!ready)return;const q=tex&&cid.pronto&&cid.vivo;if(q!==hdOn){hdOn=q;cid.liga(q);ruasNovas=true;sig='';el.classList.toggle('hd',q)}

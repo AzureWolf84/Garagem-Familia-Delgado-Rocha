@@ -10,9 +10,33 @@ const PAL={
  night:{bg:'#0a1020',land:'#0d1428',grass:'#0f2a25',wood:'#0c231f',sand:'#2a2618',water:'#06224a',waterLine:'#1a5aa8',school:'#171a33',hosp:'#24162b',
   bld:'#182545',bldTop:'#22335c',bldLine:'#3d5a99',shadow:'rgba(0,0,0,.55)',rail:'#46507a',path:'#2c3a5c',
   casing:'#04070f',motor:'#ff5fa8',primary:'#ffb02e',secondary:'#38d6ff',minor:'#3a4f7d',mark:'#dfe9ff',text:'#e8f2ff',halo:'#060b18',place:'#ffffff',waterText:'#6fb4ff'}};
+// Natal (neve, vias vermelhas e verdes) e Ano Novo (noite de festa, vias douradas)
+const FESTA={
+ natal:{day:{bg:'#f4f8fb',land:'#e9f0f6',grass:'#cfe8d8',wood:'#3f9d68',water:'#9fd4f5',waterLine:'#5fb0e0',bld:'#f0d9d9',bldTop:'#ffffff',bldLine:'#c8102e',casing:'#8f1023',motor:'#c8102e',primary:'#e3354b',secondary:'#1f8a50',minor:'#ffffff',place:'#0b4a2c'},
+  night:{bg:'#071a2a',land:'#0b2233',grass:'#0f3a2a',wood:'#135236',bld:'#173a4a',bldTop:'#e8f1f8',bldLine:'#ffd23f',motor:'#ff3d55',primary:'#ffd23f',secondary:'#35d07f',minor:'#46617d',place:'#ffe58a'}},
+ anonovo:{day:{bg:'#f7f1df',land:'#efe6cc',bld:'#e3d3a6',bldTop:'#fff6d8',bldLine:'#a98412',casing:'#5a4300',motor:'#7b3fd0',primary:'#e0a800',secondary:'#ffd23f',minor:'#ffffff',place:'#3a1f6b'},
+  night:{bg:'#07061a',land:'#0c0a26',water:'#0a1450',bld:'#231a52',bldTop:'#35267a',bldLine:'#ffd23f',motor:'#ff5fa8',primary:'#ffd23f',secondary:'#8f6bff',minor:'#4a3f86',place:'#ffe58a'}}};
+const CEU={natal:{day:{'sky-color':'#8fc4ee','horizon-color':'#ffffff','fog-color':'#f2f7fb'},night:{'sky-color':'#04142a','horizon-color':'#1f6b52','fog-color':'#0b2233'}},
+ anonovo:{day:{'sky-color':'#6f7fe0','horizon-color':'#ffe9a8','fog-color':'#f7f1df'},night:{'sky-color':'#05031a','horizon-color':'#7a3fa8','fog-color':'#140f38'}}};
+// enfeites nas ruas, desenhados na hora (parados: não gastam bateria)
+function enfeite(nome){
+  const cv=document.createElement('canvas');cv.width=cv.height=48;const g=cv.getContext('2d');
+  const poli=(cor,...p)=>{g.fillStyle=cor;g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.closePath();g.fill()};
+  const disco=(cor,x,y,r)=>{g.fillStyle=cor;g.beginPath();g.arc(x,y,r,0,6.283);g.fill()};
+  const risco=(cor,l,x1,y1,x2,y2)=>{g.strokeStyle=cor;g.lineWidth=l;g.lineCap='round';g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()};
+  g.shadowColor='rgba(0,0,0,.45)';g.shadowBlur=3;
+  if(nome==='festa-arvore'){poli('#6b4a2b',21,38,27,38,27,46,21,46);poli('#12874c',24,6,36,22,30,22,40,39,8,39,18,22,12,22);poli('#ffd23f',24,1,27,9,21,9);disco('#e3354b',20,30,3);disco('#ffd23f',29,34,3);disco('#7fd4ff',25,20,2.5)}
+  else if(nome==='festa-presente'){poli('#d5102f',9,19,39,19,39,43,9,43);poli('#e3354b',7,14,41,14,41,22,7,22);poli('#ffd23f',21,14,27,14,27,43,21,43);disco('#ffd23f',18,10,5);disco('#ffd23f',30,10,5)}
+  else if(nome==='festa-boneco'){disco('#ffffff',24,34,12);disco('#ffffff',24,18,8);poli('#22252e',17,11,31,11,31,13,17,13);poli('#22252e',19,3,29,3,29,11,19,11);disco('#222',21,17,1.4);disco('#222',27,17,1.4);poli('#ff8c2b',24,19,33,21,24,22);risco('#d5102f',4,17,25,31,25)}
+  else if(nome==='festa-fogos'){const cores=['#ffd23f','#ff5fa8','#38d6ff'];for(let i=0;i<12;i++){const a=i/12*6.283;risco(cores[i%3],3,24+Math.cos(a)*7,24+Math.sin(a)*7,24+Math.cos(a)*21,24+Math.sin(a)*21)}disco('#fff',24,24,4)}
+  else if(nome==='festa-taca'){poli('#ffd23f',12,8,28,8,24,26,16,26);risco('#e8f2ff',3,20,26,20,42);risco('#e8f2ff',3,13,43,27,43);disco('#fff2b0',34,10,3);disco('#fff2b0',38,19,2);disco('#fff2b0',31,3,2)}
+  else{disco('#ff5fa8',17,17,11);disco('#38d6ff',32,21,10);risco('#8a8fa6',1.5,17,28,24,46);risco('#8a8fa6',1.5,32,31,24,46)}
+  return g.getImageData(0,0,48,48);
+}
+const enfeitar=m=>m.on('styleimagemissing',e=>{if(/^festa-/.test(e.id)&&!m.hasImage(e.id))m.addImage(e.id,enfeite(e.id),{pixelRatio:1.5})});
 const zw=(...s)=>['interpolate',['exponential',1.5],['zoom'],...s];
 function style(night,d3){
-  const c=PAL[night?'night':'day'],v='v';
+  const f=window.GFFesta?.qual(),n=night?'night':'day',c={...PAL[n],...(f?FESTA[f][n]:null)},v='v';
   const L=(id,type,sl,o={})=>({id,type,source:v,'source-layer':sl,...o});
   const cls=(...x)=>['match',['get','class'],x,true,false];
   const ln={'line-cap':'round','line-join':'round'};
@@ -56,6 +80,9 @@ function style(night,d3){
     out.sky=night?{'sky-color':'#050b22','horizon-color':'#3a2f7a','fog-color':'#0d1630','sky-horizon-blend':.6,'horizon-fog-blend':.6,'fog-ground-blend':.7}
       :{'sky-color':'#5db8ff','horizon-color':'#dff2ff','fog-color':'#f2eee2','sky-horizon-blend':.6,'horizon-fog-blend':.5,'fog-ground-blend':.75};
   }
+  if(f){const icones=f==='natal'?['festa-arvore','festa-presente','festa-boneco']:['festa-fogos','festa-taca','festa-balao'];
+    [['primary','trunk'],['secondary'],['tertiary','minor']].forEach((k,i)=>out.layers.push(L(`enfeite-${i}`,'symbol','transportation_name',{minzoom:15,filter:cls(...k),layout:{'symbol-placement':'line','symbol-spacing':[340,420,520][i],'icon-padding':45,'icon-image':['match',['%',['to-number',['id'],i],3],0,icones[0],1,icones[1],icones[2]],'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport',...(d3?{'icon-allow-overlap':true,'symbol-spacing':[1000,1300,1700][i]}:{})}})));
+    if(out.sky)Object.assign(out.sky,CEU[f][n])}
   return out;
 }
 // dia ou noite pela altura do sol no lugar (sem lugar ainda, pelo relógio)
@@ -72,7 +99,7 @@ function add(L,map,{night=false,onError,onLoad}={}){
   const el=map.getContainer(),raster=()=>{el.classList.remove('mv');const t=L.tileLayer(OSM,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'});if(onError)t.on('tileerror',onError);if(onLoad)t.on('tileload',onLoad);return t.addTo(map)};
   let noite=!!night,gl=null,plano=null,ok=false,erros=0;
   const api={pause(on){ // com a vista 3D aberta, o mapa plano por baixo não precisa ser desenhado
-      if(on){if(gl){gl.remove();gl=null}}else if(!gl&&!plano&&vivo()){gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false}).addTo(map)}},setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
+      if(on){if(gl){gl.remove();gl=null}}else if(!gl&&!plano&&vivo()){gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false}).addTo(map);enfeitar(gl.getMaplibreMap())}},setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
   el.classList.toggle('noite',noite);map.options.maxZoom=19;
   const vivo=()=>!!map._mapPane&&el.isConnected; // o mapa pode ter sido fechado antes de a falha chegar
   const cair=()=>{if(plano||!vivo())return;if(gl){try{gl.remove()}catch(e){}gl=null}plano=raster()};
@@ -81,12 +108,12 @@ function add(L,map,{night=false,onError,onLoad}={}){
   try{
     ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
     el.classList.add('mv');gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false}).addTo(map);
-    const m=gl.getMaplibreMap();
+    const m=gl.getMaplibreMap();enfeitar(m);
     m.on('error',()=>{if(onError)onError();if(!ok&&++erros>=2)setTimeout(cair,0)});
     m.on('sourcedata',e=>{if(e.tile&&!ok){ok=true}if(e.tile&&onLoad)onLoad()});
     setTimeout(()=>{if(!ok&&gl&&!(gl.getMaplibreMap()||{loaded:()=>false}).loaded())cair()},12000);
   }catch(e){cair()}
   return api;
 }
-window.GFMap={style,isNight,add,temGL};
+window.GFMap={style,isNight,add,temGL,enfeitar};
 })();
