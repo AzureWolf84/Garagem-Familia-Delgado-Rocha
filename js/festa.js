@@ -26,7 +26,7 @@ function semear(){
 }
 function estouro(){const x=rnd(.12,.88)*W,y=rnd(.08,.4)*H,c=CORES[Math.random()*CORES.length|0];for(let i=0;i<26;i++){const a=i/26*6.283,s=rnd(60,130);parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:1.3,c,fogo:true})}}
 function passo(t){
-  raf=requestAnimationFrame(passo);const dt=(t-antes)/1000;if(dt<1/30)return;antes=t; // 30 quadros bastam e não aquecem
+  raf=requestAnimationFrame(passo);const dt=(t-antes)/1000;if(dt<1/20)return;antes=t; // 20 quadros bastam
   const parado=!emCorrida()&&!document.hidden;cv.hidden=!parado;if(!parado)return;
   const s=Math.min(dt,.1);ctx.clearRect(0,0,W,H);
   if(atual==='natal'){espera-=s;if(!voo&&espera<=0)voo={x:-240,y:rnd(.06,.3)*H};if(voo){voo.x+=110*s;ctx.drawImage(treno,voo.x,voo.y+Math.sin(voo.x/60)*8,200,55);if(voo.x>W){voo=null;espera=rnd(18,30)}}}
@@ -62,3 +62,12 @@ addEventListener('DOMContentLoaded',()=>{conferir();setInterval(conferir,60000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.body)conferir()});
 addEventListener('resize',()=>{if(raf&&atual)semear()});
 })();
+// 4.58.0, economia térmica: as animações contínuas continuam todas, mas quem move o relógio delas é o app, 10 vezes por
+// segundo e todas juntas. Soltas, o navegador redesenhava a tela (e o mapa por baixo) 60 vezes ou mais por segundo.
+const PASSO=100,presas=new Set();
+setInterval(()=>{
+  if(document.hidden||!document.getAnimations)return;
+  for(const a of document.getAnimations())if(!presas.has(a)&&a.playState==='running'&&a.effect?.getTiming().iterations===Infinity){a.pause();presas.add(a)}
+  const t=performance.now();
+  for(const a of presas){const el=a.effect?.target;if(!el||!el.isConnected||a.playState==='idle'){presas.delete(a);continue}a.currentTime=t}
+},PASSO);
