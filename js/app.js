@@ -1024,24 +1024,24 @@ function tfPass(c,at,lat,lon){ // compara o lado em que o carrinho está: à sua
 // as falas vêm gravadas no app (audio/tf), geradas com vozes abertas: não dependem das vozes instaladas no celular
 const TFV={buf:new Map(),stop:null};
 const tfClip=(lang,kind,i)=>`audio/tf/${lang}-${kind}-${i+1}.mp3`;
-// 4.42.0: gravações da família. Somam-se aos personagens, com 60% de chance: "calma" dentro do limite, "brava" acima dele
+// 4.55.0: gravações da família. Raras (8% das falas, no mínimo 5 minutos entre elas) e em volume menor: "calma" dentro do limite, "brava" acima dele
 const TF_FAM={calma:[['Caren',1],['Caleb',1],['Antelmo',1]],brava:[['Antelmo',1],['Antelmo',2],['Caleb',1],['Caren',1]]};
 function tfHush(){if(TFV.stop){try{TFV.stop()}catch(e){}}TFV.stop=null}
-async function tfPlay(url){
+async function tfPlay(url,vol=1){
   tfHush();
   try{
     if(taAudio){
       let b=TFV.buf.get(url);
       if(!b){const r=await fetch(url);if(!r.ok)throw new Error(r.status);b=await taAudio.decodeAudioData(await r.arrayBuffer());TFV.buf.set(url,b)}
-      const src=taAudio.createBufferSource();src.buffer=b;src.connect(taAudio.destination);TFV.stop=()=>src.stop();src.start();
-    }else{const x=new Audio(url);TFV.stop=()=>x.pause();await x.play()}
+      const src=taAudio.createBufferSource();src.buffer=b;const gn=taAudio.createGain();gn.gain.value=vol;src.connect(gn).connect(taAudio.destination);TFV.stop=()=>src.stop();src.start();
+    }else{const x=new Audio(url);x.volume=vol;TFV.stop=()=>x.pause();await x.play()}
   }catch(e){}
 }
 function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem atropela outra voz
   const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
-  if(ta.sound&&Math.random()<.6){const grupo=kind==='angry'?'brava':'calma';let fb=TF.bag[grupo];if(!fb||!fb.length)fb=TF.bag[grupo]=TF_FAM[grupo].map((x,i)=>i).sort(()=>Math.random()-.5);
+  if(ta.sound&&Math.random()<.08&&now-(TF.fam||0)>300000){TF.fam=now;const grupo=kind==='angry'?'brava':'calma';let fb=TF.bag[grupo];if(!fb||!fb.length)fb=TF.bag[grupo]=TF_FAM[grupo].map((x,i)=>i).sort(()=>Math.random()-.5);
     const [nome,n]=TF_FAM[grupo][fb.pop()],bl=c.el.querySelector('.tf-say');bl.textContent=`🔊 ${nome}`;bl.classList.toggle('angry',kind==='angry');bl.hidden=false;setTimeout(()=>{bl.hidden=true},4500);
-    tfPlay(`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`);return}
+    tfPlay(`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,.5);return}
   const who=c.who,key=who.id||who.lang,id=key+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=who[kind].map((x,i)=>i).sort(()=>Math.random()-.5);
   const i=bag.pop(),[text,pt]=who[kind][i],b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
   if(pt){const t=document.createElement('i');t.textContent=pt;b.appendChild(t)}
@@ -1078,6 +1078,7 @@ function egSobre(pts,pos,folga,head){
 // onde o carro está na tela: no 3D ele desliza até a leitura do GPS, e é por essa posição que você se guia
 function egPos(){const c=V3.ctl,p=c&&c.ready&&c.carro();if(p)return [p.lat,p.lng];const f=ta.lastFix;return f?[f.lat,f.lon]:ta.mapCenter}
 const egDrop=e=>{e.line.remove();if(e.seta)e.seta.remove();(e.fx||[]).forEach(m=>m.remove())};
+const somBarraCheia=()=>{if(ta.sound)coNotas([[988,0,.1,.06,'triangle'],[988,.13,.1,.06,'triangle'],[1480,.26,.45,.07,'sine']])};
 function egAura(on){document.querySelectorAll('.gh.me').forEach(e=>e.classList.toggle('curando',on))}
 function egClear(){egAura(false);EG.list.forEach(egDrop);EG.list=[];EG.next=0;cureSet(false,true)}
 function egMake(ways,at){
@@ -1112,16 +1113,18 @@ function egTick(dt,at){
     if(e){EG.list.push(e);EG.next=now+20000+Math.random()*40000}else EG.next=now+3000;
   }
   const lim=currentLimit(),ok=!lim||Math.round(kmh)<=lim.value;let on=false;
+  let cheia=false;
   const pos=egPos(),folga=Math.max(10,Math.min(15,(ta.lastFix&&ta.lastFix.acc)||10));
   if(kmh>=5)for(const e of EG.list){ // 4.30.0: o efeito vale também com a barra cheia (só não há o que recuperar)
     if(e.left<=0||!egSobre(e.pts,pos,folga,ta.head))continue;
     if(!ok){if(!e.avisado){e.avisado=true;notify('Linha de cura: volte ao limite para recuperar a barra.')}break}
+    if((ta.tol||0)<1e-6){cheia=true;EG.seen=0;if(!e.cheia){e.cheia=true;somBarraCheia()}break}
     const gain=Math.min(e.left,ta.tol||0,e.value*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
     ta.tol=Math.max(0,(ta.tol||0)-gain);if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
   }
   if(on)EG.seen=now;
   const vivo=on||now-EG.seen<600; // 0,6 s de folga para uma oscilação do GPS não picotar o áudio
-  cureSet(vivo);egAura(vivo);
+  cureSet(vivo);egAura(vivo||cheia);
   $('#taGauge').classList.toggle('charge',on);
 }
 // 4.16.0: Coin Attack, ligado em toda corrida. Moedas aparecem em ruas ao redor e são coletadas ao passar, sem toque.
@@ -1272,7 +1275,7 @@ function curePreload(){
 function cureCut(){const s=CU.src;CU.src=null;if(s){s.onended=null;try{s.stop()}catch(e){}}}
 function curePlay(n,loop){
   cureCut();const b=CU.buf[n];if(!b)return null;
-  const s=taAudio.createBufferSource();s.buffer=b;s.connect(taAudio.destination);
+  const s=taAudio.createBufferSource(),gn=taAudio.createGain();s.buffer=b;gn.gain.value=.55;s.connect(gn).connect(taAudio.destination);
   if(loop){const d=b.getChannelData(0),n2=d.length;let i=0,j=n2-1;while(i<n2&&Math.abs(d[i])<.01)i++;while(j>i&&Math.abs(d[j])<.01)j--;s.loop=true;s.loopStart=i/b.sampleRate;s.loopEnd=j/b.sampleRate;s.start(0,s.loopStart)} // sem o silêncio das pontas, o loop não engasga
   else s.start();
   return CU.src=s;
@@ -1324,7 +1327,7 @@ async function taMapOn(){
   ta.mapLine=L.polyline([],{color:window.GFJogo?.corRastro?.()||'#38d6ff',weight:6,opacity:.98,lineCap:'round',lineJoin:'round'}).addTo(m);
   drawMyCar();
   m.on('dragstart',()=>{setOverview(false);ta.follow=false;$('#taRecenter').hidden=false});
-  if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach(p=>{const ll=[p[0],p[1]];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)});ta.gps.raw.forEach((p,i)=>{if(i&&p[4])liveOver(ta.gps.raw[i-1],p)})}
+  if(ta.state!=='idle'&&ta.gps&&ta.gps.raw&&ta.gps.raw.length){ta.gps.raw.forEach((p,i)=>{const ll=pontoNaRua(ta.gps.raw,i);ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll)});ta.gps.raw.forEach((p,i)=>{if(i&&p[4])liveOver(ta.gps.raw[i-1],p)})}
   taMapLayout();updateTaView();drawPista();tfStart();navDraw();view3dApply();
 }
 function taMapOff(){
@@ -1337,13 +1340,14 @@ function taMapFix(fix){
   ta.mapCenter=[fix.lat,fix.lon];navFix(fix);
   const m=ta.map;if(!m)return;
   radarDraw(fix);
-  ta.mapMe.setLatLng([fix.lat,fix.lon]);ta.meEl.hidden=false;
-  if(ta.follow){const first=!ta.mapFixed;ta.mapFixed=true;if(first)m.setView([fix.lat,fix.lon],16,{animate:false});else m.panTo([fix.lat,fix.lon],{animate:true,duration:.5,easeLinearity:.5})}
+  const rua=ta.state==='running'&&naRua(fix.lat,fix.lon,Number.isFinite(fix.head)?fix.head:RAD.head,ta.memoRua||(ta.memoRua={}))||[fix.lat,fix.lon];
+  ta.mapMe.setLatLng(rua);ta.meEl.hidden=false;
+  if(ta.follow){const first=!ta.mapFixed;ta.mapFixed=true;if(first)m.setView(rua,16,{animate:false});else m.panTo(rua,{animate:true,duration:.5,easeLinearity:.5})}
 }
 const liveOver=(a,b)=>window.L.polyline([[a[0],a[1]],[b[0],b[1]]],{color:OVER_RED,weight:8,opacity:1,interactive:false}).addTo(ta.map);
 function taMapTrackPoint(p){
   if(!ta.map)return;
-  const ll=[p[0],p[1]],raw=ta.gps.raw,pv=raw[raw.length-2];ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll);if(p[4]&&pv)liveOver(pv,p);
+  const raw=ta.gps.raw,pv=raw[raw.length-2],ll=pontoNaRua(raw,raw.length-1);ta.mapLine.addLatLng(ll);ta.mapOutline.addLatLng(ll);if(p[4]&&pv)liveOver(pontoNaRua(raw,raw.length-2),ll);
   if(!TA_MAP.startMk){TA_MAP.startMk=window.L.circleMarker(ll,{radius:7,color:'#fff',weight:3,fillColor:'#12b76a',fillOpacity:1}).addTo(ta.map)}
 }
 function taMapFit(track){
@@ -1633,7 +1637,7 @@ function currentLimit(){
   const L=ta.limit;
   if(L.manual)return {value:L.manual,src:'manual'};
   // 4.16.1: perto de um radar no seu sentido, vale o limite regulamentado cadastrado nele (mais confiável que o do mapa ou o estimado)
-  const rc=ta.state==='running'&&RAD.on&&RAD.cur,rl=rc&&rc.c.t!=='s'&&rc.d<=150&&radarLimit(rc.c);if(rl)return {value:rl,src:'radar'};
+  const rc=ta.state==='running'&&RAD.on&&RAD.cur,rl=rc&&rc.c.t!=='s'&&rc.c.x!==1&&rc.d<=150&&radarLimit(rc.c);if(rl)return {value:rl,src:'radar'};
   if(ta.limitOnline&&L.auto)return L.auto;
   return null;
 }
@@ -1914,10 +1918,52 @@ function nearestRoad(ways,pt,head){
   }
   return best?best.w:null;
 }
-function roadLimit(w){
+// 4.55.0: o mapa traz muitas vezes o limite do caminhão. Perto de um radar oficial da mesma via em que leve e pesado diferem, vale o do leve (DER-SP)
+let AJUSTES=[];
+function ajusteLimite(v,nome,pos){
+  if(!pos||!nome)return v;let best=null,d0=5000;
+  for(const r of AJUSTES)if(r[0]===nome){const d=haversine(pos,{lat:r[1],lon:r[2]});if(d<d0){d0=d;best=r}}
+  return best&&best[3]>best[4]&&v===best[4]?best[3]:v;
+}
+function roadLimit(w,pos){
   const t=w.t||{},dir=[parseMaxspeed(t['maxspeed:forward']),parseMaxspeed(t['maxspeed:backward'])].filter(Boolean);
-  const v=parseMaxspeed(t.maxspeed)||(dir.length?Math.min(...dir):null);
+  let v=parseMaxspeed(t.maxspeed)||(dir.length?Math.min(...dir):null);if(v)v=ajusteLimite(v,t.name,pos);
   return {...(v?{value:v,src:'osm'}:{value:ctbDefault(t),src:'ctb'}),name:t.name||t.ref||''};
+}
+function ruasPerto(ways,lat,lon,max){
+  const kx=111320*Math.cos(lat*Math.PI/180),ky=110540,my=max/ky,mx=max/kx,out=[];
+  for(const w of ways){
+    const b=w.b;if(lat<b[0]-my||lat>b[2]+my||lon<b[1]-mx||lon>b[3]+mx)continue;
+    const g=w.g;let best=null;
+    for(let i=2;i<g.length;i+=2){
+      const ax=(g[i-1]-lon)*kx,ay=(g[i-2]-lat)*ky,dx=(g[i+1]-lon)*kx-ax,dy=(g[i]-lat)*ky-ay,l2=dx*dx+dy*dy;
+      const t=l2?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/l2)):0,px=ax+t*dx,py=ay+t*dy,d=Math.hypot(px,py);
+      if(d<=max&&(!best||d<best.d))best={d,w,lat:lat+py/ky,lon:lon+px/kx,brg:(Math.atan2(dx,dy)*180/Math.PI+360)%360,mao:w.t.oneway==='yes'};
+    }
+    if(best)out.push(best);
+  }
+  return out.sort((a,b)=>a.d-b.d);
+}
+const paralelo=(brg,head)=>{const d=angDiff(brg,head);return Math.min(d,180-d)}; // 0 = mesma direção ou a oposta
+// 4.55.0: desenho na rua. O GPS erra 5 a 15 m e punha o carro na calçada; só o desenho é ajustado (tempo, distância e limite seguem o GPS)
+function naRua(lat,lon,head,memo){
+  const ways=roadsAt(roadKey(lat,lon));if(!ways)return null;
+  let l=ruasPerto(ways,lat,lon,22);const h=Number.isFinite(head);
+  if(h)l=l.filter(n=>paralelo(n.brg,head)<=50);
+  if(!l.length)return [lat,lon];
+  const nota=n=>n.d-(memo&&n.w===memo.w?6:0)+(h&&n.mao&&angDiff(n.brg,head)>90?12:0);
+  const n=l.reduce((a,b)=>nota(b)<nota(a)?b:a);if(memo)memo.w=n.w;
+  if(n.mao||!h)return [n.lat,n.lon];
+  const r=(angDiff(n.brg,head)<=90?n.brg:n.brg+180)*Math.PI/180; // rua de mão dupla: um pouco à direita do eixo
+  return [n.lat-Math.sin(r)*2.2/110540,n.lon+Math.cos(r)*2.2/(111320*Math.cos(n.lat*Math.PI/180))];
+}
+const SNAP=new WeakMap();
+function pontoNaRua(tr,i){ // ponto gravado de um percurso, trazido para a rua (guardado depois de calculado)
+  const p=tr[i];let r=SNAP.get(p);if(r)return r;
+  const a=ptOf(tr[Math.max(0,i-1)]),b=ptOf(tr[Math.min(tr.length-1,i+1)]);
+  r=naRua(p[0],p[1],haversine(a,b)>3?bearing(a,b):NaN);
+  if(!r)return [p[0],p[1]];
+  SNAP.set(p,r);return r;
 }
 function limitOnFix(fix){
   ta.lastFix=fix;if(!ta.limitOnline)return;wantSigns(fix.lat,fix.lon);
@@ -1934,7 +1980,7 @@ function limitOnFix(fix){
   if(w.i!==L.wayId){
     if(L.wayId&&L.cand!==w.i){L.cand=w.i;return}          // troca de rua só depois de 2 leituras seguidas (evita piscar nos cruzamentos)
     if(L.wayId&&L.manual)L.manual=null;                    // entrou em outra rua: volta ao automático
-    L.wayId=w.i;L.auto=roadLimit(w);checkSpeedAlert();
+    L.wayId=w.i;L.auto=roadLimit(w,fix);checkSpeedAlert();
   }
   L.cand=null;
 }
@@ -2019,7 +2065,8 @@ function sanitizeBosses(o){
   const out={};if(!o||typeof o!=='object')return out;
   for(const [id,b] of Object.entries(o).slice(0,60)){
     const r=b&&b.run;if(!r||typeof r.id!=='string'||typeof r.trk!=='string'||!(Number(r.durationMs)>0)||decTrack(r.trk).length<2||id==='__proto__')continue;
-    out[id]={name:cleanPlayer(b.name)||'CHEFE',car:{...CHEFE_CARRO},run:{...r,durationMs:Number(r.durationMs),overSec:Math.max(0,Number(r.overSec)||0)}};
+    const m=b.car&&Number(b.car.m);
+    out[id]={name:cleanPlayer(b.name)||'CHEFE',car:m>=SEC&&m<SEC+5?{m,c:0}:{...CHEFE_CARRO},run:{...r,durationMs:Number(r.durationMs),overSec:Math.max(0,Number(r.overSec)||0)}};
   }
   return out;
 }
@@ -2049,6 +2096,26 @@ function chefePremio(c){ // paga uma vez; só paga de novo se vencer um chefe ma
   const w=data.bossWins&&typeof data.bossWins==='object'?data.bossWins:{};
   if(w[c.pistaId]&&c.ms>=w[c.pistaId])return 0;
   data.bossWins={...w,[c.pistaId]:c.ms};shopCredit(CHEFE_PREMIO);return CHEFE_PREMIO;
+}
+// 4.55.0: virada de ano. O jogo recomeça do zero; pistas, rotas e a garagem ficam. O tempo mais rápido (sem excesso) de cada pista no ano que acabou vira o chefe dela
+const NOMES_CHEFE=['VULTO','TITÃ','LOBO','FÊNIX','BRISA','COBRA','FERA','RAIO','ÁGUIA','ONÇA'];
+const anoDe=r=>new Date(r.startAt).getFullYear();
+function viradaAno(){
+  if(ta.state!=='idle')return false;
+  const ano=new Date().getFullYear(),antes=data.anoJogo||Math.min(ano,...timedRuns().map(anoDe).filter(Boolean),data.shop||data.jogo?2026:ano); // o jogo nasceu em 2026
+  if(antes>=ano){if(!data.anoJogo){data.anoJogo=ano;saveQuiet()}return false}
+  try{const copia=JSON.stringify({anoJogo:antes,timedRuns:data.timedRuns,shop:data.shop,champ:data.champ,jogo:data.jogo,bosses:data.bosses,bossWins:data.bossWins,bossRotas:data.bossRotas}); // cópia de segurança no aparelho
+    caches.open('garagem-vias-virada').then(c=>c.put(new URL('./__vias/virada-'+antes,location.href).href,new Response(copia))).catch(()=>{})}catch(e){}
+  const velhos=timedRuns().filter(r=>anoDe(r)<ano),nomes=[...NOMES_CHEFE].sort(()=>Math.random()-.5),bosses={};
+  pistas().forEach((pi,i)=>{
+    const r=velhos.filter(r=>anoDe(r)===ano-1&&r.overSec===0&&isGhostable(r)&&matchesPista(pi,runTrack(r))).sort((a,b)=>a.durationMs-b.durationMs)[0];if(!r)return;
+    const {id,player,durationMs,startAt,vehicleId,trk,overSec,limPct,tol,from,to}=r;
+    bosses[pi.id]={name:`${nomes[i%nomes.length]} ${ano-1}`,car:{m:SEC+Math.floor(Math.random()*5),c:0},run:{id,player,durationMs,startAt,vehicleId,trk,overSec,limPct,tol,from,to}};
+  });
+  data.timedRuns=timedRuns().filter(r=>anoDe(r)>=ano);data.shop=sanitizeShop(null);data.champ=sanitizeChamp(null);data.jogo={};data.bosses=bosses;data.bossWins={};data.bossRotas=[];data.anoJogo=ano;
+  const n=Object.keys(bosses).length;
+  if(!persist('Virada de ano',`Jogo de ${antes} encerrado · ${n} chefe(s)`))return false;
+  refreshAll();notify(`Feliz ${ano}! O jogo recomeçou do zero. ${n===1?'1 chefe espera':n+' chefes esperam'} nas suas pistas.`);return true;
 }
 const CHEFE_CHANCE=.25;
 function chefeAnuncia(nome){ // o aviso é escrito e falado (voz do próprio aparelho)
@@ -2111,7 +2178,7 @@ function ghostTrail(g,s){
     if(!g.cum){g.cum=[0];for(let i=1;i<tr.length;i++)g.cum.push(g.cum[i-1]+haversine(ptOf(tr[i-1]),ptOf(tr[i])))}
   }
   if(s.end&&g.trailEnd)return;g.trailEnd=!!s.end;
-  const k=s.end?tr.length:s.i,at=[s.lat,s.lon],pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push(at); // pontos já passados + onde ele está agora
+  const k=s.end?tr.length:s.i,at=naRua(s.lat,s.lon,s.head===null?NaN:s.head,g.memo)||[s.lat,s.lon],pts=tr.slice(0,k).map((p,i)=>pontoNaRua(tr,i));pts.push(at); // pontos já passados + onde ele está agora
   const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}
   g.trail.setLatLngs(pts);g.trailOver.setLatLngs(over);
   g.gone=g.cum[k-1]+haversine(ptOf(tr[k-1]),{lat:at[0],lon:at[1]});
@@ -2156,7 +2223,7 @@ function ghostTick(){
     if(look&&ta.lastFix){const near=distToTrack(g.track,ta.lastFix,g.idx-4,g.idx+80);if(near.d<=120){g.idx=near.i;g.delta=tf-near.t}else{const all=distToTrack(g.track,ta.lastFix);if(all.d<=60){g.idx=all.i;g.delta=tf-all.t}else g.delta=null}}
     if(!ta.map)return;
     if(!g.mk)ghostMarker(g,rank);
-    g.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)g.el.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;
+    g.mk.setLatLng(naRua(s.lat,s.lon,s.head===null?NaN:s.head,g.memo||(g.memo={}))||[s.lat,s.lon]);if(s.head!==null)g.el.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;
     g.el.classList.toggle('done',g.done);const anda=ta.state==='running'&&!g.done;window.GFCars.boost(g.el,anda?s.kmh:NaN,g.run.car?window.GFCars.boostCor(g.run.car.m):g.color);
     carFx(g.fx&&g.fx.el===g.el?g.fx:(g.fx={el:g.el}),g.el,s.kmh,t,anda);
     ghostTrail(g,s);
@@ -3303,7 +3370,10 @@ function radarIndex(){
   const g=new Map(),add=c=>{const k=Math.floor(c.lat/RAD_CELL)+'/'+Math.floor(c.lon/RAD_CELL);let l=g.get(k);if(!l)g.set(k,l=[]);l.push(c)};
   (data.radars||[]).forEach(r=>add({lat:r.lat,lon:r.lon,t:r.t,l:r.l,h:r.h,id:r.id}));
   const base=RAD.base?RAD.base.p:[],mine=RAD.file?RAD.file.p:[],f=[...base,...mine];f.forEach((p,i)=>add({lat:p[0],lon:p[1],t:p[2],l:p[3],h:p[4],x:p[5]||0,f:i>=base.length,id:''}));
-  RAD.grid=g;RAD.n=(data.radars||[]).length+f.length;RAD.cur=null;RAD.done.clear();RAD.drawn=null;radarBanner();
+  RAD.grid=g;
+  // 4.55.0: posição tirada do endereço que repete um radar de posição precisa: fica só o preciso
+  for(const [k,l] of g)g.set(k,l.filter(c=>c.x!==1||!radarNear(c,300).some(o=>o!==c&&o.x!==1&&o.t===c.t)));
+  RAD.n=(data.radars||[]).length+f.length;RAD.cur=null;RAD.done.clear();RAD.drawn=null;radarBanner();
   if(ta.map&&ta.mapCenter)radarDraw({lat:ta.mapCenter[0],lon:ta.mapCenter[1]});
 }
 function radarNear(pt,m){
@@ -3315,6 +3385,7 @@ function radarLoad(){ // ao abrir o cronômetro; se a base não abrir, tenta de 
   if(!RAD.ready)RAD.ready=(async()=>{
     try{const c=await caches.open(RAD_CACHE),r=await c.match(radUrl());if(r){const j=await r.json();if(j&&Array.isArray(j.p))RAD.file=j}}catch(e){}
     try{const r=await fetch('./radares/base.json',{credentials:'omit'});if(!r.ok)throw 0;const j=await r.json();let a=0,o=0;RAD.base={data:String(j.data||''),p:j.p.map(p=>{a+=p[0];o+=p[1];return [a/1e5,o/1e5,p[2],p[3],p[4],p[5]||0]})}}catch(e){RAD.ready=null}
+    try{const r=await fetch('./radares/ajustes.json',{credentials:'omit'});if(r.ok){const j=await r.json();if(Array.isArray(j.r))AJUSTES=j.r}}catch(e){}
     radarIndex();
   })();
   return RAD.ready.then(radarUi);
@@ -3323,6 +3394,14 @@ function radarLoad(){ // ao abrir o cronômetro; se a base não abrir, tenta de 
 const radarLimit=c=>c.l||0;
 // limite de um ponto com vários registros: o que você marcou vale mais que o arquivo importado, que vale mais que a base do app
 const radarBest=g=>{for(const s of [c=>c.id,c=>c.f,()=>true]){const l=g.filter(s).map(c=>c.l).filter(Boolean);if(l.length)return Math.min(...l)}return 0};
+// 4.55.0: o radar tem de estar numa rua que segue no meu sentido (e não na transversal ou na pista contrária)
+function radarNaMinhaRua(c,head,mine){
+  const ways=roadsAt(roadKey(c.lat,c.lon));if(!ways)return true;
+  const near=ruasPerto(ways,c.lat,c.lon,22);if(!near.length)return true;
+  const ok=near.filter(n=>n.d<=near[0].d+5).filter(n=>n.mao?angDiff(n.brg,head)<=60:paralelo(n.brg,head)<=50);
+  if(!ok.length)return false;
+  return !mine||ok.some(n=>{const nm=n.w.t.name||'';return !nm||nm===mine});
+}
 function radarMatch(c,fix,head,reach){ // o radar está à frente, na rua e no sentido em que o carro anda?
   const kx=111320*Math.cos(fix.lat*Math.PI/180),dx=(c.lon-fix.lon)*kx,dy=(c.lat-fix.lat)*110540,r=head*Math.PI/180;
   const along=dx*Math.sin(r)+dy*Math.cos(r),cross=Math.abs(dx*Math.cos(r)-dy*Math.sin(r));
@@ -3330,7 +3409,7 @@ function radarMatch(c,fix,head,reach){ // o radar está à frente, na rua e no s
   if(c.h>=0&&angDiff(c.h,head)>60)return null;
   const mine=ta.limitOnline&&ta.limit.auto&&ta.limit.auto.name||'',ways=mine&&roadsAt(roadKey(c.lat,c.lon)),w=ways&&nearestRoad(ways,c,head),its=w&&(w.t.name||w.t.ref)||'',a=Math.max(0,along);
   const wide=mine&&its?(mine===its?a*.8+25:Math.max(15,a*.04)):Math.max(25,a*.08)+(c.x?20:0); // x: posição tirada do endereço, menos exata
-  return cross<=wide?{c,d:Math.hypot(dx,dy)}:null;
+  return cross<=wide&&radarNaMinhaRua(c,head,mine)?{c,d:Math.hypot(dx,dy)}:null;
 }
 function radarOnFix(fix){
   if(!RAD.on||!RAD.n||ta.state!=='running')return;
@@ -3364,6 +3443,7 @@ function radarBanner(){
   el.querySelector('b').textContent=over?'REDUZA':RAD_NAME[x.c.t];el.querySelector('small').textContent=`${over?RAD_NAME[x.c.t]+' · ':''}${!l&&x.c.t!=='s'?'velocidade não informada · ':''}${Math.max(10,Math.round(x.d/10)*10)} m${x.c.x===2?' · confirmado':x.c.x===1?' · posição aprox.':''}`;
 }
 function radarSound(x,again){
+  if(x.c.x===1)return; // posição aproximada: só o aviso na tela, sem som
   try{if(navigator.vibrate)navigator.vibrate(again?[400,120,400]:[180,90,180])}catch(e){}
   if(!ta.sound)return;
   taAudioUnlock();const ctx=taAudio;
@@ -3375,10 +3455,14 @@ function radarSound(x,again){
   voiceStop();const seq=VO.seq;VO.prio=3;VO.until=Date.now()+4500;VO.ducked=true;musicDuck(true);VO.stop=()=>S.cancel();u.onend=u.onerror=()=>voiceEnd(seq);
   setTimeout(()=>{if(seq===VO.seq)S.speak(u)},again?520:360);setTimeout(()=>voiceEnd(seq),6500);
 }
+function pinoNoSentido(c){ // não desenha o radar da pista contrária
+  const ways=roadsAt(roadKey(c.lat,c.lon)),n=ways&&ruasPerto(ways,c.lat,c.lon,22)[0];
+  return !(n&&n.mao&&ta.state==='running'&&Number.isFinite(RAD.head)&&angDiff(n.brg,RAD.head)>130);
+}
 function radarDraw(fix){ // radares a até 3 km no mapa ao vivo
   if(!ta.map||(RAD.drawn&&haversine(RAD.drawn,fix)<400))return;
   RAD.drawn={lat:fix.lat,lon:fix.lon};RAD.mk.forEach(m=>m.remove());RAD.mk=[];if(!RAD.on)return;const L=window.L;
-  RAD.mk=radarNear(fix,3000).map(c=>[haversine(c,fix),c]).filter(x=>x[0]<=3000).sort((a,b)=>a[0]-b[0]).slice(0,60).map(([,c])=>L.marker([c.lat,c.lon],{icon:L.divIcon({className:'rd-pin '+c.t,html:c.t==='s'?'<i></i>':`<span>${c.l||'R'}</span>`,iconSize:[26,26]}),interactive:false,keyboard:false,zIndexOffset:-500}).addTo(ta.map));
+  RAD.mk=radarNear(fix,3000).filter((c,i,a)=>c.x!==1&&a.findIndex(o=>o.x!==1&&o.t===c.t&&haversine(o,c)<40)===i&&pinoNoSentido(c)).map(c=>[haversine(c,fix),c]).filter(x=>x[0]<=3000).sort((a,b)=>a[0]-b[0]).slice(0,60).map(([,c])=>L.marker([c.lat,c.lon],{icon:L.divIcon({className:'rd-pin '+c.t,html:c.t==='s'?'<i></i>':`<span>${c.l||'R'}</span>`,iconSize:[26,26]}),interactive:false,keyboard:false,zIndexOffset:-500}).addTo(ta.map));
 }
 // marcar durante a corrida: um toque guarda o lugar; o segundo diz o tipo
 function radarAskClose(){clearTimeout(RAD.askT);RAD.ask=null;const a=$('#taRadarAsk');if(a)a.hidden=true}
@@ -3612,6 +3696,7 @@ function updateTaView(){
   const el=ta.state==='idle'?0:now-ta.startAt;
   t.textContent=fmtDur(el);
   taTitleUi();taInfoUi();
+  const rel=$('#taRelogio');if(rel){const h=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});rel.hidden=ta.state!=='running';if(rel.textContent!==h)rel.textContent=h}
   const sub=$('#taSub'),gpsEl=$('#taGps');
   if(ta.state==='idle')sub.textContent='Pronto. Toque em Iniciar ao sair.';
   else if(ta.state==='running')sub.textContent=`Saída ${fmtClock(ta.startAt)} · agora ${fmtClock(Date.now())}`;
@@ -3643,7 +3728,7 @@ function openTimeAttack(){
   ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.boss=false;ta.bossRota=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
   let snd=true;Object.defineProperty(ta,'sound',{configurable:true,get:()=>snd&&!CALL.quiet,set:v=>{snd=v}}); // na ligação, todo efeito do app se cala
   try{ta.sound=localStorage.getItem('garagemTaSound')!=='0'}catch(e){}
-  buildGauge();taOptionsUi();loadVoices();radarLoad();sfxLoad();
+  viradaAno();buildGauge();taOptionsUi();loadVoices();radarLoad();sfxLoad();
   try{ta.gaugeMini=localStorage.getItem('garagemTaGaugeMini')==='1'}catch(e){ta.gaugeMini=false}
   $('#timeAttack').dataset.gauge=ta.gaugeMini?'mini':'full';
   setTaState('idle');showTa();restoreMusicChoice();musicUi();renderGhostInfo();
@@ -4898,6 +4983,7 @@ window.cgToggleTheme=function(){
   applyTheme();syncSettingsForm();persist('Configuração alterada','Tema: '+data.settings.theme);
 };
 await hydrateBlobs();requestPersistentStorage();wire();installExtensions();installV14Events();installBackgroundOptions();installV16Events();installV18Events();installGuideEvents();installSettingsEvents();installDecimalInputs();installUiEvents();installConfirmEvents();installTripEvents();installMergeEvents();installSearchEvents();installV17Events();installTabSync();installSheets();installTableLabels();installMoreMenus();installTimeAttack();
+viradaAno();document.addEventListener('visibilitychange',()=>{if(!document.hidden)viradaAno()});
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});if(window.GFGaragem)window.GFGaragem.ligar({get data(){return data},$,esc,uid,money,fmtDate,today,isoDate,ymOf,recurringDue,vehicleById,vehicleName,activeVehicle,activeVehicles,persist,notify,openModal,closeModal,askConfirm,refreshAll,download,fuelMetrics,setPage,openDocumentForm,openRecordForm,openTimeAttack,PAGE_RENDER});
   if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
   if(window.GFViagem)window.GFViagem.ligar({ta,NAV,$,esc,notify,barrado,say,VOICES,VO,navSet,rtGraph,rtRota,rtTrechos,rtNaRua,rtKm,rtM,rtList,addrFind,myPosition,routeRuns,routeSummary,fmtDur,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
