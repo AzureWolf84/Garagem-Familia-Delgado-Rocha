@@ -2151,16 +2151,21 @@ function viradaAno(){
   if(antes>=ano){if(!data.anoJogo){data.anoJogo=ano;saveQuiet()}return false}
   try{const copia=JSON.stringify({anoJogo:antes,timedRuns:data.timedRuns,shop:data.shop,champ:data.champ,jogo:data.jogo,safe:data.safe}); // cópia de segurança no aparelho
     caches.open('garagem-safe-virada').then(c=>c.put(new URL('./__vias/virada-'+antes,location.href).href,new Response(copia))).catch(()=>{})}catch(e){}
-  // um chefe só por ano: a maior pontuação entre todas (empate: a mais rápida)
-  const nomes=[...NOMES_CHEFE].sort(()=>Math.random()-.5);
-  const r=timedRuns().filter(r=>anoDe(r)===ano-1&&r.score>0&&r.durationMs>0).sort((a,b)=>b.score-a.score||a.durationMs-b.durationMs)[0];
-  const bosses=r?[{key:SAFE.rota(r.from,r.to),from:r.from,to:r.to,ms:r.durationMs,km:r.gpsKm||null,carro:SEC+Math.floor(Math.random()*5),nome:`${nomes[0]} ${ano-1}`,vencido:null}]:[];
+  // um chefe por ano, somado aos dos anos anteriores: a maior pontuação daquele ano (empate: a mais rápida)
+  const nomes=[...NOMES_CHEFE].sort(()=>Math.random()-.5),antigos=SAFE.chefes(data).filter(c=>c.ano).map(c=>({...c,vencido:null})),novos=[];
+  const anos=[...new Set(timedRuns().map(anoDe))].filter(y=>y&&y<ano&&!antigos.some(c=>c.ano===y)).sort();
+  anos.forEach((y,i)=>{
+    const r=timedRuns().filter(r=>anoDe(r)===y&&r.score>0&&r.durationMs>0).sort((a,b)=>b.score-a.score||a.durationMs-b.durationMs)[0];if(!r)return;
+    const livres=[0,1,2,3,4].map(n=>SEC+n).filter(m=>![...antigos,...novos].some(c=>c.carro===m));
+    novos.push({ano:y,key:SAFE.rota(r.from,r.to),from:r.from,to:r.to,ms:r.durationMs,km:r.gpsKm||null,carro:livres.length?livres[Math.floor(Math.random()*livres.length)]:SEC+Math.floor(Math.random()*5),nome:`${nomes[i%nomes.length]} ${y}`,vencido:null});
+  });
+  const bosses=[...antigos,...novos];
   timedRuns().filter(r=>anoDe(r)<ano).forEach(guardaCorrida);
   data.timedRuns=timedRuns().filter(r=>anoDe(r)>=ano);data.shop=sanitizeShop(null);data.champ=sanitizeChamp(null);data.jogo={};data.safe={bosses};data.anoJogo=ano;
   delete data.bosses;delete data.bossWins;delete data.bossRotas;
   const n=bosses.length;
   if(!persist('Virada de ano',`Jogo de ${antes} encerrado · ${n} chefe(s)`))return false;
-  refreshAll();notify(`Feliz ${ano}! O jogo recomeçou do zero. ${n?'O chefe do ano passado está esperando.':'Nenhuma corrida do ano passado virou chefe.'}`);return true;
+  refreshAll();notify(`Feliz ${ano}! O jogo recomeçou do zero. ${n===0?'Ainda não há chefe de ano anterior.':n===1?'1 chefe espera por você.':n+' chefes esperam por você.'}`);return true;
 }
 const CHEFE_CHANCE=.25;
 function chefeAnuncia(nome){ // o aviso é escrito e falado (voz do próprio aparelho)

@@ -11,7 +11,7 @@ Detalhe de cada mudança: `git log safe-branch`.
 | SAFE-4.53.0 | 29/12/2026 | Mensagem animada SAFE MODE no menu do cronômetro |
 | SAFE-4.54.0 | 29/12/2026 | Endereço próprio (/safe/): não interfere mais nos arquivos, na gravação nem no Azure Den do app principal |
 | SAFE-4.55.0 | 29/12/2026 | Limites corrigidos pelo cadastro do DER-SP; radar só no seu sentido e na sua rua; carro desenhado na rua; relógio na corrida; virada de ano (chefe = maior pontuação de cada trajeto); linha de cura e vozes mais discretas |
-| SAFE-4.56.0 | 29/12/2026 | Virada de ano: um único chefe (a maior pontuação do ano); o tempo de cada corrida continua anotado na viagem, fora do cronômetro |
+| SAFE-4.56.0 | 29/12/2026 | Virada de ano: um chefe por ano (a maior pontuação), somado aos dos anos anteriores; o tempo de cada corrida continua anotado na viagem, fora do cronômetro |
 
 Parte do commit `6bb5681` (main 4.50.0). O commit `cfb87c5` usou o número 5.0.0, substituído por SAFE-4.50.0.
 

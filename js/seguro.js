@@ -23,11 +23,11 @@ function migrar(antigo){
 }
 function limpar(x){
   const b=x&&Array.isArray(x.bosses)?x.bosses:[];
-  return {bosses:b.filter(c=>c&&typeof c.key==='string'&&c.ms>0).slice(0,60).map(c=>({key:c.key,from:String(c.from),to:String(c.to),ms:Number(c.ms),km:Number(c.km)||null,
+  return {bosses:b.filter(c=>c&&typeof c.key==='string'&&c.ms>0).slice(0,100).map(c=>({...(c.ano>2000?{ano:Number(c.ano)}:{}),key:c.key,from:String(c.from),to:String(c.to),ms:Number(c.ms),km:Number(c.km)||null,
     carro:SEC+((Number(c.carro)-SEC)%5+5)%5||SEC,nome:String(c.nome||'Chefe').slice(0,40),vencido:typeof c.vencido==='string'?c.vencido:null}))};
 }
 const chefes=d=>(d.safe&&d.safe.bosses)||[];
-const chefeDe=(d,from,to)=>chefes(d).find(c=>c.key===rota(from,to))||null;
+const chefeDe=(d,from,to)=>{const l=chefes(d).filter(c=>c.key===rota(from,to));return l.find(c=>!c.vencido)||l[l.length-1]||null}; // chefes anuais acumulam: o ano mais antigo ainda não vencido
 const carroLiberado=(d,i)=>chefes(d).some(c=>c.carro===i&&c.vencido);
 const vencidos=d=>chefes(d).filter(c=>c.vencido).length;
 function alvo(d,from,to){ // chefe: recorde + folga; sem chefe: mediana das últimas 5 corridas limpas + folga
