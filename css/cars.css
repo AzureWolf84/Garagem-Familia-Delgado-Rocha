@@ -207,10 +207,3 @@ body>.chave-tela,body>.chave-toast{position:fixed;z-index:400}
 @keyframes compraEntra{from{scale:.2;rotate:-25deg;opacity:0}}
 @media (prefers-reduced-motion:reduce){.compra-carro,.confete i{animation:none!important}.confete{display:none}}
 .compra-tela{overflow:hidden}
-/* 4.58.0, economia térmica: tremor, fumaça e rodas girando em cada carrinho do mapa redesenhavam a tela sem parar */
-.gh .gh-car svg,.tf .gh-car svg,.tf .gc-tread,#timeAttack[data-state="running"] .gh:not(.me) .gc-tread,.gh.run .gc-tread{animation:none !important}
-.tf .gc-smoke,.gh .gc-smoke{display:none}
-.tf .gc-smoke circle,.gh .gc-smoke circle{animation:none !important}
-.gc-neon,.gc-sweep,.gc-light{animation:none !important}
-.coin,.coin b,.coin::before,.coin::after,.chave-mapa::after{animation:none !important}
-.coin::after,.chave-mapa::after{opacity:.6}

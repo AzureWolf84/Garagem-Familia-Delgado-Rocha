@@ -16,7 +16,7 @@ const TRENO='<svg xmlns="http://www.w3.org/2000/svg" width="220" height="60" vie
 const treno=new Image();let voo=null,espera=3;
 let cena=null,cv=null,ctx=null,raf=0,antes=0,parts=[],fogos=0,W=0,H=0,atual;
 const calmo=matchMedia('(prefers-reduced-motion: reduce)');
-const emCorrida=()=>document.querySelector('#timeAttack:not([hidden])'); // no cronômetro (mapa ligado) a animação por cima pesa: para
+const emCorrida=()=>document.querySelector('#timeAttack[data-state="running"]:not([hidden])');
 const rnd=(a,b)=>a+Math.random()*(b-a),CORES=['#ffd23f','#ff5fa8','#38d6ff','#7dffb2','#fff'];
 function semear(){
   parts=[];const f=atual;W=cv.width=innerWidth;H=cv.height=innerHeight;
@@ -62,3 +62,12 @@ addEventListener('DOMContentLoaded',()=>{conferir();setInterval(conferir,60000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.body)conferir()});
 addEventListener('resize',()=>{if(raf&&atual)semear()});
 })();
+// 4.58.0, economia térmica: as animações contínuas continuam todas, mas quem move o relógio delas é o app, 10 vezes por
+// segundo e todas juntas. Soltas, o navegador redesenhava a tela (e o mapa por baixo) 60 vezes ou mais por segundo.
+const PASSO=100,presas=new Set();
+setInterval(()=>{
+  if(document.hidden||!document.getAnimations)return;
+  for(const a of document.getAnimations())if(!presas.has(a)&&a.playState==='running'&&a.effect?.getTiming().iterations===Infinity){a.pause();presas.add(a)}
+  const t=performance.now();
+  for(const a of presas){const el=a.effect?.target;if(!el||!el.isConnected||a.playState==='idle'){presas.delete(a);continue}a.currentTime=t}
+},PASSO);
