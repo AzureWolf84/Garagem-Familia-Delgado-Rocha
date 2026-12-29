@@ -3,9 +3,9 @@
 //  - HTML, CSS e JS: rede primeiro com limite de 3 s; se a rede estiver lenta ou cair, usa a cópia local.
 //    (Sempre a versão mais nova com internet boa; abre rápido mesmo com 3G ruim ou sem sinal.)
 //  - Ícones e manifesto: cache primeiro, atualizados em segundo plano (mudam raramente).
-const CACHE = 'garagem-v4-53-0';
+const CACHE = 'garagem-v4-54-0';
 const SHELL = [
-  './', './index.html', './ver.html', './mapa.html', './fonts/ModoDanger.woff2', './js/mapa-embed.js?v=4.53.0', './js/mapa-embed-tela.js?v=4.53.0', './css/ver.css?v=4.53.0', './js/ver.js?v=4.53.0', './js/inicio-mapa.js?v=4.53.0', './css/inicio-mapa.css?v=4.53.0', './js/voz.js?v=4.53.0', './js/voz-capta.js?v=4.53.0', './css/app.css?v=4.53.0', './js/app.js?v=4.53.0', './js/cars.js?v=4.53.0', './js/mapstyle.js?v=4.53.0', './js/view3d.js?v=4.53.0', './js/cidade.js?v=4.53.0', './js/sensores.js?v=4.53.0', './js/nav.js?v=4.53.0', './js/garagem.js?v=4.53.0', './js/jogo.js?v=4.53.0', './js/viagem.js?v=4.53.0', './js/chaves.js?v=4.53.0', './js/showroom.js?v=4.53.0', './js/vendor/earcut.js?v=3.3.0', './js/vendor/maplibre-gl-csp.js?v=5.24.2', './js/vendor/maplibre-gl-csp-worker.js', './js/vendor/leaflet-maplibre-gl.js?v=0.1.4', './css/vendor/maplibre-gl.css?v=5.24.2', './css/cars.css?v=4.53.0', './js/theme-boot.js?v=4.53.0', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
+  './', './index.html', './ver.html', './mapa.html', './fonts/ModoDanger.woff2', './js/mapa-embed.js?v=4.54.0', './js/mapa-embed-tela.js?v=4.54.0', './css/ver.css?v=4.54.0', './js/ver.js?v=4.54.0', './js/inicio-mapa.js?v=4.54.0', './css/inicio-mapa.css?v=4.54.0', './js/voz.js?v=4.54.0', './js/voz-capta.js?v=4.54.0', './css/app.css?v=4.54.0', './js/app.js?v=4.54.0', './js/cars.js?v=4.54.0', './js/mapstyle.js?v=4.54.0', './js/view3d.js?v=4.54.0', './js/cidade.js?v=4.54.0', './js/sensores.js?v=4.54.0', './js/nav.js?v=4.54.0', './js/garagem.js?v=4.54.0', './js/jogo.js?v=4.54.0', './js/viagem.js?v=4.54.0', './js/chaves.js?v=4.54.0', './js/showroom.js?v=4.54.0', './js/vendor/earcut.js?v=3.3.0', './js/vendor/maplibre-gl-csp.js?v=5.24.2', './js/vendor/maplibre-gl-csp-worker.js', './js/vendor/leaflet-maplibre-gl.js?v=0.1.4', './css/vendor/maplibre-gl.css?v=5.24.2', './css/cars.css?v=4.54.0', './js/theme-boot.js?v=4.54.0', './js/vendor/leaflet.js?v=1.9.4', './css/vendor/leaflet.css?v=1.9.4', './fonts/GaragemCronometro.woff2',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
   './audio/acima-1.mp3', './audio/acima-2.mp3', './audio/acima-3.mp3', './audio/acima-4.mp3', './audio/acima-5.mp3', './audio/atras-1.mp3', './audio/atras-2.mp3', './audio/pos-1.mp3', './audio/pos-2.mp3', './audio/pos-3.mp3', './audio/voando-1.mp3', './audio/voando-2.mp3', './audio/voando-3.mp3', './audio/tolerancia-vazia.mp3', './audio/final-bom.mp3', './audio/final-ruim.mp3', './audio/corrida-cancelada.mp3', './pistas/fundo.jpg', './pistas/c1.webp', './pistas/c2.webp', './pistas/c3.webp'
 ];
@@ -24,7 +24,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('garagem-') && k !== CACHE && k !== 'garagem-compartilhado' && !k.startsWith('garagem-vias')).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('garagem-') && !k.startsWith('garagem-safe-') && k !== CACHE && k !== 'garagem-compartilhado' && !k.startsWith('garagem-vias')).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -63,6 +63,7 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/safe/')) return; // versão Safe, no mesmo endereço: tem o próprio service worker
   if (url.pathname.includes('/predios/')) return; // prédios em 3D: o próprio app guarda (cache garagem-vias-predios)
   if (url.pathname.includes('/numeros/')) return; // numeração das ruas: idem (cache garagem-vias-numeros)
   if (url.pathname.includes('/lugares/')) return; // bairros e cidades: o próprio app guarda (cache garagem-vias-lugares)

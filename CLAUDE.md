@@ -5,6 +5,7 @@
 | Main | `main` | `x.y.z` | **Padrão**: todo pedido de mudança |
 | Safe | `safe-branch` | `SAFE-x.y.z` | Só quando o dono do app disser que é na Safe |
 
+- As duas estão no ar ao mesmo tempo (`.github/workflows/pages.yml`): o main na raiz do site e a Safe em `/safe/`.
 - Sem indicação no pedido, trabalhe no `main` como de costume e não abra nem altere o `safe-branch`.
 - Não leve mudanças de uma linha para a outra sem pedido.
 - Publicar no `main` exige permissão a cada versão.
