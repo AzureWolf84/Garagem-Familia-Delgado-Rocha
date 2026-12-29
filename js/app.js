@@ -2140,21 +2140,27 @@ function chefePremio(c){ // paga uma vez; só paga de novo se vencer um chefe ma
 // SAFE-4.55.0: virada de ano. O jogo recomeça do zero; pistas, rotas e a garagem ficam
 const NOMES_CHEFE=['VULTO','TITÃ','LOBO','FÊNIX','BRISA','COBRA','FERA','RAIO','ÁGUIA','ONÇA'];
 const anoDe=r=>new Date(r.startAt).getFullYear();
+// a viagem continua contando a corrida mesmo depois de o cronômetro ser limpo
+function guardaCorrida(r){
+  const sa=r.tripId&&(data.readings||[]).find(x=>x.tripId===r.tripId&&x.type==='saida');if(!sa)return;
+  sa.corrida={from:r.from,to:r.to,durationMs:r.durationMs,avgKmh:r.avgKmh||0,maxKmh:r.maxKmh||0,odoCheck:r.odoCheck||'',km:runKm(r),prof:runProfile(r)||null};
+}
 function viradaAno(){
   if(ta.state!=='idle')return false;
   const ano=new Date().getFullYear(),antes=data.anoJogo||Math.min(ano,...timedRuns().map(anoDe).filter(Boolean),data.safe?2026:ano); // o jogo nasceu em 2026
   if(antes>=ano){if(!data.anoJogo){data.anoJogo=ano;saveQuiet()}return false}
   try{const copia=JSON.stringify({anoJogo:antes,timedRuns:data.timedRuns,shop:data.shop,champ:data.champ,jogo:data.jogo,safe:data.safe}); // cópia de segurança no aparelho
     caches.open('garagem-safe-virada').then(c=>c.put(new URL('./__vias/virada-'+antes,location.href).href,new Response(copia))).catch(()=>{})}catch(e){}
-  // o chefe de cada trajeto é a corrida de maior pontuação do ano que acabou (empate: a mais rápida)
-  const nomes=[...NOMES_CHEFE].sort(()=>Math.random()-.5),melhor=new Map();
-  for(const r of timedRuns()){if(anoDe(r)!==ano-1||!(r.score>0)||!(r.durationMs>0))continue;const k=SAFE.rota(r.from,r.to),m=melhor.get(k);if(!m||r.score>m.score||(r.score===m.score&&r.durationMs<m.durationMs))melhor.set(k,r)}
-  const bosses=[...melhor].slice(0,60).map(([key,r],i)=>({key,from:r.from,to:r.to,ms:r.durationMs,km:r.gpsKm||null,carro:SEC+Math.floor(Math.random()*5),nome:`${nomes[i%nomes.length]} ${ano-1}`,vencido:null}));
+  // um chefe só por ano: a maior pontuação entre todas (empate: a mais rápida)
+  const nomes=[...NOMES_CHEFE].sort(()=>Math.random()-.5);
+  const r=timedRuns().filter(r=>anoDe(r)===ano-1&&r.score>0&&r.durationMs>0).sort((a,b)=>b.score-a.score||a.durationMs-b.durationMs)[0];
+  const bosses=r?[{key:SAFE.rota(r.from,r.to),from:r.from,to:r.to,ms:r.durationMs,km:r.gpsKm||null,carro:SEC+Math.floor(Math.random()*5),nome:`${nomes[0]} ${ano-1}`,vencido:null}]:[];
+  timedRuns().filter(r=>anoDe(r)<ano).forEach(guardaCorrida);
   data.timedRuns=timedRuns().filter(r=>anoDe(r)>=ano);data.shop=sanitizeShop(null);data.champ=sanitizeChamp(null);data.jogo={};data.safe={bosses};data.anoJogo=ano;
   delete data.bosses;delete data.bossWins;delete data.bossRotas;
   const n=bosses.length;
   if(!persist('Virada de ano',`Jogo de ${antes} encerrado · ${n} chefe(s)`))return false;
-  refreshAll();notify(`Feliz ${ano}! O jogo recomeçou do zero. ${n===1?'1 chefe espera':n+' chefes esperam'} nos seus trajetos.`);return true;
+  refreshAll();notify(`Feliz ${ano}! O jogo recomeçou do zero. ${n?'O chefe do ano passado está esperando.':'Nenhuma corrida do ano passado virou chefe.'}`);return true;
 }
 const CHEFE_CHANCE=.25;
 function chefeAnuncia(nome){ // o aviso é escrito e falado (voz do próprio aparelho)
@@ -4426,7 +4432,7 @@ function tripList(){
   return ids.map(id=>{
     const sa=rs.find(r=>r.tripId===id&&r.type==='saida'), ch=rs.find(r=>r.tripId===id&&r.type==='chegada');
     if(!sa||!ch)return null;
-    return {id,vehicleId:sa.vehicleId,startDate:sa.date,endDate:ch.date,notes:sa.notes||'',extra:Number(sa.extra)||0,startKm:Number(sa.km),endKm:Number(ch.km)};
+    return {id,vehicleId:sa.vehicleId,startDate:sa.date,endDate:ch.date,notes:sa.notes||'',corrida:sa.corrida||null,extra:Number(sa.extra)||0,startKm:Number(sa.km),endKm:Number(ch.km)};
   }).filter(Boolean);
 }
 function tripKms(t){
@@ -4489,12 +4495,12 @@ function renderTrips(){
   const trips=tripList().filter(t=>t.vehicleId===v.id).sort((a,b)=>b.startDate.localeCompare(a.startDate));
   if(!trips.length){el.innerHTML='<p class="muted">Nenhuma viagem registrada. Registre a saída e a chegada para calcular o consumo e o custo do trecho.</p>';return}
   const unit=data.settings.distanceUnit;
-  const est=trips.map(t=>{const run=timedRuns().find(r=>r.tripId===t.id),k=tripKms(t);return {t,run,date:t.startDate,f:run?runFuel(run):tripFuel({vehicleId:t.vehicleId,km:k.endKm-k.startKm,startKm:k.startKm,date:t.startDate,prof:null})}});
+  const est=trips.map(t=>{const run=timedRuns().find(r=>r.tripId===t.id),k=tripKms(t);return {t,run,date:t.startDate,f:run?runFuel(run):t.corrida?tripFuel({vehicleId:t.vehicleId,km:Number(t.corrida.km),durationS:t.corrida.durationMs/1000,startKm:k.startKm,date:t.startDate,prof:t.corrida.prof}):tripFuel({vehicleId:t.vehicleId,km:k.endKm-k.startKm,startKm:k.startKm,date:t.startDate,prof:null})}});
   el.innerHTML=fuelSummary(v.id,est)+est.map(({t,f})=>{
     const s=tripStats(t);
     const comb=(f&&!f.missing?esc(fuelLine(f)):'consumo não calculado')+(s.liters>0?' · abasteceu '+dec1(s.liters)+' L no trecho':'');
     const custo=f&&f.cost?' · combustível ≈ '+money(f.cost/f.km)+'/'+unit:'';
-    const ext=Number(t.extra)>0?' · extras '+money(t.extra):'';const run=timedRuns().find(r=>r.tripId===t.id);const obs=(run?' · '+esc(run.from)+' → '+esc(run.to)+' em '+fmtDur(run.durationMs)+(run.avgKmh?' · média '+run.avgKmh+' km/h':'')+(run.maxKmh?' · máx. '+run.maxKmh+' km/h':'')+' · odômetro '+esc(run.odoCheck||''):(t.notes?' · '+esc(t.notes):''))+ext;
+    const ext=Number(t.extra)>0?' · extras '+money(t.extra):'';const run=timedRuns().find(r=>r.tripId===t.id)||t.corrida;const obs=(run?' · '+esc(run.from)+' → '+esc(run.to)+' em '+fmtDur(run.durationMs)+(Number(run.avgKmh)?' · média '+Number(run.avgKmh)+' km/h':'')+(Number(run.maxKmh)?' · máx. '+Number(run.maxKmh)+' km/h':'')+' · odômetro '+esc(run.odoCheck||''):(t.notes?' · '+esc(t.notes):''))+ext;
     return `<div class="setting-row"><div style="min-width:0"><strong>${esc(fmtDate(t.startDate))}${t.endDate!==t.startDate?' → '+esc(fmtDate(t.endDate)):''}</strong><small>${s.dist.toLocaleString('pt-BR')} ${unit} · ${esc(comb)}${custo}${obs}</small></div><button class="btn small danger" data-trip-del="${esc(t.id)}" type="button">Excluir</button></div>`;
   }).join('');
 }
