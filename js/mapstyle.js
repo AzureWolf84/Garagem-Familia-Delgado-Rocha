@@ -10,9 +10,17 @@ const PAL={
  night:{bg:'#0a1020',land:'#0d1428',grass:'#0f2a25',wood:'#0c231f',sand:'#2a2618',water:'#06224a',waterLine:'#1a5aa8',school:'#171a33',hosp:'#24162b',
   bld:'#182545',bldTop:'#22335c',bldLine:'#3d5a99',shadow:'rgba(0,0,0,.55)',rail:'#46507a',path:'#2c3a5c',
   casing:'#04070f',motor:'#ff5fa8',primary:'#ffb02e',secondary:'#38d6ff',minor:'#3a4f7d',mark:'#dfe9ff',text:'#e8f2ff',halo:'#060b18',place:'#ffffff',waterText:'#6fb4ff'}};
+// Natal (neve, vias vermelhas e verdes) e Ano Novo (noite de festa, vias douradas)
+const FESTA={
+ natal:{day:{bg:'#f4f8fb',land:'#e9f0f6',grass:'#cfe8d8',wood:'#3f9d68',water:'#9fd4f5',waterLine:'#5fb0e0',bld:'#f0d9d9',bldTop:'#ffffff',bldLine:'#c8102e',casing:'#8f1023',motor:'#c8102e',primary:'#e3354b',secondary:'#1f8a50',minor:'#ffffff',place:'#0b4a2c'},
+  night:{bg:'#071a2a',land:'#0b2233',grass:'#0f3a2a',wood:'#135236',bld:'#173a4a',bldTop:'#e8f1f8',bldLine:'#ffd23f',motor:'#ff3d55',primary:'#ffd23f',secondary:'#35d07f',minor:'#46617d',place:'#ffe58a'}},
+ anonovo:{day:{bg:'#f7f1df',land:'#efe6cc',bld:'#e3d3a6',bldTop:'#fff6d8',bldLine:'#a98412',casing:'#5a4300',motor:'#7b3fd0',primary:'#e0a800',secondary:'#ffd23f',minor:'#ffffff',place:'#3a1f6b'},
+  night:{bg:'#07061a',land:'#0c0a26',water:'#0a1450',bld:'#231a52',bldTop:'#35267a',bldLine:'#ffd23f',motor:'#ff5fa8',primary:'#ffd23f',secondary:'#8f6bff',minor:'#4a3f86',place:'#ffe58a'}}};
+const CEU={natal:{day:{'sky-color':'#8fc4ee','horizon-color':'#ffffff','fog-color':'#f2f7fb'},night:{'sky-color':'#04142a','horizon-color':'#1f6b52','fog-color':'#0b2233'}},
+ anonovo:{day:{'sky-color':'#6f7fe0','horizon-color':'#ffe9a8','fog-color':'#f7f1df'},night:{'sky-color':'#05031a','horizon-color':'#7a3fa8','fog-color':'#140f38'}}};
 const zw=(...s)=>['interpolate',['exponential',1.5],['zoom'],...s];
 function style(night,d3){
-  const c=PAL[night?'night':'day'],v='v';
+  const f=window.GFFesta?.qual(),n=night?'night':'day',c={...PAL[n],...(f?FESTA[f][n]:null)},v='v';
   const L=(id,type,sl,o={})=>({id,type,source:v,'source-layer':sl,...o});
   const cls=(...x)=>['match',['get','class'],x,true,false];
   const ln={'line-cap':'round','line-join':'round'};
@@ -56,6 +64,8 @@ function style(night,d3){
     out.sky=night?{'sky-color':'#050b22','horizon-color':'#3a2f7a','fog-color':'#0d1630','sky-horizon-blend':.6,'horizon-fog-blend':.6,'fog-ground-blend':.7}
       :{'sky-color':'#5db8ff','horizon-color':'#dff2ff','fog-color':'#f2eee2','sky-horizon-blend':.6,'horizon-fog-blend':.5,'fog-ground-blend':.75};
   }
+  // Safe: só cores e céu; sem enfeites nas ruas, porque com o carro andando a tela mostra velocímetro, limite e rota
+  if(f&&out.sky)Object.assign(out.sky,CEU[f][n]);
   return out;
 }
 // dia ou noite pela altura do sol no lugar (sem lugar ainda, pelo relógio)

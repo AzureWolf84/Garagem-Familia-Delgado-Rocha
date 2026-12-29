@@ -1,2 +1,2 @@
-// SAFE-4.56.0: página só com o mapa, usada na tela principal do Azure Den. As bibliotecas já vêm no HTML.
+// SAFE-4.57.0: página só com o mapa, usada na tela principal do Azure Den. As bibliotecas já vêm no HTML.
 window.GFLoadMap=()=>Promise.resolve();
