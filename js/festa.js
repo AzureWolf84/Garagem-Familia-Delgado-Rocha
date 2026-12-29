@@ -16,7 +16,7 @@ const TRENO='<svg xmlns="http://www.w3.org/2000/svg" width="220" height="60" vie
 const treno=new Image();let voo=null,espera=3;
 let cena=null,cv=null,ctx=null,raf=0,antes=0,parts=[],fogos=0,W=0,H=0,atual;
 const calmo=matchMedia('(prefers-reduced-motion: reduce)');
-const emCorrida=()=>document.querySelector('#timeAttack[data-state="running"]:not([hidden])');
+const emCorrida=()=>document.querySelector('#timeAttack:not([hidden])'); // no cronômetro (mapa ligado) a animação por cima pesa: para
 const rnd=(a,b)=>a+Math.random()*(b-a),CORES=['#ffd23f','#ff5fa8','#38d6ff','#7dffb2','#fff'];
 function semear(){
   parts=[];const f=atual;W=cv.width=innerWidth;H=cv.height=innerHeight;
@@ -26,7 +26,7 @@ function semear(){
 }
 function estouro(){const x=rnd(.12,.88)*W,y=rnd(.08,.4)*H,c=CORES[Math.random()*CORES.length|0];for(let i=0;i<26;i++){const a=i/26*6.283,s=rnd(60,130);parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,t:1.3,c,fogo:true})}}
 function passo(t){
-  raf=requestAnimationFrame(passo);const dt=(t-antes)/1000;if(dt<1/30)return;antes=t; // 30 quadros bastam e não aquecem
+  raf=requestAnimationFrame(passo);const dt=(t-antes)/1000;if(dt<1/20)return;antes=t; // 20 quadros bastam
   const parado=!emCorrida()&&!document.hidden;cv.hidden=!parado;if(!parado)return;
   const s=Math.min(dt,.1);ctx.clearRect(0,0,W,H);
   if(atual==='natal'){espera-=s;if(!voo&&espera<=0)voo={x:-240,y:rnd(.06,.3)*H};if(voo){voo.x+=110*s;ctx.drawImage(treno,voo.x,voo.y+Math.sin(voo.x/60)*8,200,55);if(voo.x>W){voo=null;espera=rnd(18,30)}}}

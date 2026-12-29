@@ -1,6 +1,8 @@
 // Mapa vetorial (OpenFreeMap, dados © OpenStreetMap) com dois desenhos próprios: dia e noite. Usado pelo app e pela página de quem assiste.
 // Se o mapa vetorial não abrir (sem WebGL, sem a biblioteca ou servidor fora), cai para a imagem comum do OpenStreetMap.
 (()=>{'use strict';
+// o celular desenha o mapa em menos pontos que os da tela: quase não se nota e aquece bem menos
+const NITIDEZ=()=>Math.min(window.devicePixelRatio||1,1.25);
 const SRC='https://tiles.openfreemap.org/planet',GLYPHS='https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
 const OSM='https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const PAL={
@@ -99,7 +101,7 @@ function add(L,map,{night=false,onError,onLoad}={}){
   const el=map.getContainer(),raster=()=>{el.classList.remove('mv');const t=L.tileLayer(OSM,{maxZoom:19,updateWhenIdle:true,keepBuffer:1,referrerPolicy:'strict-origin-when-cross-origin'});if(onError)t.on('tileerror',onError);if(onLoad)t.on('tileload',onLoad);return t.addTo(map)};
   let noite=!!night,gl=null,plano=null,ok=false,erros=0;
   const api={pause(on){ // com a vista 3D aberta, o mapa plano por baixo não precisa ser desenhado
-      if(on){if(gl){gl.remove();gl=null}}else if(!gl&&!plano&&vivo()){gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false}).addTo(map);enfeitar(gl.getMaplibreMap())}},setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
+      if(on){if(gl){gl.remove();gl=null}}else if(!gl&&!plano&&vivo()){gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false,pixelRatio:NITIDEZ(),fadeDuration:0}).addTo(map);enfeitar(gl.getMaplibreMap())}},setNight(n){n=!!n;if(n===noite)return;noite=n;el.classList.toggle('noite',n);if(gl&&!plano){const m=gl.getMaplibreMap();if(m)m.setStyle(style(n))}},get vetorial(){return !!gl&&!plano}};
   el.classList.toggle('noite',noite);map.options.maxZoom=19;
   const vivo=()=>!!map._mapPane&&el.isConnected; // o mapa pode ter sido fechado antes de a falha chegar
   const cair=()=>{if(plano||!vivo())return;if(gl){try{gl.remove()}catch(e){}gl=null}plano=raster()};
@@ -107,7 +109,7 @@ function add(L,map,{night=false,onError,onLoad}={}){
   if(!ml||!L.maplibreGL||!temGL()){cair();return api}
   try{
     ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
-    el.classList.add('mv');gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false}).addTo(map);
+    el.classList.add('mv');gl=L.maplibreGL({style:style(noite),interactive:false,attributionControl:false,pixelRatio:NITIDEZ(),fadeDuration:0}).addTo(map);
     const m=gl.getMaplibreMap();enfeitar(m);
     m.on('error',()=>{if(onError)onError();if(!ok&&++erros>=2)setTimeout(cair,0)});
     m.on('sourcedata',e=>{if(e.tile&&!ok){ok=true}if(e.tile&&onLoad)onLoad()});

@@ -152,7 +152,9 @@ function pintado(modelo,cor){
 }
 // resolução do mapa: começa abaixo da máxima do aparelho e se ajusta sozinha conforme os quadros que o aparelho entrega
 // 4.32.0: câmeras rentes ao chão (atrás e pista) pintam muito mais pixels: teto menor nelas
-const PR0=cam=>Math.min(window.devicePixelRatio||1,cam==='atras'||cam==='pista'?1.5:1.75),PRMIN=1;
+// economia térmica: 30 quadros com o carro andando, 8 parado, e resolução do desenho limitada
+const QUADRO=1000/30,QUADRO_PARADO=125;
+const PR0=()=>Math.min(window.devicePixelRatio||1,1.25),PRMIN=1;
 // decide a cada janela de medida: baixa depressa quando falta quadro, devolve devagar quando sobra
 function ajustePr(media,pr,teto,nivel,hd,bons){
   if(pr>teto)return {pr:teto,nivel,bons:0};
@@ -160,7 +162,7 @@ function ajustePr(media,pr,teto,nivel,hd,bons){
     if(nivel===2||nivel===1&&pr<=PRMIN+.25)return {pr,nivel:nivel-1,bons:0};
     return {pr:Math.max(PRMIN,pr-(media>.025?.5:.25)),nivel,bons:0};
   }
-  if(media<.0172&&(pr<teto||hd&&nivel<2)){ // folga por 8 janelas seguidas: devolve, na ordem contrária
+  if(media<.0172&&(pr<teto||hd&&nivel<1)){ // folga por 8 janelas seguidas: devolve, na ordem contrária
     if(++bons<8)return {pr,nivel,bons};
     return pr<teto?{pr:Math.min(teto,pr+.25),nivel,bons:0}:{pr,nivel:nivel+1,bons:0};
   }
@@ -413,7 +415,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   let postes=[],postesEm=null,lastPostes=0;
   const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';el.style.background=ceu(!!night);host.after(el);
   ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
-  let pr=PR0(),soma=0,quadros=0,desenhos=0,medeEm=0,bons=0,movendo=false,oclusaoEm=0,fxEm=0,fxSujo=true,medidor=null,lastCarros=0,proximo=0,ampl=1;
+  let pr=PR0(),soma=0,quadros=0,desenhos=0,medeEm=0,bons=0,movendo=false,oclusaoEm=0,fxEm=0,fxSujo=true,medidor=null,lastCarros=0,andando=false,proximo=0,ampl=1;
   let ready=false,dead=false,erros=0,raf=0,last=0,lastShapes=0,sig='',noite=!!night,cam=null,bearing=0;
   const marks=new Map();
   const c0=lmap.getCenter();
@@ -736,7 +738,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     return g.getImageData(0,0,n,n);
   }
   function anima(now){
-    if(!ready||hdOn||now-marEm<200||!m.getLayer('mar'))return;marEm=now;
+    if(!ready||hdOn||now-marEm<500||!m.getLayer('mar'))return;marEm=now;
     if(now-marVisto>1500){marVisto=now;temMar=m.queryRenderedFeatures({layers:['mar']}).length>0}
     if(!m.hasImage('onda')){m.addImage('onda',ondas(0),{pixelRatio:1});m.setPaintProperty('mar','fill-pattern','onda');return}
     if(temMar)m.updateImage('onda',ondas(now/1000));
@@ -911,22 +913,22 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       medidor.textContent=`${movendo?Math.round(quadros/Math.max(.001,soma)):'parado'}${movendo?' fps':''} · ${Math.round(desenhos*1000/(now-medeEm))} desenhos/s · ${pr}x${hdOn?' · cenário '+cid.nivel:''}`;
     }else if(medidor){medidor.remove();medidor=null}
     if(quadros>6&&soma>.4){
-      const nv=hdOn?cid.nivel:0,r=ajustePr(soma/quadros,pr,PR0(s.cam),nv,hdOn,bons);
+      const nv=hdOn?cid.nivel:0,r=ajustePr(soma/quadros/2,pr,PR0(s.cam),nv,hdOn,bons);
       if(r.pr!==pr){pr=r.pr;m.setPixelRatio(pr)}if(hdOn&&r.nivel!==nv)cid.nivel=r.nivel;bons=r.bons;
     }
     soma=quadros=desenhos=0;medeEm=now;
   }
   function frame(now){
     if(dead)return;raf=requestAnimationFrame(frame);
-    if(document.hidden||now<proximo-3)return;proximo=Math.max(proximo+1000/60,now); // 60 por segundo em média, em tela de 60, 90, 120, 144 ou 165 Hz
+    if(document.hidden||now<proximo-3)return;proximo=Math.max(proximo+(movendo||andando?QUADRO:QUADRO_PARADO),now); // em média, em tela de qualquer frequência
     const dt=Math.min(.25,(now-(last||now))/1000);last=now;
     const detalhes=now-lastCarros>100;if(detalhes)lastCarros=now;
     const {andou,meu}=markers(now,detalhes);
     if(now-lastShapes>180){lastShapes=now;elev.atualiza(noite);shapes();vidro();veste()}
-    camera(dt||.016,meu);if(!hdOn)pisca(now);if(hdOn&&!movendo&&now-vivoEm>48){const p=cid.vivas;if(p&&now-vivoEm>=p-3){vivoEm=now;m.triggerRepaint()}}anima(now);euEm=meu?meu.mk.getLngLat():null;
+    camera(dt||.016,meu);if(!hdOn)pisca(now);if(hdOn&&!movendo&&now-vivoEm>48){const p=cid.vivas*3;if(p&&now-vivoEm>=p-3){vivoEm=now;m.triggerRepaint()}}anima(now);euEm=meu?meu.mk.getLngLat():null;andando=andou;
     const oclusao=now-oclusaoEm>120&&(movendo||andou||detalhes);if(oclusao)oclusaoEm=now;
     if(movendo||andou||detalhes){ajusta(now,oclusao);traseira()}
-    if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}
+    if(movendo||andou||fxSujo||now-fxEm>200){fxEm=now;fxSujo=!!efeitos(now)}
     ritmo(now,dt);
     if(now-lastBlocos>700){lastBlocos=now;predios();arrumaRuas(now)}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
   }
