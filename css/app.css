@@ -1557,3 +1557,7 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 #timeAttack .ta-modo{font-weight:700;font-size:clamp(14px,4.6vw,19px);line-height:1.25;color:#8ff0c8;text-shadow:0 0 8px rgba(80,220,190,.55);animation:taCalma 4s ease-in-out infinite}
 #timeAttack .ta-stage.ta-land .ta-modo{font-size:19px}
 @keyframes taCalma{0%,100%{scale:1;color:#8ff0c8;translate:0 1px}50%{scale:1.06;color:#8fd8ff;translate:0 -1px}}
+
+/* 4.55.0: relógio durante a corrida, no alto à direita, abaixo da barra do título */
+.ta-relogio{position:absolute;z-index:5;right:calc(var(--u)*90 + env(safe-area-inset-right,0px));top:calc(var(--u)*56);padding:calc(var(--u)*3) calc(var(--u)*10);border-radius:calc(var(--u)*8);background:rgba(6,14,32,.82);border:1px solid rgba(120,190,255,.45);color:#fff;font:700 calc(var(--u)*24)/1.15 var(--ta-font),system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.04em;pointer-events:none}
+.ta-relogio[hidden]{display:none}

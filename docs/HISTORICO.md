@@ -10,10 +10,11 @@ Detalhe de cada mudança: `git log safe-branch`.
 | SAFE-4.52.0 | 29/12/2026 | Menus e botões do cronômetro animados |
 | SAFE-4.53.0 | 29/12/2026 | Mensagem animada SAFE MODE no menu do cronômetro |
 | SAFE-4.54.0 | 29/12/2026 | Endereço próprio (/safe/): não interfere mais nos arquivos, na gravação nem no Azure Den do app principal |
+| SAFE-4.55.0 | 29/12/2026 | Limites corrigidos pelo cadastro do DER-SP; radar só no seu sentido e na sua rua; carro desenhado na rua; relógio na corrida; virada de ano (chefe = maior pontuação de cada trajeto); linha de cura e vozes mais discretas |
 
 Parte do commit `6bb5681` (main 4.50.0). O commit `cfb87c5` usou o número 5.0.0, substituído por SAFE-4.50.0.
 
-Pendências: testar no celular; calibrar a suavidade no carro; conferir a ligação em movimento e a sincronização com o Azure Den.
+Pendências: ter main e Safe no ar ao mesmo tempo (adiado pelo dono em 29/12/2026; falta trocar a origem do Pages para "GitHub Actions"); testar no celular; calibrar a suavidade no carro; conferir a ligação em movimento e a sincronização com o Azure Den.
 
 ## Main (`main`)
 Ver `git log main`.
