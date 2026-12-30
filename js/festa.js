@@ -62,12 +62,3 @@ addEventListener('DOMContentLoaded',()=>{conferir();setInterval(conferir,60000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&document.body)conferir()});
 addEventListener('resize',()=>{if(raf&&atual)semear()});
 })();
-// 4.58.0, economia térmica: as animações contínuas continuam todas, mas quem move o relógio delas é o app, 10 vezes por
-// segundo e todas juntas. Soltas, o navegador redesenhava a tela (e o mapa por baixo) 60 vezes ou mais por segundo.
-const PASSO=100,presas=new Set();
-setInterval(()=>{
-  if(document.hidden||!document.getAnimations)return;
-  for(const a of document.getAnimations())if(!presas.has(a)&&a.playState==='running'&&a.effect?.getTiming().iterations===Infinity){a.pause();presas.add(a)}
-  const t=performance.now();
-  for(const a of presas){const el=a.effect?.target;if(!el||!el.isConnected||a.playState==='idle'){presas.delete(a);continue}a.currentTime=t}
-},PASSO);
