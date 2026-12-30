@@ -1,6 +1,8 @@
 // Câmera veicular (só no main): grava junto com o trajeto, com velocidade, limite e hora por cima. Sem som.
 // O vídeo nunca sai do aparelho: vai para os downloads e os últimos trechos ficam também no app (botão "Vídeos").
 (()=>{'use strict';
+// 4.59.1: gravação desligada a pedido do dono do app. Os vídeos já guardados continuam acessíveis no botão "Vídeos".
+const ATIVA=false;
 const PREF='garagemCam',TRECHO=180000,GUARDAR=6,L=960,A=540,FPS=20,BANCO='GaragemVideos';
 const $=s=>document.querySelector(s);
 const aviso=t=>window.GFTrajeto?.aviso?.(t);
@@ -109,6 +111,11 @@ async function lista(){
 
 document.addEventListener('DOMContentLoaded',()=>{
   const root=$('#timeAttack'),b=$('#camToggle');if(!root||!b)return;
+  if(!ATIVA){
+    b.hidden=true;localStorage.removeItem(PREF);
+    const v=$('#camListaBtn');v.hidden=true;v.addEventListener('click',lista);
+    tx('readonly',s=>s.count()).then(n=>{v.hidden=!n}).catch(()=>{});return;
+  }
   if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){b.hidden=true;$('#camListaBtn').hidden=true;return}
   marcar(ligada());
   b.addEventListener('click',()=>{const on=!ligada();marcar(on);if(!on)parar();else if(root.dataset.state==='running')gravar();else mirar()});
