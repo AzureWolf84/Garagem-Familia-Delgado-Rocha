@@ -3708,6 +3708,8 @@ async function setTaOrientation(mode){
 function releaseTaOrientation(){try{if(screen.orientation&&screen.orientation.unlock)screen.orientation.unlock()}catch(e){}ta.locked=false;if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{})}
 
 // --- tela ---
+// o que a câmera veicular (js/camera.js) escreve no vídeo, e por onde ela avisa o motorista
+window.GFTrajeto={aviso:t=>notify(t),dados:()=>({kmh:ta.speed,limite:currentLimit()?.value||0,tempo:$('#taTime')?.textContent||''})};
 function updateTaView(){
   const t=$('#taTime');if(!t)return;
   const now=ta.state==='running'?Date.now():ta.endAt;

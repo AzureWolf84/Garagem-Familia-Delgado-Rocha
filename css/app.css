@@ -1554,3 +1554,15 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 /* 4.55.0: relógio durante a corrida, no alto à direita, abaixo da barra do título */
 .ta-relogio{position:absolute;z-index:5;right:calc(var(--u)*90 + env(safe-area-inset-right,0px));top:calc(var(--u)*56);padding:calc(var(--u)*3) calc(var(--u)*10);border-radius:calc(var(--u)*8);background:rgba(6,14,32,.82);border:1px solid rgba(120,190,255,.45);color:#fff;font:700 calc(var(--u)*24)/1.15 var(--ta-font),system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.04em;pointer-events:none}
 .ta-relogio[hidden]{display:none}
+/* 4.59.0: câmera veicular */
+#camSelo{position:absolute;left:50%;bottom:4px;transform:translateX(-50%);z-index:30;padding:2px 10px;border-radius:999px;background:rgba(0,0,0,.7);color:#fff;font:700 11px/1.6 sans-serif;pointer-events:none;white-space:nowrap}
+#camSelo::before{content:"● ";color:#ff3b30}
+#camMira{position:absolute;inset:8% 8% auto;z-index:60;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px;border-radius:16px;background:rgba(2,12,24,.95);color:#fff;text-align:center}
+#camMira video{width:min(46%,340px);max-height:50vh;border-radius:10px;object-fit:cover}
+#camMira p{width:100%;margin:0}
+#camLista{width:min(92vw,520px);max-height:80vh;border:1px solid var(--line-strong);border-radius:16px;background:var(--surface-solid);color:var(--text)}
+#camLista::backdrop{background:var(--overlay)}
+#camLista ul{list-style:none;padding:0;margin:8px 0}
+#camLista li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+#camLista li span{flex:1}
+#camLista button{min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text)}
