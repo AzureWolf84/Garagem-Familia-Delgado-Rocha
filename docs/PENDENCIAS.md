@@ -1,5 +1,8 @@
 # Pedidos do dono do app (31/12/2026), linha main
 
+## Feitos na 4.63.0
+- Replay: moedas e chaves no mapa até a coleta; o carro que fala reaparece e segue adiante.
+
 ## Feitos na 4.62.0
 - Replay completo: moedas, chaves, vozes, linha de cura, multa, efeitos comprados, música, câmeras 2D/3D e "tudo em 3 min".
 

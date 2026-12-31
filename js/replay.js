@@ -15,11 +15,30 @@ function evento(e){
   else if(k==='h')aviso('💚 Linha de cura');
   else if(k==='x')aviso(a?'⚠️ Advertência de velocidade':'🚨 Multa por velocidade');
   else if(k==='v')fala(`audio/${a}.mp3`);
-  else if(k==='f'){aviso(`🗣️ ${b||'Motorista ao lado'}`);if(a)fala(a)}
+  else if(k==='f'){if(Number.isFinite(e[4]))transito(e);else aviso(`🗣️ ${b||'Motorista ao lado'}`);if(a)fala(a)}
+}
+const icone=(RP,lat,lon,el,tam,ancora=[tam/2,tam/2],z=-900)=>window.L.marker([lat,lon],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[tam,tam],iconAnchor:ancora}),interactive:false,keyboard:false,zIndexOffset:z}).addTo(RP.map);
+// moedas e chaves que ainda vão ser coletadas ficam no mapa e somem na coleta
+function objetos(RP,t){
+  const ate=t+Math.max(60,RP.rate*8);
+  S.log.forEach((e,i)=>{
+    const [quando,k]=e,p=k==='m'?[e[3],e[4]]:k==='c'?[e[2],e[3]]:null;if(!p||!Number.isFinite(p[0]))return;
+    const ver=quando>t&&quando<=ate,mk=S.obj.get(i);
+    if(ver&&!mk){const el=document.createElement('div');if(k==='m'){el.className=`coin c${Number(e[2])||5}`;el.innerHTML=`<b>${Number(e[2])||5}</b>`}else{el.className='chave-mapa';el.innerHTML='<i class="chave-anim"></i>'}S.obj.set(i,icone(RP,p[0],p[1],el,k==='m'?30:40))}
+    else if(!ver&&mk){mk.remove();S.obj.delete(i)}
+  });
+}
+// o carro que falou reaparece onde estava e segue adiante enquanto o balão está na tela
+function transito(e){
+  const [,,,nome,lat,lon,m,c]=e;if(!Number.isFinite(lat)||!S.deps.carro)return;const RP=S.RP,x=S.deps.carro(m,c),el=document.createElement('div');
+  el.className='tf rp-tf';el.style.setProperty('--gc',x.cor);el.innerHTML=`<div class="gh-car">${x.svg}</div><b class="tf-say"></b>`;el.querySelector('.tf-say').textContent=nome||'';
+  const rumo=(S.eu?.head||0)*Math.PI/180,mk=icone(RP,lat,lon,el,44,[-10,22],6000),t0=performance.now();el.querySelector('.gh-car').style.transform=`rotate(${S.eu?.head||0}deg)`;S.carros.add(mk);
+  const anda=agora=>{if(!S||S.RP!==RP||!S.carros.has(mk))return;const d=(agora-t0)/1000;if(d>3.5){mk.remove();S.carros.delete(mk);return}const metros=d*14;mk.setLatLng([lat+Math.cos(rumo)*metros/111320,lon+Math.sin(rumo)*metros/(111320*Math.cos(lat*Math.PI/180))]);requestAnimationFrame(anda)};
+  requestAnimationFrame(anda);
 }
 function montar(RP,deps){
   const run=RP.run,log=Array.isArray(run.log)?run.log:[],bar=RP.el.querySelector('.rp-bar'),box=RP.el.querySelector('.rp-mapbox');
-  S={RP,deps,log,base:RP.base,i:0,t:0,cam:'seguir',v3:null,cam3:0,musica:null,voz:null,ctx:null};
+  S={obj:new Map(),carros:new Set(),RP,deps,log,base:RP.base,i:0,t:0,cam:'seguir',v3:null,cam3:0,musica:null,voz:null,ctx:null};
   RP.el.querySelector('.rp-rates').insertAdjacentHTML('beforeend','<button type="button" class="btn small" data-rp-rate="tres" aria-pressed="false">Tudo em 3 min</button>');
   bar.insertAdjacentHTML('beforeend',`<div class="rp-row rp-extra"><button type="button" class="btn small" data-rpx="cam">${CAMS[0][1]}</button><button type="button" class="btn small" data-rpx="3d" aria-pressed="false">3D</button><button type="button" class="btn small" data-rpx="cam3" hidden>Ângulo: Normal</button><label>🎵 <select data-rpx-musica aria-label="Música do replay">${MUSICAS.map(([v,n])=>`<option value="${v}">${n}</option>`).join('')}</select></label><button type="button" class="btn small" data-rpx="minha">Minha música</button></div>`);
   if(!log.length)bar.insertAdjacentHTML('beforeend','<small>Esta corrida é anterior ao registro de eventos: aparecem o percurso, a velocidade e os efeitos do carro.</small>');
@@ -35,6 +54,7 @@ function montar(RP,deps){
   });
   bar.querySelector('[data-rpx-musica]').addEventListener('change',ev=>{S.musica?.pause();S.musica=null;if(ev.target.value){S.musica=new Audio(ev.target.value);S.musica.loop=true;S.musica.volume=.5;S.musica.play().catch(()=>{})}});
   RP.map.on('dragstart',()=>camera('livre'));
+  RP.map.setView([RP.track[0][0],RP.track[0][1]],17,{animate:false}); // começa seguindo de perto
 }
 function camera(c){
   if(!S)return;S.cam=c;const RP=S.RP;RP.el.querySelector('[data-rpx="cam"]').textContent=CAMS.find(x=>x[0]===c)[1];
@@ -59,7 +79,7 @@ function quadro(RP,eu,carro){
   if(look&&J?.veste){J.veste(carro,look,n);const q=look.rastro&&J.quadro(look.rastro,n);if(q?.cor&&RP.done.options.color!==q.cor)RP.done.setStyle({color:q.cor})}
   if(t<S.t||t-S.t>Math.max(3,RP.rate)){S.i=S.log.findIndex(e=>e[0]>t);if(S.i<0)S.i=S.log.length} // pulou na barra: não despeja os eventos do meio
   else while(S.i<S.log.length&&S.log[S.i][0]<=t){if(RP.playing)evento(S.log[S.i]);S.i++}
-  S.t=t;
+  S.t=t;objetos(RP,t);
   const m=S.log.reduce((s,e)=>e[1]==='m'&&e[0]<=t?s+e[2]:s,0);S.moedas.hidden=!S.log.length;S.moedas.textContent=`🪙 ${m}`;
   if(S.musica){if(RP.playing&&S.musica.paused&&t<RP.total)S.musica.play().catch(()=>{});else if(!RP.playing&&!S.musica.paused&&t>=RP.total)S.musica.pause()}
   if(S.cam==='seguir'&&!S.v3&&RP.playing){const p=RP.map.latLngToContainerPoint([eu.lat,eu.lon]),z=RP.map.getSize();if(Math.abs(p.x-z.x/2)>z.x*.15||Math.abs(p.y-z.y/2)>z.y*.15)RP.map.panTo([eu.lat,eu.lon],{animate:false})}

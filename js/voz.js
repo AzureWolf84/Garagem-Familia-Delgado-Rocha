@@ -13,10 +13,10 @@ async function par(){ // par de chaves desta ligação: só a parte pública sai
 }
 // eu/outro: quem fala ('carro' ou 'casa'); eco: abaixa o próprio microfone enquanto o outro fala pelo alto-falante
 async function abrir({ctx,mic,chave,id,eu,outro,eco,enviar,ouvir}){
-  await ctx.audioWorklet.addModule('js/voz-capta.js?v=4.62.0');
+  await ctx.audioWorklet.addModule('js/voz-capta.js?v=4.63.0');
   const fonte=ctx.createMediaStreamSource(mic),no=new AudioWorkletNode(ctx,'gf-capta'),mudo=ctx.createGain(),marca=q=>new TextEncoder().encode(`${id}:${q}`);
   mudo.gain.value=0;fonte.connect(no);no.connect(mudo);mudo.connect(ctx.destination);
-  // 4.62.0: reforço do volume com compressor, para a voz baixa subir sem estourar
+  // 4.63.0: reforço do volume com compressor, para a voz baixa subir sem estourar
   const volume=ctx.createGain(),limite=ctx.createDynamicsCompressor();volume.gain.value=3;
   limite.threshold.value=-12;limite.ratio.value=12;limite.attack.value=.003;limite.release.value=.25;volume.connect(limite);limite.connect(ctx.destination);
   const passo=ctx.sampleRate/TAXA,bloco=new Uint8Array(BLOCO),v={n:0,energia:0};

@@ -996,7 +996,7 @@ function tfMake(w,i,dir){
   const c={who:TF_CHARS[TF.next++%TF_CHARS.length]},look={m:Math.random()*10|0,c:Math.random()*CAR_COLORS.length|0};
   tfUse(c,w,i,dir);
   const el=document.createElement('div');el.className='tf';el.style.setProperty('--gc',CAR_COLORS[look.c][1]);el.innerHTML=`<div class="gh-car">${tfSvg(look,26,47)}</div><b class="tf-say" hidden></b>`;
-  c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
+  c.look=look;c.el=el;c.mk=window.L.marker([c.w.g[c.i*2],c.w.g[c.i*2+1]],{icon:window.L.divIcon({className:'gh-icon',html:el,iconSize:[44,44],iconAnchor:[22,22]}),interactive:false,keyboard:false,zIndexOffset:-2000}).addTo(ta.map);
   return c;
 }
 function tfNearCar(ways,at,behind){ // na sua rua: um mais lento à frente (você alcança) ou um mais rápido atrás (ele passa)
@@ -1037,16 +1037,17 @@ async function tfPlay(url,vol=1){
     }else{const x=new Audio(url);x.volume=vol;TFV.stop=()=>x.pause();await x.play()}
   }catch(e){}
 }
+const tfOnde=c=>{const p=c.mk.getLatLng();return [+p.lat.toFixed(5),+p.lng.toFixed(5),c.look.m,c.look.c]};
 function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem atropela outra voz
   const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
   if(ta.sound&&Math.random()<.08&&now-(TF.fam||0)>300000){TF.fam=now;const grupo=kind==='angry'?'brava':'calma';let fb=TF.bag[grupo];if(!fb||!fb.length)fb=TF.bag[grupo]=TF_FAM[grupo].map((x,i)=>i).sort(()=>Math.random()-.5);
     const [nome,n]=TF_FAM[grupo][fb.pop()],bl=c.el.querySelector('.tf-say');bl.textContent=`🔊 ${nome}`;bl.classList.toggle('angry',kind==='angry');bl.hidden=false;setTimeout(()=>{bl.hidden=true},4500);
-    rlog('f',`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,nome);tfPlay(`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,.5);return}
+    rlog('f',`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,nome,...tfOnde(c));tfPlay(`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,.5);return}
   const who=c.who,key=who.id||who.lang,id=key+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=who[kind].map((x,i)=>i).sort(()=>Math.random()-.5);
   const i=bag.pop(),[text,pt]=who[kind][i],b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
   if(pt){const t=document.createElement('i');t.textContent=pt;b.appendChild(t)}
   b.classList.toggle('angry',kind==='angry');b.hidden=false;setTimeout(()=>{b.hidden=true},4500);
-  rlog('f',tfClip(key,kind,i),`${who.flag} ${pt||text}`);
+  rlog('f',tfClip(key,kind,i),`${who.flag} ${pt||text}`,...tfOnde(c));
   if(ta.sound)tfPlay(tfClip(key,kind,i));
 }
 function tfSpawn(ways,at){
@@ -1152,7 +1153,7 @@ function coNotas(notas){ // [frequência, início, duração, volume, onda, freq
 }
 // pegou: tilintar de moeda subindo; as de 25 e 50 ganham uma cascata
 // 4.62.0: o que acontece na corrida fica registrado para o replay (js/replay.js)
-function rlog(...e){if(ta.state!=='running')return;const l=ta.log||(ta.log=[]);if(l.length<400)l.push([Math.round((Date.now()-ta.startAt)/100)/10,...e])}
+function rlog(...e){if(ta.state!=='running')return;const l=ta.log||(ta.log=[]);if(l.length<900)l.push([Math.round((Date.now()-ta.startAt)/100)/10,...e])}
 function coSom(v){
   const n=[[988,0,.09,.3,'square'],[1319,.08,.34,.3,'square'],[2637,.08,.28,.12,'sine']];
   if(v>=25)n.push([1568,.2,.14,.24,'square'],[1976,.29,.14,.24,'square'],[2637,.38,.45,.24,'square'],[3951,.38,.4,.1,'sine']);
@@ -1197,7 +1198,7 @@ function keyTick(){
     for(let k=1;k<=passos&&!perto;k++){const f=salto>150?1:k/passos;perto=tfDist(a[0]+(at[0]-a[0])*f,a[1]+(at[1]-a[1])*f,KY.k.lat,KY.k.lon)<=25}
     const lm=currentLimit();
     if(perto&&!(lm&&kmh>overAt(lm.value))){
-      keyClear();KY.falta=chSorteio();const s=shop();if(s.ch.m>=CH.MAPA)return;s.ch.m++;data.shop=s;rlog('c');persist('Chave encontrada',`${chTotal(s.ch)} de ${CH.TOTAL}`);
+      const onde=[+KY.k.lat.toFixed(5),+KY.k.lon.toFixed(5)];keyClear();KY.falta=chSorteio();const s=shop();if(s.ch.m>=CH.MAPA)return;s.ch.m++;data.shop=s;rlog('c',...onde);persist('Chave encontrada',`${chTotal(s.ch)} de ${CH.TOTAL}`);
       window.GFChaves&&chUi.pega(chTotal(s.ch));if(chTotal(s.ch)===CH.TOTAL)chUi.conquista(['A última chave!'],CH.TOTAL,[SEC+4]);
     }
     return;
@@ -1249,7 +1250,7 @@ function coTick(dt){
     if(now-c.born>150000||tfDist(at[0],at[1],c.lat,c.lon)>700){coDrop(c);return false}
     if(c.mao&&Number.isFinite(ta.head)&&angDiff(c.graus,ta.head)>100)return true; // contramão não vale
     for(let k=1;k<=passos;k++){const f=salto>150?1:k/passos;if(tfDist(a[0]+(at[0]-a[0])*f,a[1]+(at[1]-a[1])*f,c.lat,c.lon)<=CO.RAIO){
-      ta.coins+=c.v;rlog('m',c.v);coGanho(c.v);coSom(c.v);coDrop(c);return false}}
+      ta.coins+=c.v;rlog('m',c.v,+c.lat.toFixed(5),+c.lon.toFixed(5));coGanho(c.v);coSom(c.v);coDrop(c);return false}}
     return true;
   });
   if(CO.list.length<CO.MAX&&now>=CO.next){
@@ -2370,7 +2371,7 @@ async function openReplay(id){
   RP.cars=others.map((r,i)=>car(r,runTrack(r),GHOST_COLORS[i],r.player||'SEM NOME',false,100+i));
   RP.cars.push(car(run,track,carColor(run.car||prefCar()),run.player||'ESTE TEMPO',true,1000));
   if(el.querySelector('[data-rp-others]')&&!el.querySelector('[data-rp-others]').checked)RP.cars.forEach(c=>{if(!c.main)c.mk.remove()});
-  window.GFReplay?.montar(RP,{noite:nightNow,notify,minhaMusica:()=>{if(MU.cur)musicToggle();else notify('Escolha primeiro uma música no botão de música do cronômetro.')}});
+  window.GFReplay?.montar(RP,{noite:nightNow,notify,carro:(m,c)=>({cor:CAR_COLORS[c]?.[1]||'#38d6ff',svg:tfSvg({m,c},26,47)}),minhaMusica:()=>{if(MU.cur)musicToggle();else notify('Escolha primeiro uma música no botão de música do cronômetro.')}});
   if(RP.cars.length){const eu=RP.cars[RP.cars.length-1];window.GFJogo?.veste?.(eu.d,run.look||{},0)}
   rpDraw();rpPlay(true);
 }
@@ -2408,7 +2409,7 @@ function rpDraw(){
   if(!window.GFReplay&&RP.playing){const size=RP.map.getSize(),p=RP.map.latLngToContainerPoint([me.lat,me.lon]);if(p.x<size.x*.25||p.x>size.x*.75||p.y<size.y*.25||p.y>size.y*.75)RP.map.panTo([me.lat,me.lon],{animate:false})}
 }
 function closeReplay(){
-  if(!RP.el)return;window.GFReplay?.fechar();rpAwake(false);cancelAnimationFrame(RP.raf);if(RP.map){try{RP.map.remove()}catch(e){}}
+  if(!RP.el)return;window.GFReplay?.fechar();rpAwake(false);cancelAnimationFrame(RP.raf);if(RP.map){try{RP.map.eachLayer(c=>{const r=c._renderer;if(r&&r._redrawRequest){window.L.Util.cancelAnimFrame(r._redrawRequest);r._redrawRequest=null}});RP.map.remove()}catch(e){}}
   RP.el.remove();document.body.classList.remove('rp-open');Object.assign(RP,{id:null,el:null,map:null,cars:[],playing:false});
 }
 

@@ -1588,7 +1588,7 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 /* 4.62.0: replay completo */
 .rp-mapbox .ta-3d{position:absolute;inset:0;z-index:450;display:block;visibility:hidden;touch-action:none}
 .rp-mapbox[data-view="3d"] .ta-3d{visibility:visible}
-.rp-avisos{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:500;display:grid;gap:4px;justify-items:center;pointer-events:none}
+.rp-avisos{position:absolute;left:52px;top:8px;z-index:500;display:grid;gap:4px;justify-items:start;pointer-events:none}
 .rp-toast{background:rgba(2,12,24,.9);border:1px solid #39ff88;border-radius:999px;padding:4px 12px;font-weight:700;white-space:nowrap}
 .rp-moedas{position:absolute;right:8px;top:8px;z-index:500;background:rgba(2,12,24,.88);border:1px solid #ffc400;border-radius:999px;padding:4px 12px;font-weight:700}
 .rp-extra select{width:auto;min-height:36px}
