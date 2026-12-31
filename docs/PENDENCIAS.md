@@ -4,6 +4,7 @@
 - Compras com moedas na Garagem do cronômetro (botão Enfeites), com prévia antes de comprar.
 - Novos neons, rastros e faróis, com preço crescente.
 - Imagem da câmera menor.
+- Câmera do mapa livre, também andando; só o centralizar volta ao carro.
 
 ## Feitos na 4.60.0
 - Reset anual apaga chaves e multas (já fazia; conferido por teste).
@@ -16,6 +17,5 @@
 - Ligação: volume maior; tela de quem liga de casa não apaga.
 
 ## A fazer, nesta ordem
-5. Câmera do mapa livre, sem ficar presa ao carro; o botão centralizar volta ao carro.
 6. Replay completo: moedas, chaves, vozes de ultrapassagem, efeitos, animações, itens comprados; velocidade
    do tempo real até a viagem inteira em 3 min; música; troca de câmera e mapa livre.

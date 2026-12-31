@@ -170,7 +170,7 @@ function ajustePr(media,pr,teto,nivel,hd,bons){
 }
 // céu acima do horizonte (aparece nas câmeras baixas)
 const ceu=n=>n?'linear-gradient(#030816,#0d1b3d 35%,#27406e 55%)':'linear-gradient(#5aa9ee,#a9d6fb 30%,#e4f2ff 55%)';
-const GESTOS=['dragPan','touchZoomRotate','touchPitch'],NUNCA=['dragRotate','scrollZoom','boxZoom','keyboard','doubleClickZoom'];
+const GESTOS=['dragPan','touchZoomRotate','touchPitch','dragRotate'],NUNCA=['scrollZoom','boxZoom','keyboard','doubleClickZoom'];
 // Volume dos carros: a mesma imagem empilhada em alturas diferentes (mais escura embaixo, a original no teto) vira um corpo com altura.
 // A segunda pilha, só do meio do carro, levanta a cabine. Nos carros abertos (monoposto, kart, clássico) não há cabine.
 const ABERTOS=/cars\/r(4|5|9)-/,px=(n,v)=>(n*v).toFixed(1)+'px';
@@ -423,7 +423,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,centerClampedToGround:false,fadeDuration:0,pixelRatio:PR0()})}
   catch(e){el.remove();onFail();return null}
   window.GFMap.enfeitar?.(m);
-  // toque livre (4.12.0): só com o carro parado. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
+  // câmera livre (4.61.0): arrastar, girar e aproximar a qualquer momento; só o botão centralizar volta ao carro. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
   let euEm=null;
   let livre=false,tocando=false,solto=false,zPlano=lmap.getZoom();
   [...GESTOS,...NUNCA].forEach(h=>m[h].disable());
@@ -877,16 +877,11 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
   }
   function camera(dt,meu){
     const s=state(),q=meu&&meu.mk.getLngLat(),p=s.follow&&q?[q.lat,q.lng]:s.pos,k=1-Math.pow(.02,dt); // aproxima suavemente, igual em qualquer taxa de quadros
-    gestos(!!s.parado&&!s.girado);
+    gestos(!s.girado);
     const z=lmap.getZoom(),dz=z-zPlano;zPlano=z;
     if(livre){
-      if(!s.follow&&!s.geral&&s.parado){
-        // o passeio pelo mapa fica perto do carro (110 m): o carro continua à vista
-        if(q&&!tocando&&!m.isMoving()){const c=m.getCenter(),dx=(c.lng-q.lng)*mLon(q.lat),dy=(c.lat-q.lat)*M_LAT,d=Math.hypot(dx,dy),zmin=cam?cam.z-1.6:0;
-          if(d>115||m.getZoom()<zmin-.05||m.getPitch()>76.5){const k=d>110?110/d:1;m.easeTo({center:[q.lng+dx*k/mLon(q.lat),q.lat+dy*k/M_LAT],zoom:Math.max(m.getZoom(),zmin),pitch:Math.min(m.getPitch(),76),duration:300})}}
-        if(dz)m.easeTo({zoom:m.getZoom()+dz,duration:200});return} // os botões + e − continuam valendo
-      livre=false;if(!s.follow&&!s.geral&&onVolta)onVolta(); // o carro andou: volta a seguir
-      const c=m.getCenter();cam={lng:c.lng,lat:c.lat,z:m.getZoom(),b:m.getBearing(),pitch:m.getPitch(),top:m.getPadding().top/(el.clientHeight||1)};
+      if(!s.follow&&!s.geral){if(dz)m.easeTo({zoom:m.getZoom()+dz,duration:200});return} // passeio livre; os botões + e − continuam valendo
+      livre=false;const c=m.getCenter();cam={lng:c.lng,lat:c.lat,z:m.getZoom(),b:m.getBearing(),pitch:m.getPitch(),top:m.getPadding().top/(el.clientHeight||1)};
     }
     if(tocando){movendo=true;return}
     let t;
