@@ -179,6 +179,7 @@ function veste(el,v,n){ // v: {neon,adesivo,farol}
 }
 const meus=()=>({neon:usando('neon'),adesivo:usando('adesivo'),farol:usando('farol')});
 const passo=()=>Math.floor(Date.now()/250);
+const meus2=()=>({...meus(),rastro:usando('rastro')});
 function vestir(el){if(el)veste(el,meus(),passo())}
 const corRastro=()=>partes(usando('rastro')).cor||'#38d6ff';
 let halo=null,haloEm=0;
@@ -275,5 +276,5 @@ function render(){
   }
 }
 const antes=PAGE_RENDER.trips;PAGE_RENDER.trips=()=>{antes();render()};
-Object.assign(window.GFJogo,{largada,chegada,salvou,vestir,corRastro,abrirLoja,torcida,bonusTorcida,doDia,ondeFica,carregaLugares,compraOuUsa});
+Object.assign(window.GFJogo,{largada,chegada,salvou,vestir,corRastro,abrirLoja,veste,quadro,look:meus2,torcida,bonusTorcida,doDia,ondeFica,carregaLugares,compraOuUsa});
 }};
