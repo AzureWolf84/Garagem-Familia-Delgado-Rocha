@@ -139,9 +139,15 @@ async function salvou(run,track,suave,bonusTorcida){
 
 // ---------- enfeites ----------
 const ITENS={
-  neon:[['','Cor do carro',0],['#ff2d95','Rosa choque',200],['#8dff2a','Verde lima',200],['#00f0ff','Ciano',200],['#a64dff','Roxo',250],['#ffc400','Dourado',500]],
+  neon:[['','Cor do carro',0],['#ff2d95','Rosa choque',200],['#8dff2a','Verde lima',200],['#00f0ff','Ciano',200],['#a64dff','Roxo',250],['#ffc400','Dourado',500],
+    ['#ff1744|denso','Brasa densa',600],['#00e5ff|denso','Gelo denso',600],['#39ff14|pisca','Verde piscante',900],['#ff00e6|pisca','Magenta piscante',900],
+    ['#ff1744|duplo','Sirene rubi',1400],['#2979ff|duplo','Raio safira',1400],['#ff2d95|arco','Arco-íris',2500],['#ffd600|supremo','Supernova',4000]],
   adesivo:[['','Nenhum',0],['estrela','Estrela',150],['raio','Raio',150],['coracao','Coração',150],['chama','Chama',250],['coroa','Coroa',400]],
-  rastro:[['','Azul',0],['#ff4fa8','Rosa',200],['#3ddc5a','Verde',200],['#ff8a1f','Laranja',200],['#ffc400','Dourado',400],['#b65cff','Roxo',300]]
+  rastro:[['','Azul',0],['#ff4fa8','Rosa',200],['#3ddc5a','Verde',200],['#ff8a1f','Laranja',200],['#b65cff','Roxo',300],['#ffc400','Dourado',400],
+    ['#00e5ff|brilho','Cometa de gelo',700],['#ff3d00|brilho','Cometa de fogo',700],['#76ff03|pisca','Pulso verde',1000],['#ff00e6|pisca','Pulso magenta',1000],
+    ['#ff1744|duplo','Listra rubi',1500],['#ffd600|duplo','Listra de ouro',1500],['#ff2d95|arco','Arco-íris',2600],['#ffd600|supremo','Galáxia',4200]],
+  farol:[['','De fábrica',0],['#00e5ff','Xenônio ciano',300],['#ff2d95','Rosa',300],['#39ff14','Verde',300],['#ffc400','Âmbar ouro',400],['#b65cff','Ultravioleta',500],
+    ['#ffffff|forte','Farol de estádio',800],['#00b0ff|forte','Azul relâmpago',900],['#ff1744|pisca','Alerta rubi',1300],['#76ff03|duplo','Laser limão',1700],['#ff2d95|arco','Arco-íris',2800]]
 };
 const DESENHO={
   estrela:'<path d="M20 28l2.4 5.2 5.6.5-4.3 3.8 1.3 5.6-5-3-5 3 1.3-5.6-4.3-3.8 5.6-.5z" fill="#fff" stroke="#000" stroke-width=".8"/>',
@@ -150,15 +156,80 @@ const DESENHO={
   chama:'<path d="M20 27c6 7 8 11 5 16-2 4-8 4-10 0-2-4 0-7 2-9 0 3 1 4 2 4-1-4 0-8 1-11z" fill="#ff7a1a" stroke="#ffd21f" stroke-width="1"/>',
   coroa:'<path d="M12 44l-1-13 6 6 3-9 3 9 6-6-1 13z" fill="#ffc400" stroke="#000" stroke-width=".8"/>'
 };
-const GRUPOS={neon:'Neon',adesivo:'Adesivo (visto de cima)',rastro:'Cor do seu rastro'};
+const GRUPOS={neon:'Neon',rastro:'Rastro',farol:'Farol',adesivo:'Adesivo'};
 const tem=(g,v)=>!v||jogo().itens.includes(g+':'+v);
 const usando=g=>{const v=jogo().usa[g]||'';return tem(g,v)?v:''};
-function vestir(el){
-  if(!el)return;const neon=usando('neon'),ad=usando('adesivo'),svg=el.querySelector('.gh-car svg');
-  if(neon)el.style.setProperty('--gc',neon);
-  if(svg){svg.querySelector('.gj-ad')?.remove();if(ad&&DESENHO[ad])svg.insertAdjacentHTML('beforeend',`<g class="gj-ad">${DESENHO[ad]}</g>`)}
+// 4.61.0: efeitos. O valor guardado é "cor" ou "cor|efeito". Um passo a cada 250 ms (no máximo 2 piscadas por segundo)
+const ARCO=['#ff1744','#ff9100','#ffea00','#00e676','#00b0ff','#d500f9'];
+const partes=v=>{const [cor,fx='']=String(v||'').split('|');return {cor,fx}};
+function quadro(v,n){ // cor e força deste instante
+  const {cor,fx}=partes(v),par=n%2===0;
+  if(fx==='pisca')return {cor,a:par?1:.12,fx};
+  if(fx==='duplo')return {cor:par?cor:'#ffffff',a:1,fx};
+  if(fx==='arco'||fx==='supremo')return {cor:ARCO[n%ARCO.length],a:fx==='supremo'&&!par?.55:1,fx};
+  return {cor,a:1,fx};
 }
-const corRastro=()=>usando('rastro')||'#38d6ff';
+function veste(el,v,n){ // v: {neon,adesivo,farol}
+  const svg=el.querySelector('.gh-car svg');
+  if(v.neon){const q=quadro(v.neon,n),neon=el.querySelector('.gc-neon');el.style.setProperty('--gc',q.cor);el.style.setProperty('--gja',q.a);el.classList.add('gj-neon');el.classList.toggle('gj-denso',q.fx==='denso'||q.fx==='supremo');if(neon)neon.style.fillOpacity=q.a}
+  else el.classList.remove('gj-neon','gj-denso');
+  if(v.farol){const q=quadro(v.farol,n);el.style.setProperty('--farol',q.a<.5?'transparent':q.cor);el.classList.add('gj-farol');el.classList.toggle('gj-forte',q.fx==='forte'||q.fx==='arco')}
+  else{el.style.removeProperty('--farol');el.classList.remove('gj-farol','gj-forte')}
+  if(svg){const atual=svg.querySelector('.gj-ad');if((atual?.dataset.v||'')!==(v.adesivo||'')){atual?.remove();if(DESENHO[v.adesivo])svg.insertAdjacentHTML('beforeend',`<g class="gj-ad" data-v="${v.adesivo}">${DESENHO[v.adesivo]}</g>`)}}
+}
+const meus=()=>({neon:usando('neon'),adesivo:usando('adesivo'),farol:usando('farol')});
+const passo=()=>document.querySelector('#timeAttack.movendo')?0:Math.floor(Date.now()/250);
+const meus2=()=>({...meus(),rastro:usando('rastro')});
+function vestir(el){if(el)veste(el,meus(),passo())}
+const corRastro=()=>partes(usando('rastro')).cor||'#38d6ff';
+let halo=null,haloEm=0;
+function rastroPasso(n){
+  const linha=A.ta.mapLine,v=usando('rastro'),{fx}=partes(v),brilha=['brilho','arco','supremo','pisca'].includes(fx);
+  if(halo&&(!brilha||halo._dono!==linha)){halo.remove();halo=null}
+  if(!linha||!v)return;
+  const q=quadro(v,n),cor=fx==='pisca'&&q.a<.5?'#ffffff':q.cor;
+  if(linha.options.color!==cor)linha.setStyle({color:cor,weight:fx?8:6});
+  if(!brilha)return;
+  if(!halo){halo=window.L.polyline(linha.getLatLngs(),{color:cor,weight:fx==='supremo'?24:18,opacity:.34,lineCap:'round',lineJoin:'round',interactive:false}).addTo(A.ta.map);halo._dono=linha;haloEm=0}
+  if(halo.options.color!==cor)halo.setStyle({color:cor});
+  if(Date.now()-haloEm>1000){halo.setLatLngs(linha.getLatLngs());haloEm=Date.now()}
+}
+// ---------- loja na garagem, com prévia antes de comprar ----------
+let loja=null;
+function abrirLoja(onde){
+  if(loja||A.ta.state!=='idle')return;
+  const d=document.createElement('div');d.className='gs gj-lj';d.setAttribute('role','dialog');d.setAttribute('aria-label','Enfeites do carro');
+  const c=A.prefCar();
+  d.innerHTML=`<header class="gs-topo"><strong>Enfeites</strong><span class="gs-saldo"></span><button type="button" class="btn small" data-lj="sair">Voltar</button></header>
+  <div class="gj-lj-corpo"><div class="gj-palco"><div class="gj-rastro"></div><div class="gh me"><div class="gh-car">${A.carSvg(c,76,136)}</div></div><div class="gj-lj-pe"><b></b><button type="button" class="btn primary" data-lj="ok"></button></div></div><div class="gj-lista"></div></div>`;
+  onde.appendChild(d);loja={el:d,g:'neon',v:usando('neon'),ver:meus()};loja.ver.rastro=usando('rastro');pintaLoja();
+}
+function pintaLoja(){
+  if(!loja)return;const {el,g,v}=loja,item=ITENS[g].find(i=>i[0]===v)||ITENS[g][0],saldo=shop().saldo;
+  el.querySelector('.gs-saldo').textContent=`${num(saldo)} moedas`;
+  el.querySelector('.gj-lj-pe b').textContent=item[1];
+  const b=el.querySelector('[data-lj="ok"]'),dono=tem(g,item[0]),emUso=usando(g)===item[0];
+  b.textContent=emUso?'Em uso':dono?'Usar':saldo<item[2]?`Faltam ${num(item[2]-saldo)}`:`Comprar por ${num(item[2])}`;b.disabled=emUso||(!dono&&saldo<item[2]);
+  el.querySelector('.gj-lista').innerHTML=Object.keys(GRUPOS).map(k=>[k,ITENS[k]]).map(([k,lista])=>`<h4>${GRUPOS[k]}</h4><div class="gj-loja">${lista.map(([x,n,preco])=>`<button type="button" class="btn small" data-lj="ver" data-g="${k}" data-v="${x}" aria-pressed="${k===g&&x===v}">${k==='adesivo'?'':`<i style="background:${partes(x).fx==='arco'||partes(x).fx==='supremo'?'conic-gradient(red,orange,yellow,lime,cyan,magenta,red)':partes(x).cor||'#888'}"></i>`} ${n}<small>${tem(k,x)?(usando(k)===x?'em uso':'seu'):num(preco)}</small></button>`).join('')}</div>`).join('');
+  animaLoja();
+}
+function animaLoja(){
+  if(!loja)return;const n=passo(),car=loja.el.querySelector('.gh');veste(car,loja.ver,n);
+  const r=loja.el.querySelector('.gj-rastro'),q=quadro(loja.ver.rastro,n),cor=q.cor||'#38d6ff';
+  r.style.background=q.fx==='pisca'&&q.a<.5?'#fff':cor;r.style.boxShadow=['brilho','arco','supremo','pisca'].includes(q.fx)?`0 0 22px 8px ${cor}`:'none';
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-lj]');if(!b||!loja)return;const k=b.dataset.lj;
+  if(k==='sair'){loja.el.remove();loja=null}
+  else if(k==='ver'){loja.g=b.dataset.g;loja.v=b.dataset.v;loja.ver[loja.g]=loja.v;const rolo=loja.el.querySelector('.gj-lista'),y=rolo.scrollTop;pintaLoja();rolo.scrollTop=y}
+  else if(k==='ok'){compraOuUsa(loja.g,loja.v);const rolo=loja.el.querySelector('.gj-lista'),y=rolo.scrollTop;pintaLoja();rolo.scrollTop=y}
+});
+setInterval(()=>{
+  if(document.hidden)return;const n=passo();
+  if(loja){if(!loja.el.isConnected)loja=null;else animaLoja()}
+  if(A.ta.meEl&&(usando('neon')||usando('farol')))veste(A.ta.meEl,meus(),n);
+  rastroPasso(n);
+},250);
 function compraOuUsa(g,v){
   const item=ITENS[g]?.find(i=>i[0]===v);if(!item)return;
   if(!tem(g,v)){
@@ -167,7 +238,7 @@ function compraOuUsa(g,v){
     s.saldo-=item[2];A.data.shop=s;jogo().itens.push(g+':'+v);
   }
   jogo().usa[g]=v;
-  if(persist('Enfeite',`${GRUPOS[g]}: ${item[1]}`))refreshAll();
+  if(persist('Enfeite',`${GRUPOS[g]}: ${item[1]}`)){refreshAll();if(A.ta.meEl)vestir(A.ta.meEl);if(A.ta.mapLine&&g==='rastro')A.ta.mapLine.setStyle({color:corRastro(),weight:6})}
 }
 
 // ---------- torcida de quem assiste ----------
@@ -198,15 +269,12 @@ function render(){
   if(mi)mi.innerHTML=doDia(hoje).map(id=>{const [t,v]=MISSOES[id],ok=pagas.includes(id);return `<div class="setting-row"><div><strong>${esc(t)}</strong><small>Vale ${v} moedas. Só contam trajetos de 1 km ou mais.</small></div><span class="pill ${ok?'green':''}">${ok?'Cumprida':'Pendente'}</span></div>`}).join('');
   const me=cartao('gjMedalhas','Medalhas');
   if(me)me.innerHTML='<div class="gj-grade">'+MEDALHAS.map(m=>{const v=m[3](),n=nivel(m),prox=m[2][n];return `<div class="gj-item">${medalha(n)}<strong>${esc(m[1])}</strong><small>${n?NIVEL[n]+' · ':''}${prox?`${num(Math.floor(v))}/${num(prox)}${m[4]?' '+m[4]:''}`:'Completa'}</small></div>`}).join('')+'</div>';
-  const en=cartao('gjEnfeites','Enfeites do seu carro');
-  if(en)en.innerHTML=`<p class="muted">Carteira: <strong>${num(shop().saldo)}</strong> moedas</p>`+Object.entries(ITENS).map(([g,lista])=>`<h4>${GRUPOS[g]}</h4><div class="gj-loja" role="group" aria-label="${GRUPOS[g]}">${lista.map(([v,n,preco])=>`<button type="button" class="btn small" data-gj="${g}" data-v="${v}" aria-pressed="${usando(g)===v}">${g==='adesivo'?(v?`<svg viewBox="8 25 24 26" width="18" height="20" aria-hidden="true">${DESENHO[v]}</svg> `:''):`<i style="background:${v||(g==='rastro'?'#38d6ff':'linear-gradient(90deg,#ff3b30,#1f7bff)')}"></i> `}${n}${tem(g,v)?'':` · 🔒 ${num(preco)}`}</button>`).join('')}</div>`).join('');
   const al=cartao('gjAlbum','Álbum de bairros e cidades');
   if(al){
     const lug=Object.values(j.lugares),cids=lug.filter(x=>x.t==='c').sort((a,b)=>a.n.localeCompare(b.n,'pt-BR'));
     al.innerHTML=cids.length?cids.map(c=>{const bs=lug.filter(x=>x.t==='b'&&x.c===c.n).sort((a,b)=>a.n.localeCompare(b.n,'pt-BR'));return `<details class="gj-cidade"><summary><strong>${esc(c.n)}</strong> · ${bs.length} bairro(s)</summary><div class="gj-loja">${bs.map(b=>`<span class="pill" title="Desde ${esc(b.d)}">${esc(b.n)}</span>`).join('')}</div></details>`}).join(''):'<div class="empty"><strong>Álbum vazio</strong>Os bairros entram ao salvar um trajeto cronometrado. Por enquanto, só no estado de São Paulo.</div>';
   }
 }
-document.addEventListener('click',e=>{const b=e.target.closest('[data-gj]');if(b)compraOuUsa(b.dataset.gj,b.dataset.v)});
 const antes=PAGE_RENDER.trips;PAGE_RENDER.trips=()=>{antes();render()};
-Object.assign(window.GFJogo,{largada,chegada,salvou,vestir,corRastro,torcida,bonusTorcida,doDia,ondeFica,carregaLugares,compraOuUsa});
+Object.assign(window.GFJogo,{largada,chegada,salvou,vestir,corRastro,abrirLoja,veste,quadro,look:meus2,torcida,bonusTorcida,doDia,ondeFica,carregaLugares,compraOuUsa});
 }};

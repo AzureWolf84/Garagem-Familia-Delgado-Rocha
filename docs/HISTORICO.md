@@ -15,6 +15,7 @@ Detalhe de cada mudança: `git log safe-branch`.
 | SAFE-4.57.0 | 29/12/2026 | Natal (24 a 26/12) e Ano Novo (31/12 a 02/01): quatro músicas, cores e enfeites na interface; em movimento sem animação, sem enfeite no mapa e sem gorro no carro |
 | SAFE-4.58.0 | 29/12/2026 | Aquecimento: mapa em menos pontos, 3D a 30 quadros (8 parado) e animações movidas a 10 passos por segundo |
 | SAFE-4.58.1 | 30/12/2026 | Efeitos dos carros voltam ao ritmo normal (retirado o relógio de 10 passos por segundo) |
+| SAFE-4.62.0 | 31/12/2026 | Loja de enfeites na garagem com prévia e novos neons, rastros e faróis (parados com o carro andando); replay completo; cronômetro sempre na horizontal; ligação mais alta e tela acesa em quem assiste |
 
 Parte do commit `6bb5681` (main 4.50.0). O commit `cfb87c5` usou o número 5.0.0, substituído por SAFE-4.50.0.
 

@@ -1561,3 +1561,29 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 /* 4.55.0: relógio durante a corrida, no alto à direita, abaixo da barra do título */
 .ta-relogio{position:absolute;z-index:5;right:calc(var(--u)*90 + env(safe-area-inset-right,0px));top:calc(var(--u)*56);padding:calc(var(--u)*3) calc(var(--u)*10);border-radius:calc(var(--u)*8);background:rgba(6,14,32,.82);border:1px solid rgba(120,190,255,.45);color:#fff;font:700 calc(var(--u)*24)/1.15 var(--ta-font),system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.04em;pointer-events:none}
 .ta-relogio[hidden]{display:none}
+#taRotate{display:none!important}
+/* 4.61.0: loja de enfeites e efeitos do seu carro */
+.gj-lj{z-index:86}
+.gj-lj-corpo{flex:1;min-height:0;display:flex;gap:10px;padding:10px}
+.gj-palco{position:relative;flex:0 0 42%;border-radius:14px;overflow:hidden;background:linear-gradient(#05070c,#1b2231);display:flex;align-items:center;justify-content:center}
+.gj-palco .gh{position:relative;top:-6px}
+.gj-rastro{position:absolute;left:50%;top:58%;bottom:52px;width:10px;transform:translateX(-50%);border-radius:6px}
+.gj-lj-pe{position:absolute;left:0;right:0;bottom:6px;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.gj-lista{flex:1;overflow:auto;padding-right:4px}
+.gj-lista small{display:block;opacity:.75;font-size:11px}
+.gj-lista [aria-pressed="true"]{outline:2px solid #39ff88}
+.gh.gj-neon .gc-neon{opacity:.95}
+.gh.gj-denso .gc-neon{opacity:1;transform:scale(1.45)}
+.gh.gj-farol:not(.done) .gc-beam{fill:var(--farol)!important;opacity:.85!important;filter:blur(1.5px) drop-shadow(0 0 5px var(--farol))!important}
+.gh.gj-forte .gc-beam{transform:scale(1.25);transform-origin:50% 100%;transform-box:fill-box}
+/* 4.62.0: replay completo */
+.rp-mapbox .ta-3d{position:absolute;inset:0;z-index:450;display:block;visibility:hidden;touch-action:none}
+.rp-mapbox[data-view="3d"] .ta-3d{visibility:visible}
+.rp-avisos{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:500;display:grid;gap:4px;justify-items:center;pointer-events:none}
+.rp-toast{background:rgba(2,12,24,.9);border:1px solid #39ff88;border-radius:999px;padding:4px 12px;font-weight:700;white-space:nowrap}
+.rp-moedas{position:absolute;right:8px;top:8px;z-index:500;background:rgba(2,12,24,.88);border:1px solid #ffc400;border-radius:999px;padding:4px 12px;font-weight:700}
+.rp-extra select{width:auto;min-height:36px}
+@media (orientation:landscape) and (max-height:520px){.rp-head{padding:2px 10px}.rp-bar{padding:4px 10px 6px;gap:4px}.rp-bar .btn{min-height:32px;padding:4px 10px}}
+.rp [data-rpx][hidden]{display:none}
+.rp [data-rpx="3d"][aria-pressed="true"]{background:#1570ef;border-color:#8cc4ff;color:#fff}
+@media (orientation:landscape) and (max-height:520px){.rp-bar{display:flex;flex-wrap:wrap;align-items:center}.rp-bar .rp-row{display:contents}.rp-rates{margin-left:0}.rp-extra select{min-height:32px;padding:4px 8px}}

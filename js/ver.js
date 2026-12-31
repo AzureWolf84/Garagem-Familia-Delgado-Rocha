@@ -135,6 +135,9 @@ async function onCall(m){
 }
 $('call').addEventListener('click',()=>{if(cs)hang('no');else dial()});
 setInterval(()=>{if(cs)callUi()},500);
+let acordada=null; // 4.60.0: com a tela apagada o navegador corta o microfone e a conexão
+async function manterTela(){try{if(cs&&!document.hidden&&(!acordada||acordada.released))acordada=await navigator.wakeLock?.request('screen');else if(!cs&&acordada){await acordada.release();acordada=null}}catch(e){}}
+setInterval(manterTela,2000);
 callUi();
 document.addEventListener('visibilitychange',see);
 setInterval(()=>{if(live&&Date.now()-last>8000)say(`Sem sinal há ${Math.round((Date.now()-last)/1000)} s`)},2000);

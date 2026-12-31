@@ -498,7 +498,7 @@ const CHEGOU_M=60,CHEGOU_MS=8000,PARADO_MS=300000,BRUSCO_GPS=3; // m, ms, ms, m/
 function movimentoUi(v){
   const era=emMovimento;emMovimento=ta.state==='running'&&(Number.isFinite(v)?v>8||emMovimento&&v>0:emMovimento);
   const r=$('#timeAttack');if(r)r.classList.toggle('movendo',emMovimento);
-  if(emMovimento&&!era)$$('#timeAttack .sheet-back.open').forEach(e=>e.classList.remove('open'));
+  if(emMovimento&&!era){$$('#timeAttack .sheet-back.open').forEach(e=>e.classList.remove('open'));document.querySelector('.gj-lj [data-lj="sair"]')?.click()}
 }
 function destinoAtual(){
   const pi=ta.pistaId&&pistaById(ta.pistaId);if(pi){const t=runTrack(pi);return t.length?ptOf(t[t.length-1]):null}
@@ -1077,11 +1077,12 @@ function tfSpeak(c,kind){ // uma fala por carrinho; não abaixa a música nem at
   const now=Date.now();if(now-TF.said<(kind==='angry'?6000:TF_GAP)||VO.until>now)return;TF.said=now;c.spoke=true;
   if(ta.sound&&Math.random()<.08&&now-(TF.fam||0)>300000){TF.fam=now;const grupo=kind==='angry'?'brava':'calma';let fb=TF.bag[grupo];if(!fb||!fb.length)fb=TF.bag[grupo]=TF_FAM[grupo].map((x,i)=>i).sort(()=>Math.random()-.5);
     const [nome,n]=TF_FAM[grupo][fb.pop()],bl=c.el.querySelector('.tf-say');bl.textContent=`🔊 ${nome}`;bl.classList.toggle('angry',kind==='angry');bl.hidden=false;setTimeout(()=>{bl.hidden=true},4500);
-    tfPlay(`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,.5);return}
+    rlog('f',`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,nome);tfPlay(`audio/tf/fam-${nome.toLowerCase()}-${grupo}-${n}.mp3`,.5);return}
   const who=c.who,key=who.id||who.lang,id=key+kind;let bag=TF.bag[id];if(!bag||!bag.length)bag=TF.bag[id]=who[kind].map((x,i)=>i).sort(()=>Math.random()-.5);
   const i=bag.pop(),[text,pt]=who[kind][i],b=c.el.querySelector('.tf-say');b.textContent=`${who.flag} ${text}`;
   if(pt){const t=document.createElement('i');t.textContent=pt;b.appendChild(t)}
   b.classList.toggle('angry',kind==='angry');b.hidden=false;setTimeout(()=>{b.hidden=true},4500);
+  rlog('f',tfClip(key,kind,i),`${who.flag} ${pt||text}`);
   if(ta.sound)tfPlay(tfClip(key,kind,i));
 }
 function tfSpawn(ways,at){
@@ -1155,6 +1156,7 @@ function egTick(dt,at){
     if(e.left<=0||!egSobre(e.pts,pos,folga,ta.head))continue;
     if(!ok){if(!e.avisado){e.avisado=true;notify('Linha de cura: volte ao limite para recuperar a barra.')}break}
     if((ta.tol||0)<1e-6){cheia=true;EG.seen=0;if(!e.cheia){e.cheia=true;somBarraCheia()}break}
+    if(!e.used)rlog('h');
     const gain=Math.min(e.left,ta.tol||0,e.value*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
     ta.tol=Math.max(0,(ta.tol||0)-gain);if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
   }
@@ -1185,6 +1187,8 @@ function coNotas(notas){ // [frequência, início, duração, volume, onda, freq
   }
 }
 // pegou: tilintar de moeda subindo; as de 25 e 50 ganham uma cascata
+// 4.62.0: o que acontece na corrida fica registrado para o replay (js/replay.js)
+function rlog(...e){if(ta.state!=='running')return;const l=ta.log||(ta.log=[]);if(l.length<400)l.push([Math.round((Date.now()-ta.startAt)/100)/10,...e])}
 function coSom(v){
   const n=[[988,0,.09,.3,'square'],[1319,.08,.34,.3,'square'],[2637,.08,.28,.12,'sine']];
   if(v>=25)n.push([1568,.2,.14,.24,'square'],[1976,.29,.14,.24,'square'],[2637,.38,.45,.24,'square'],[3951,.38,.4,.1,'sine']);
@@ -1229,7 +1233,7 @@ function keyTick(){
     for(let k=1;k<=passos&&!perto;k++){const f=salto>150?1:k/passos;perto=tfDist(a[0]+(at[0]-a[0])*f,a[1]+(at[1]-a[1])*f,KY.k.lat,KY.k.lon)<=25}
     const lm=currentLimit();
     if(perto&&!(lm&&kmh>overAt(lm.value))){
-      keyClear();KY.falta=chSorteio();const s=shop();if(s.ch.m>=CH.MAPA)return;s.ch.m++;data.shop=s;persist('Chave encontrada',`${chTotal(s.ch)} de ${CH.TOTAL}`);
+      keyClear();KY.falta=chSorteio();const s=shop();if(s.ch.m>=CH.MAPA)return;s.ch.m++;data.shop=s;rlog('c');persist('Chave encontrada',`${chTotal(s.ch)} de ${CH.TOTAL}`);
       window.GFChaves&&chUi.pega(chTotal(s.ch));if(chTotal(s.ch)===CH.TOTAL)chUi.conquista(['A última chave!'],CH.TOTAL,[SEC+4]);
     }
     return;
@@ -1281,7 +1285,7 @@ function coTick(dt){
     if(now-c.born>150000||tfDist(at[0],at[1],c.lat,c.lon)>700){coDrop(c);return false}
     if(c.mao&&Number.isFinite(ta.head)&&angDiff(c.graus,ta.head)>100)return true; // contramão não vale
     for(let k=1;k<=passos;k++){const f=salto>150?1:k/passos;if(tfDist(a[0]+(at[0]-a[0])*f,a[1]+(at[1]-a[1])*f,c.lat,c.lon)<=CO.RAIO){
-      ta.coins+=c.v;coGanho(c.v);coSom(c.v);coDrop(c);return false}}
+      ta.coins+=c.v;rlog('m',c.v);coGanho(c.v);coSom(c.v);coDrop(c);return false}}
     return true;
   });
   if(CO.list.length<CO.MAX&&now>=CO.next){
@@ -1751,7 +1755,7 @@ function taOptionsUi(){
 function toggleTaLimit(){if(ta.state!=='idle')return;ta.limitOnline=!ta.limitOnline;setPref('garagemTaLimit',ta.limitOnline);if(!ta.limitOnline){ta.limit.auto=null;limitInfo('')}else{idlePosition();autoPacks()}taOptionsUi()}
 function resetTaRunState(){
   ta.speed=NaN;ta.speedAt=0;ta.maxSpeed=0;ta.avgSpeed=0;ta.lastFixForSpeed=null;ta.headDe=null;ta.beeps=0;
-  window.GFJogo?.largada?.();ta.tol=0;ta.multa=null;ta.exc=null;ta.coins=0;CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
+  window.GFJogo?.largada?.();ta.tol=0;ta.multa=null;ta.exc=null;ta.coins=0;ta.log=[];CO.fim=false;CO.seg=0;CO.ant=null;ta.flying=false;ta.rel=new Map();ta.racePos=null;ta.sayPos=null;ta.champRes=null;
   ta.overSec=0;ta.overMax=0;KY.visto=0;KY.next=0;ta.teveRota=false;ta.overPeak=0;ta.overLim=0;ta.limMs=0;ta.limTick=0;ta.ghostEval=0;ta.noLimWarned=false;
   const L0=ta.limit||{};ta.limit={manual:L0.manual||null,auto:ta.limitOnline&&L0.auto||null,status:L0.status||'',wayId:L0.wayId||null,at:L0.at||null,miss:0,cand:null,alerted:false,alertAt:0};
 }
@@ -2390,7 +2394,7 @@ async function openReplay(id){
   if(RP.el!==el)return; // fechado enquanto o mapa carregava
   const L=window.L,ll=track.map(p=>[p[0],p[1]]),m=L.map(el.querySelector('.rp-map'),{zoomControl:true,attributionControl:false,preferCanvas:true,zoomSnap:.5});
   RP.map=m;m.fitBounds(L.latLngBounds(ll),{padding:[30,30],maxZoom:17,animate:false});
-  window.GFMap.add(L,m,{night:nightNow()});el.dataset.light=nightNow()?'night':'day';
+  RP.base=window.GFMap.add(L,m,{night:nightNow()});el.dataset.light=nightNow()?'night':'day';
   L.polyline(ll,{color:'#fff',weight:9,opacity:.75,interactive:false}).addTo(m);
   RP.done=L.polyline([],{color:'#1570ef',weight:6,interactive:false}).addTo(m);RP.over=L.polyline([],{color:OVER_RED,weight:6,interactive:false}).addTo(m);
   [[ll[0],'#12b76a'],[ll[ll.length-1],'#111827']].forEach(([p,c])=>L.circleMarker(p,{radius:7,color:'#fff',weight:3,fillColor:c,fillOpacity:1,interactive:false}).addTo(m));
@@ -2399,6 +2403,8 @@ async function openReplay(id){
   RP.cars=others.map((r,i)=>car(r,runTrack(r),GHOST_COLORS[i],r.player||'SEM NOME',false,100+i));
   RP.cars.push(car(run,track,carColor(run.car||prefCar()),run.player||'ESTE TEMPO',true,1000));
   if(el.querySelector('[data-rp-others]')&&!el.querySelector('[data-rp-others]').checked)RP.cars.forEach(c=>{if(!c.main)c.mk.remove()});
+  window.GFReplay?.montar(RP,{noite:nightNow,notify,minhaMusica:()=>{if(MU.cur)musicToggle();else notify('Escolha primeiro uma música no botão de música do cronômetro.')}});
+  if(RP.cars.length){const eu=RP.cars[RP.cars.length-1];window.GFJogo?.veste?.(eu.d,run.look||{},0)}
   rpDraw();rpPlay(true);
 }
 function rpButtons(){const b=RP.el?.querySelector('[data-rp-play]');if(b)b.textContent=RP.playing?'Pausar':'Tocar'}
@@ -2423,6 +2429,7 @@ function rpDraw(){
   if(!RP.map)return;const t=RP.t,tr=RP.track;let me=null;
   for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);window.GFCars.boost(c.d,s.kmh,c.boost);carFx(c.fx||(c.fx={}),c.d,s.kmh,t);if(c.main)me=s}
   if(!me)return;
+  window.GFReplay?.quadro(RP,me,RP.cars[RP.cars.length-1].d);
   const k=me.end?tr.length:me.i,pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push([me.lat,me.lon]);
   const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}
   RP.done.setLatLngs(pts);RP.over.setLatLngs(over);
@@ -2430,11 +2437,11 @@ function rpDraw(){
   sp.textContent=`${kmh} km/h${me.lim?` · limite ${me.lim}`:''}${bad?' · ⚠ acima':''}`;sp.classList.toggle('bad',bad);
   RP.el.querySelector('.rp-time').textContent=`${rpClock(t)} / ${rpClock(RP.total)}`;
   RP.el.querySelector('.rp-seek').value=Math.round(t/RP.total*1000);
-  // o mapa só se move quando o carro sai do miolo da tela
-  if(RP.playing){const size=RP.map.getSize(),p=RP.map.latLngToContainerPoint([me.lat,me.lon]);if(p.x<size.x*.25||p.x>size.x*.75||p.y<size.y*.25||p.y>size.y*.75)RP.map.panTo([me.lat,me.lon],{animate:false})}
+  // sem o módulo de replay, o mapa acompanha o carro
+  if(!window.GFReplay&&RP.playing){const size=RP.map.getSize(),p=RP.map.latLngToContainerPoint([me.lat,me.lon]);if(p.x<size.x*.25||p.x>size.x*.75||p.y<size.y*.25||p.y>size.y*.75)RP.map.panTo([me.lat,me.lon],{animate:false})}
 }
 function closeReplay(){
-  if(!RP.el)return;rpAwake(false);cancelAnimationFrame(RP.raf);if(RP.map){try{RP.map.remove()}catch(e){}}
+  if(!RP.el)return;window.GFReplay?.fechar();rpAwake(false);cancelAnimationFrame(RP.raf);if(RP.map){try{RP.map.remove()}catch(e){}}
   RP.el.remove();document.body.classList.remove('rp-open');Object.assign(RP,{id:null,el:null,map:null,cars:[],playing:false});
 }
 
@@ -3172,6 +3179,7 @@ function multar(){
   multaAviso(adv);
 }
 function multaAviso(adv){
+  rlog('x',adv?1:0);
   if(!adv){musicDrop();musicUi();themeStop();coClear();egClear()}
   notify(adv?'Advertência por excesso de velocidade. Na próxima, haverá multa.':'Você foi multado. Música, rotas, pistas, linha de cura e moedas altas ficam bloqueadas até pagar.');
   const fala=n=>{if(!navSpeak(adv?'advertencia':'multa')&&n)setTimeout(()=>fala(n-1),2000)};fala(20); // espera a voz de velocidade terminar
@@ -3290,7 +3298,7 @@ function perfectVoz(){
 function say(kind,prio,{force,duck,fallback}={}){
   if(!ta.sound&&!force)return false;
   if(VO.until>Date.now()&&VO.prio>=prio&&!force)return false;
-  voiceStop();const seq=VO.seq,n=nextVoice(kind);VO.prio=prio;VO.until=Date.now()+4000;
+  voiceStop();const seq=VO.seq,n=nextVoice(kind);rlog('v',n);VO.prio=prio;VO.until=Date.now()+4000;
   if(duck){VO.ducked=true;musicDuck(true)}
   playVoice(n,seq).catch(()=>{if(seq!==VO.seq)return;voiceStop();if(fallback)fallback()});
   return true;
@@ -3721,7 +3729,7 @@ function applyTaOrientation(){
   st.classList.toggle('ta-land',land);
   st.classList.toggle('ta-rot-cw',mismatch&&land);
   st.classList.toggle('ta-rot-ccw',mismatch&&!land);
-  const b=$('#taRotate');if(b){b.setAttribute('aria-label',land?'Mudar para vertical':'Mudar para horizontal');b.querySelector('span').textContent=land?'Vertical':'Horizontal'}
+  const b=$('#taRotate');if(b){b.hidden=true;b.setAttribute('aria-label',land?'Mudar para vertical':'Mudar para horizontal');b.querySelector('span').textContent=land?'Vertical':'Horizontal'}
   taMapLayout();
 }
 async function setTaOrientation(mode){
@@ -3772,7 +3780,7 @@ function openTimeAttack(){
   if(!activeVehicles().length){notify('Cadastre um veículo antes de usar o cronômetro de trajeto.');return}
   taFullscreen();
   if(ta.state==='finished'&&ta.pending){showTa();return}
-  try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
+  ta.orient='landscape';
   // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
   ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=false;ta.trafficOn=false;
   ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.boss=false;ta.bossRota=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
@@ -3816,7 +3824,7 @@ function stopTa(fim){
   ta.pending={car:{...myCar()},startAt:ta.startAt,endAt:ta.endAt,durationMs:ta.endAt-ta.startAt,vehicleId:ta.vehicleId,startKm:ta.startKm,
     gpsKm:g.fixes>1&&g.meters>0?Math.round(g.meters/100)/10:null,gpsGaps:g.gaps||0,gpsCoverage:ta.endAt>ta.startAt?Math.max(0,Math.min(1,1-(g.gapMs||0)/(ta.endAt-ta.startAt))):null};
   if(g.raw&&g.raw.length>1&&ta.lastFix)g.raw.push([ta.lastFix.lat,ta.lastFix.lon,ta.pending.durationMs/1000,g.raw[g.raw.length-1][3],0]); // fecha a trilha no instante da parada
-  ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.prof=g.raw&&g.raw.length>1?tripProfile(g.raw):null;ta.pending.tol=ta.tol>=1?1:Math.floor(ta.tol*1000)/1000;ta.pending.coins=coSaldo();ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);ta.pending.limPct=ta.pending.durationMs>0?Math.min(100,Math.round((ta.limMs||0)/ta.pending.durationMs*100)):0;
+  ta.pending.log=ta.log||[];ta.pending.look=window.GFJogo?.look?.()||null;ta.pending.track=(g.raw&&g.raw.length>1)?simplifyTrack(g.raw):[];ta.pending.prof=g.raw&&g.raw.length>1?tripProfile(g.raw):null;ta.pending.tol=ta.tol>=1?1:Math.floor(ta.tol*1000)/1000;ta.pending.coins=coSaldo();ta.pending.overSec=Math.round(ta.overSec);ta.pending.overMax=Math.round(ta.overMax);ta.pending.limPct=ta.pending.durationMs>0?Math.min(100,Math.round((ta.limMs||0)/ta.pending.durationMs*100)):0;
   musicPause();
   ta.pending.noOdo=g.fixes>1&&Math.round(ta.pending.gpsKm||0)===0; // o GPS não mediu nem 1 km inteiro de mudança no odômetro
   // perfeito só com o limite conhecido em 80% do trajeto: sem limite não há o que respeitar
@@ -3945,6 +3953,8 @@ async function saveTaRun(){
   const nota=SAFE.pontuar(data,run,p);run.score=nota.score;
   const duelo=SAFE.enfrentar(data,run,nota.score);if(duelo&&duelo.ok)run.chefe=true;
   run.coins=SAFE.moedas(run,nota.score)+(duelo?duelo.premio:0);
+  run.log=p.log||[];run.look=p.look||null;
+  data.timedRuns.filter(r=>r.log).slice(0,-19).forEach(r=>{delete r.log}); // só as 20 corridas mais recentes guardam os eventos (espaço do aparelho)
   data.timedRuns.push(run);shopCredit(run.coins);
   ta.nota={id:run.id,...nota,duelo,bruscos:p.bruscos};
   if(!persist('Trajeto cronometrado',`${from} → ${to} · ${fmtDur(p.durationMs)} · odômetro ${endKm.toLocaleString('pt-BR')} km (${run.odoCheck})`)){refreshAll();return}
@@ -4030,7 +4040,7 @@ async function deleteTimedRun(id){
   refreshAll();notify('Tempo apagado.');
 }
 function installTimeAttack(){
-  try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
+  ta.orient='landscape';
   $('#taStart').addEventListener('click',startTa);
   const stop=$('#taStop');
   stop.addEventListener('pointerdown',holdStart);
@@ -5065,7 +5075,7 @@ window.cgToggleTheme=function(){
 await hydrateBlobs();requestPersistentStorage();wire();installExtensions();installV14Events();installBackgroundOptions();installV16Events();installV18Events();installGuideEvents();installSettingsEvents();installDecimalInputs();installUiEvents();installConfirmEvents();installTripEvents();installMergeEvents();installSearchEvents();installV17Events();installTabSync();installSheets();installTableLabels();installMoreMenus();installTimeAttack();
 viradaAno();document.addEventListener('visibilitychange',()=>{if(!document.hidden)viradaAno()});
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});if(window.GFGaragem)window.GFGaragem.ligar({get data(){return data},$,esc,uid,money,fmtDate,today,isoDate,ymOf,recurringDue,vehicleById,vehicleName,activeVehicle,activeVehicles,persist,notify,openModal,closeModal,askConfirm,refreshAll,download,fuelMetrics,setPage,openDocumentForm,openRecordForm,openTimeAttack,PAGE_RENDER});
-  if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
+  if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,carSvg,prefCar,emLigacao:()=>!!CALL.quiet});
   if(window.GFViagem)window.GFViagem.ligar({ta,NAV,$,esc,notify,barrado,say,VOICES,VO,navSet,rtGraph,rtRota,rtTrechos,rtNaRua,rtKm,rtM,rtList,addrFind,myPosition,routeRuns,routeSummary,fmtDur,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
   if(window.GFChaves)chUi=window.GFChaves.ligar({$,ta,CARS,esc,notas:coNotas,espera:()=>Math.max(0,perfectAte-Date.now())});
   if(window.GFShow)window.GFShow.ligar({visivel,temSelo,openFines,SEC,chaves:()=>{const c=shop().ch;return {total:chTotal(c),camp:c.c.length,mapa:c.m,corrida:chCorrida(c),viagem:c.v,rota:c.r}},get data(){return data},ta,$,esc,notify,CARS,EXO,KART,CAR_COLORS,carColor,carSvg,PRECO,REVENDA,carLivre,shopBuy,shop,prefCar,money,isoDate,ymOf,download,PAGE_RENDER,
