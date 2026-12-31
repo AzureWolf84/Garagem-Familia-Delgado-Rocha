@@ -31,7 +31,7 @@ function art(m,c,kind='r'){
 }
 // 4.29.0: boost. A partir de 80 km/h o carrinho solta um jato de plasma, como alerta de velocidade alta (vale em qualquer via).
 // Desliga abaixo de 76, para não piscar. Os clássicos usam branco e ciano; cada exótico, a própria cor. Textura própria (fx/boost.png e raio.png)
-const BOOST=80,BST='<span class="bst" aria-hidden="true"><i class="g"></i><i class="n"></i><i class="r"></i><i class="o"></i></span>';
+const BOOST=75,BST='<span class="bst" aria-hidden="true"><i class="g"></i><i class="n"></i><i class="r"></i><i class="o"></i></span>';
 const boostCor=m=>m>=EXO&&CARS[m]?CARS[m][1]:'#4de8ff';
 function boost(gh,kmh,cor){
   const on=Number.isFinite(kmh)&&kmh>=(gh.classList.contains('boost')?BOOST-4:BOOST);gh.classList.toggle('boost',on);if(!on)return false;

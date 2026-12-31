@@ -13,16 +13,19 @@ async function par(){ // par de chaves desta ligação: só a parte pública sai
 }
 // eu/outro: quem fala ('carro' ou 'casa'); eco: abaixa o próprio microfone enquanto o outro fala pelo alto-falante
 async function abrir({ctx,mic,chave,id,eu,outro,eco,enviar,ouvir}){
-  await ctx.audioWorklet.addModule('js/voz-capta.js?v=4.59.1');
+  await ctx.audioWorklet.addModule('js/voz-capta.js?v=4.60.0');
   const fonte=ctx.createMediaStreamSource(mic),no=new AudioWorkletNode(ctx,'gf-capta'),mudo=ctx.createGain(),marca=q=>new TextEncoder().encode(`${id}:${q}`);
   mudo.gain.value=0;fonte.connect(no);no.connect(mudo);mudo.connect(ctx.destination);
+  // 4.60.0: reforço do volume com compressor, para a voz baixa subir sem estourar
+  const volume=ctx.createGain(),limite=ctx.createDynamicsCompressor();volume.gain.value=3;
+  limite.threshold.value=-12;limite.ratio.value=12;limite.attack.value=.003;limite.release.value=.25;volume.connect(limite);limite.connect(ctx.destination);
   const passo=ctx.sampleRate/TAXA,bloco=new Uint8Array(BLOCO),v={n:0,energia:0};
   let n=0,soma=0,qtd=0,prox=passo,seq=0,visto=0,fim=0,abafa=0,vivo=true,saida=Promise.resolve(),entrada=Promise.resolve();
   const manda=(amostras,num)=>saida=saida.then(async()=>{
     const claro=new Uint8Array(4+BLOCO),iv=crypto.getRandomValues(new Uint8Array(12));new DataView(claro.buffer).setUint32(0,num);claro.set(amostras,4);
     const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:marca(eu)},chave,claro)),out=new Uint8Array(12+ct.length);
     out.set(iv);out.set(ct,12);if(vivo)enviar(b64(out))}).catch(()=>{});
-  no.port.onmessage=e=>{const g=ctx.currentTime<abafa?.15:1;
+  no.port.onmessage=e=>{const g=ctx.currentTime<abafa?.4:1;
     for(const x of e.data){soma+=x;qtd++;if(--prox<=0){prox+=passo;bloco[n++]=aperta(soma/qtd*g);soma=qtd=0;if(n===BLOCO){manda(bloco.slice(),++seq);n=0}}}};
   const toca=claro=>{
     const num=new DataView(claro.buffer).getUint32(0);if(num<=visto)return;visto=num;v.n++;ouvir();
@@ -30,7 +33,7 @@ async function abrir({ctx,mic,chave,id,eu,outro,eco,enviar,ouvir}){
     for(let i=0;i<d.length;i++){d[i]=solta(claro[i+4]);q+=d[i]*d[i]}
     const rms=Math.sqrt(q/d.length),t=ctx.currentTime;v.energia+=rms;
     if(fim<t+.02)fim=t+.15;else if(fim>t+1.2)return; // fila grande demais: descarta para o atraso não crescer
-    const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.start(fim);fim+=buf.duration;
+    const s=ctx.createBufferSource();s.buffer=buf;s.connect(volume);s.start(fim);fim+=buf.duration;
     if(eco&&rms>.04)abafa=fim+.15;
   };
   v.receber=d=>{entrada=entrada.then(async()=>{const b=bytes(String(d));

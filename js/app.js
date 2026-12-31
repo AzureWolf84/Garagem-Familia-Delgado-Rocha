@@ -500,7 +500,7 @@ const byTime=(a,b)=>a.durationMs-b.durationMs||String(a.startAt).localeCompare(S
 const LIMIT_EDGE=2,secsOf=r=>Math.round(r.durationMs/1000),rankKey=r=>secsOf(r)+(isOver(r)?LIMIT_EDGE:0);
 const byRank=(a,b)=>rankKey(a)-rankKey(b)||isOver(a)-isOver(b)||byTime(a,b);
 function rankable(k){ // um registro por nome: vale o tempo mais recente; tempos sem nome não são agrupados
-  const rs=timedRuns().filter(r=>routeKey(r.from,r.to)===k),last=new Map();
+  const rs=timedRuns().filter(r=>routeKey(r.from,r.to)===k&&!isOver(r)),last=new Map(); // 4.60.0: barra esvaziada não vira recorde
   rs.forEach(r=>{if(!r.player)return;const n=placeNorm(r.player),c=last.get(n);if(!c||String(r.startAt)>=String(c.startAt))last.set(n,r)});
   return rs.filter(r=>!r.player||last.get(placeNorm(r.player))===r);
 }
@@ -1119,7 +1119,7 @@ function egTick(dt,at){
     if(e.left<=0||!egSobre(e.pts,pos,folga,ta.head))continue;
     if(!ok){if(!e.avisado){e.avisado=true;notify('Linha de cura: volte ao limite para recuperar a barra.')}break}
     if((ta.tol||0)<1e-6){cheia=true;EG.seen=0;if(!e.cheia){e.cheia=true;somBarraCheia()}break}
-    const gain=Math.min(e.left,ta.tol||0,e.value*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
+    const gain=Math.min(e.left,ta.tol||0,e.value*1.25*kmh/3.6*dt/e.len);e.left-=gain;e.used+=dt;if(e.used>=EG.MAXSEC)e.left=0;
     ta.tol=Math.max(0,(ta.tol||0)-gain);if(ta.tol<1e-6)ta.tol=0;on=true;updateGauge();break;
   }
   if(on)EG.seen=now;
@@ -3145,6 +3145,11 @@ function multaAviso(adv){
   notify(adv?'Advertência por excesso de velocidade. Na próxima, haverá multa.':'Você foi multado. Música, rotas, pistas, linha de cura e moedas altas ficam bloqueadas até pagar.');
   const fala=n=>{if(!navSpeak(adv?'advertencia':'multa')&&n)setTimeout(()=>fala(n-1),2000)};fala(20); // espera a voz de velocidade terminar
 }
+function multaFala(){ // 4.60.0: na chegada, diz a multa recebida e o risco da multa de verdade
+  const m=ta.multa&&shop().multas.find(m=>m.id===ta.multa),S=window.speechSynthesis;if(!m||!ta.sound||!S)return;
+  const t=`${m.adv?'Nesta corrida você recebeu uma advertência':'Nesta corrida você recebeu uma multa '+GRAV[m.g].n} por excesso de velocidade: ${m.vel} quilômetros por hora em via de ${m.lim}. Atenção: se continuar com essa postura, o risco de tomar uma multa de verdade, com pontos na carteira, é real. Reduza a velocidade.`;
+  setTimeout(()=>{const u=new SpeechSynthesisUtterance(t);u.lang='pt-BR';S.speak(u)},6000);
+}
 function fiscalFim(){ // o excesso pode ter aumentado depois do aviso: a multa fica com o maior
   if(!ta.multa||!ta.exc)return;const s=shop(),m=s.multas.find(m=>m.id===ta.multa),x=excesso(),ord=['media','grave','grav'];
   if(m&&ord.indexOf(x.g)>ord.indexOf(m.g)){const era=m.adv;Object.assign(m,{g:x.g,vel:x.vel,lim:x.lim,adv:false});data.shop=s;persist('Multa de trânsito',`agravada: ${GRAV[x.g].n}`);if(era)multaAviso(false)}
@@ -3689,7 +3694,7 @@ function applyTaOrientation(){
   st.classList.toggle('ta-land',land);
   st.classList.toggle('ta-rot-cw',mismatch&&land);
   st.classList.toggle('ta-rot-ccw',mismatch&&!land);
-  const b=$('#taRotate');if(b){b.setAttribute('aria-label',land?'Mudar para vertical':'Mudar para horizontal');b.querySelector('span').textContent=land?'Vertical':'Horizontal'}
+  const b=$('#taRotate');if(b){b.hidden=true;b.setAttribute('aria-label',land?'Mudar para vertical':'Mudar para horizontal');b.querySelector('span').textContent=land?'Vertical':'Horizontal'}
   taMapLayout();
 }
 async function setTaOrientation(mode){
@@ -3742,7 +3747,7 @@ function openTimeAttack(){
   if(!activeVehicles().length){notify('Cadastre um veículo antes de usar o cronômetro de trajeto.');return}
   taFullscreen();
   if(ta.state==='finished'&&ta.pending){showTa();return}
-  try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
+  ta.orient='landscape';
   // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
   ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=prefOn('garagemTaGhosts',true);ta.trafficOn=prefOn('garagemTaTraffic',true);
   ta.mapFixed=false;ta.lastFix=null;ta.pistaId=null;ta.boss=false;ta.bossRota=null;ta.champ=null;ta.limit={manual:null,auto:null,status:''};resetTaRunState();clearGhostMarkers();ta.ghosts=[];ta.ghostRoute=null;taMapApplyUi();
@@ -3802,7 +3807,7 @@ function stopTa(){
   const pistaDaCorrida=ta.pistaId;
   ta.pending.chefe=chefeVitoria(ta.pending,pistaDaCorrida);ta.boss=false;ta.bossRota=null;
   if(ta.pending.chefe)notify(ta.pending.chefe.ok?`Você venceu ${ta.pending.chefe.name}! Salve o tempo para receber o prêmio.`:`${ta.pending.chefe.name} não foi vencido: ${ta.pending.chefe.falha}.`);
-  fiscal();fiscalFim();keyClear();chegadaChaves(ta.pending,pistaDaCorrida,ta.champRes);
+  fiscal();fiscalFim();multaFala();keyClear();chegadaChaves(ta.pending,pistaDaCorrida,ta.champRes);
   releaseTaOrientation();setTaState('finished');applyTaOrientation();
   taMapFit(ta.pending.track);
   openTaSaveForm();
@@ -3982,7 +3987,7 @@ async function deleteTimedRun(id){
   refreshAll();notify('Tempo apagado.');
 }
 function installTimeAttack(){
-  try{ta.orient=localStorage.getItem(TA_ORIENT_KEY)==='landscape'?'landscape':'portrait'}catch(e){}
+  ta.orient='landscape';
   $('#taStart').addEventListener('click',startTa);
   const stop=$('#taStop');
   stop.addEventListener('pointerdown',holdStart);

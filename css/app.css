@@ -1566,3 +1566,8 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 #camLista li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 #camLista li span{flex:1}
 #camLista button{min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text)}
+/* 4.60.0: imagem da câmera visível durante a gravação */
+#camVista{position:absolute;left:8px;top:84px;z-index:11;display:flex;gap:4px;pointer-events:none}
+#camVista video{width:150px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:2px solid #39ff88;background:#000}
+#camVista video+video{width:84px}
+#taRotate{display:none!important}

@@ -1,8 +1,8 @@
 // Câmera veicular (só no main): grava junto com o trajeto, com velocidade, limite e hora por cima. Sem som.
 // O vídeo nunca sai do aparelho: vai para os downloads e os últimos trechos ficam também no app (botão "Vídeos").
 (()=>{'use strict';
-// 4.59.1: gravação desligada a pedido do dono do app. Os vídeos já guardados continuam acessíveis no botão "Vídeos".
-const ATIVA=false;
+// 4.60.0: ligada de novo, com a imagem visível na tela.
+const ATIVA=true;
 const PREF='garagemCam',TRECHO=180000,GUARDAR=6,L=960,A=540,FPS=20,BANCO='GaragemVideos';
 const $=s=>document.querySelector(s);
 const aviso=t=>window.GFTrajeto?.aviso?.(t);
@@ -69,7 +69,7 @@ async function gravar(){
     const tela=document.createElement('canvas');tela.width=L;tela.height=A;
     cam={...v,tela};desenhar();cam.desenho=setInterval(desenhar,1000/FPS);trecho();
     cam.troca=setInterval(()=>{const velho=cam.rec;trecho();velho.stop()},TRECHO);
-    selo(v.frente?'GRAVANDO · 2 câmeras':'GRAVANDO');
+    selo(v.frente?'GRAVANDO · 2 câmeras':'GRAVANDO');vista(v);
     if(!v.frente)aviso('Este celular não abre as duas câmeras juntas: gravando só a traseira.');
   }catch(e){
     aviso(e?.name==='NotAllowedError'?'Câmera sem permissão. Libere a câmera para este site nas configurações do Chrome.':'Não consegui abrir a câmera.');marcar(false);
@@ -78,9 +78,13 @@ async function gravar(){
 function parar(){
   if(!cam)return;clearInterval(cam.desenho);clearInterval(cam.troca);
   if(cam.rec.state!=='inactive')cam.rec.stop();
-  soltar(cam.tras);soltar(cam.frente);cam=null;selo('');
+  soltar(cam.tras);soltar(cam.frente);cam=null;selo('');vista(null);
 }
 
+function vista(v){ // imagem ao vivo no canto, enquanto grava
+  $('#camVista')?.remove();if(!v)return;const q=document.createElement('div');q.id='camVista';q.append(v.tras);if(v.frente)q.append(v.frente);
+  $('#timeAttack').appendChild(q);for(const x of q.children)x.play().catch(()=>{});
+}
 function selo(t){let s=$('#camSelo');if(!t){s?.remove();return}if(!s){s=document.createElement('div');s.id='camSelo';$('#timeAttack').appendChild(s)}s.textContent=t}
 const querGravar=()=>{const r=$('#timeAttack');return ligada()&&!r.hidden&&r.dataset.state==='running'};
 const conferir=()=>{if(querGravar()&&!document.hidden)gravar();else parar()};
