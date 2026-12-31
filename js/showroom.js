@@ -30,7 +30,7 @@ function pintaPatio(){
 function abrirPatio(){
   if(patio||(ta.state!=='idle'))return;sel=prefCar().m;
   const d=patio=document.createElement('div');d.className='gs';d.setAttribute('role','dialog');d.setAttribute('aria-label','Garagem');
-  d.innerHTML=`<header class="gs-topo"><strong>Garagem</strong><span class="gs-saldo"></span><button type="button" class="btn small" data-gs="sair">Sair</button></header>
+  d.innerHTML=`<header class="gs-topo"><strong>Garagem</strong><span class="gs-saldo"></span><button type="button" class="btn small primary" data-gs="enfeites">✨ Enfeites</button><button type="button" class="btn small" data-gs="sair">Sair</button></header>
 <div class="gs-rolo"><div class="gs-parede" aria-hidden="true"><div class="gs-luzes"><i></i><i></i><i></i></div><div class="gs-letreiro">DELGADO ROCHA<small>garagem da família</small></div><div class="gs-ferramentas">🔧 🔩 🪛 🧰 ⛽ 🪜</div><div class="gs-pneus"><i></i><i></i><i></i></div><div class="gs-porta"></div><div class="gs-elevador"><i></i><i></i></div></div>
 <div class="gs-piso"><div class="gs-chaves"></div><h3 class="gs-secretos">Secretos</h3><div class="gs-ala gs-secretos" data-gs-ala="s"></div><h3>Clássicos</h3><div class="gs-ala" data-gs-ala="c"></div><div class="gs-faixa" aria-hidden="true"></div><h3>Exóticos</h3><div class="gs-ala" data-gs-ala="e"></div></div></div>
 <footer class="gs-barra"><b class="gs-nome"></b><button type="button" class="btn primary" data-gs="detalhes">Ver detalhes do veículo</button></footer>`;
@@ -78,6 +78,7 @@ function fecharDetalhes(){if(det){det.el.remove();det=null}}
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-gs]');if(!b)return;const k=b.dataset.gs;
   if(k==='abrir')abrirPatio();
+  else if(k==='enfeites')window.GFJogo?.abrirLoja?.(tela());
   else if(k==='sair'){fecharDetalhes();fecharPatio()}
   else if(k==='selo'){if($('#timeAttack').hidden)notify('Abra o cronômetro para ver o selo e as multas.');else{fecharDetalhes();fecharPatio();openFines()}}
   else if(k==='vaga'){sel=Number(b.dataset.m);patio.querySelectorAll('.gs-vaga').forEach(x=>x.classList.toggle('sel',x===b));patio.querySelector('.gs-nome').textContent=CARS[sel][0]}

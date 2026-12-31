@@ -1568,6 +1568,20 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 #camLista button{min-height:40px;padding:6px 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text)}
 /* 4.60.0: imagem da câmera visível durante a gravação */
 #camVista{position:absolute;left:8px;top:116px;z-index:11;display:flex;gap:4px;pointer-events:none}
-#camVista video{width:150px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:2px solid #39ff88;background:#000}
-#camVista video+video{width:84px}
+#camVista video{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:2px solid #39ff88;background:#000}
+#camVista video+video{width:54px}
 #taRotate{display:none!important}
+/* 4.61.0: loja de enfeites e efeitos do seu carro */
+.gj-lj{z-index:86}
+.gj-lj-corpo{flex:1;min-height:0;display:flex;gap:10px;padding:10px}
+.gj-palco{position:relative;flex:0 0 42%;border-radius:14px;overflow:hidden;background:linear-gradient(#05070c,#1b2231);display:flex;align-items:center;justify-content:center}
+.gj-palco .gh{position:relative;top:-6px}
+.gj-rastro{position:absolute;left:50%;top:58%;bottom:52px;width:10px;transform:translateX(-50%);border-radius:6px}
+.gj-lj-pe{position:absolute;left:0;right:0;bottom:6px;display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.gj-lista{flex:1;overflow:auto;padding-right:4px}
+.gj-lista small{display:block;opacity:.75;font-size:11px}
+.gj-lista [aria-pressed="true"]{outline:2px solid #39ff88}
+.gh.gj-neon .gc-neon{opacity:.95}
+.gh.gj-denso .gc-neon{opacity:1;transform:scale(1.45)}
+.gh.gj-farol:not(.done) .gc-beam{fill:var(--farol)!important;opacity:.85!important;filter:blur(1.5px) drop-shadow(0 0 5px var(--farol))!important}
+.gh.gj-forte .gc-beam{transform:scale(1.25);transform-origin:50% 100%;transform-box:fill-box}
