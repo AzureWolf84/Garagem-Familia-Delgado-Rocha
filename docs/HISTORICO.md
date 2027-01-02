@@ -17,6 +17,7 @@ Detalhe de cada mudança: `git log safe-branch`.
 | SAFE-4.58.1 | 30/12/2026 | Efeitos dos carros voltam ao ritmo normal (retirado o relógio de 10 passos por segundo) |
 | SAFE-4.62.0 | 31/12/2026 | Loja de enfeites na garagem com prévia e novos neons, rastros e faróis (parados com o carro andando); replay completo; cronômetro sempre na horizontal; ligação mais alta e tela acesa em quem assiste |
 | SAFE-4.64.0 | 02/01/2027 | Da main 4.64.0, o que não mexe com o carro andando: replay 3D a 60 quadros; 3D sem piscar na troca de resolução; 15 adesivos e 10 faixas, também no 3D (parados em movimento); missões e medalhas com tela e música de vitória, só com o carro parado; trava horizontal refeita ao cair a tela cheia e já ao abrir o cronômetro. Fora: chefe surgindo no meio do trajeto (aviso e música em movimento) e a câmera (não existe na Safe) |
+| SAFE-4.64.1 | 02/01/2027 | Da main 4.64.1: "Mover botões" ajusta também a tela da corrida (prévia com o carro parado e posições próprias, separadas das do menu), incluindo placa e música. Sem a parte da câmera, que não existe na Safe; em movimento a tela continua só com velocímetro, limite e rota |
 
 Parte do commit `6bb5681` (main 4.50.0). O commit `cfb87c5` usou o número 5.0.0, substituído por SAFE-4.50.0.
 

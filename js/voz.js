@@ -13,7 +13,7 @@ async function par(){ // par de chaves desta ligação: só a parte pública sai
 }
 // eu/outro: quem fala ('carro' ou 'casa'); eco: abaixa o próprio microfone enquanto o outro fala pelo alto-falante
 async function abrir({ctx,mic,chave,id,eu,outro,eco,enviar,ouvir}){
-  await ctx.audioWorklet.addModule('js/voz-capta.js?v=SAFE-4.64.0');
+  await ctx.audioWorklet.addModule('js/voz-capta.js?v=SAFE-4.64.1');
   const fonte=ctx.createMediaStreamSource(mic),no=new AudioWorkletNode(ctx,'gf-capta'),mudo=ctx.createGain(),marca=q=>new TextEncoder().encode(`${id}:${q}`);
   mudo.gain.value=0;fonte.connect(no);no.connect(mudo);mudo.connect(ctx.destination);
   // 4.60.0: reforço do volume com compressor, para a voz baixa subir sem estourar
