@@ -246,3 +246,9 @@ body>.chave-tela,body>.chave-toast{position:fixed;z-index:400}
 .neon-hud .nh-arco.esq small{left:26%}.neon-hud .nh-arco.dir small{right:22%}
 .neon-hud.acima .nh-arco.esq b{color:#ff5a7a;text-shadow:0 0 10px #ff2a4a}
 [data-neon] #taCompass{display:none}
+/* 4.66.0: céu estrelado da cidade Neon (parado, some perto do horizonte) */
+.neon-estrelas{position:absolute;left:0;right:0;top:0;height:0;z-index:1;pointer-events:none;opacity:.85;
+  background-image:radial-gradient(1.2px 1.2px at 18px 24px,#fff,transparent),radial-gradient(1px 1px at 92px 60px,#cfe0ff,transparent),radial-gradient(1.4px 1.4px at 150px 18px,#fff,transparent),radial-gradient(1px 1px at 201px 88px,#e6d9ff,transparent),radial-gradient(.9px .9px at 60px 110px,#fff,transparent),radial-gradient(1px 1px at 128px 132px,#bfe3ff,transparent),
+    radial-gradient(1.6px 1.6px at 40px 70px,rgba(255,255,255,.9),transparent),radial-gradient(1px 1px at 170px 120px,#fff,transparent),radial-gradient(.8px .8px at 240px 40px,#fff,transparent);
+  background-size:260px 150px,260px 150px,260px 150px,260px 150px,260px 150px,260px 150px,410px 230px,410px 230px,410px 230px;
+  -webkit-mask-image:linear-gradient(#000 45%,transparent);mask-image:linear-gradient(#000 45%,transparent)}

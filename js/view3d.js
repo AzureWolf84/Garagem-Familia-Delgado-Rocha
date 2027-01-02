@@ -27,6 +27,30 @@ const fachada=(img,noite,i)=>desenho(img,noite,noite&&(x=>{const r=acaso(31+i);x
 const asfalto=(img,noite,meio)=>desenho(img,noite,x=>{x.fillStyle=noite?'#8894b0':'#e9e9e4';x.fillRect(0,6,128,5);x.fillRect(0,117,128,5);
   if(meio){x.fillStyle=meio;x.fillRect(16,61,64,6)}});
 const porAltura=(prop,n)=>['step',['coalesce',['get',prop],7],`tx-${n}-0`,10,`tx-${n}-1`,25,`tx-${n}-2`];
+// 4.66.0: fachadas da cidade Neon, desenhadas na hora (sem fotos): azul-marinho com janelas acesas em amarelo quente e branco
+// 0 casas, 1 prédios, 2 escritórios, 3 arranha-céus de vidro; duas versões de cada para a rua não ficar repetida
+function fachadaNeon(tipo,v){
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d',{willReadFrequently:true}),r=acaso(101+tipo*7+v*3);
+  const [base,col,lin,aceso]=[['#111938',3,2,.38],['#131b42',4,5,.5],['#161f4c',6,8,.62],['#15245c',8,10,.74]][tipo];
+  x.fillStyle=base;x.fillRect(0,0,128,128);
+  if(tipo===3){const g=x.createLinearGradient(0,0,128,0);g.addColorStop(0,'rgba(80,140,255,.16)');g.addColorStop(.5,'rgba(120,200,255,.05)');g.addColorStop(1,'rgba(80,140,255,.16)');x.fillStyle=g;x.fillRect(0,0,128,128)}
+  const w=128/col,h=128/lin,mx=tipo===3?w*.08:w*.22,my=tipo===3?h*.14:h*.26;
+  for(let j=0;j<lin;j++){const faixa=tipo>=2&&r()<.18;for(let k=0;k<col;k++){
+    const on=faixa||r()<aceso+(v?.06:-.04),px=k*w+mx,py=j*h+my,pw=w-2*mx,ph=h-2*my;
+    if(!on){x.fillStyle=tipo===3?'#1c2c66':'#0d1430';x.fillRect(px,py,pw,ph);continue}
+    const q=r(),cor=tipo===3?(q<.55?'#e8f6ff':q<.85?'#ffd58a':'#9fd8ff'):(q<.78?'#ffc766':q<.93?'#fff0c8':'#bfe3ff');
+    x.shadowColor=cor;x.shadowBlur=tipo===3?3:4;x.fillStyle=cor;x.globalAlpha=.72+.28*r();x.fillRect(px,py,pw,ph);x.globalAlpha=1;x.shadowBlur=0}}
+  if(tipo>=1){x.fillStyle='rgba(120,170,255,.18)';for(let k=1;k<col;k++)x.fillRect(k*w-.5,0,1,128)}
+  return x.getImageData(0,0,128,128);
+}
+function reflexoNeon(t=0){ // água da cidade Neon: reflexos das luzes em riscos quentes, azuis e magenta
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d',{willReadFrequently:true}),r=acaso(77);
+  x.fillStyle='#0b2d6e';x.fillRect(0,0,128,128);
+  for(let i=0;i<46;i++){const q=r(),cor=q<.55?'255,196,110':q<.85?'120,210,255':'255,90,210',y=r()*128,x0=r()*128,w=4+r()*16,a=(.18+.5*r())*(.65+.35*Math.sin(t*2+i));
+    x.fillStyle=`rgba(${cor},${a.toFixed(2)})`;x.fillRect((x0+t*6*(i%2?1:-1)+256)%128,y,w,1.4)}
+  return x.getImageData(0,0,128,128);
+}
+const porNeon=prop=>{const h=['coalesce',['get',prop],7];return ['concat','nx-',['step',h,'0',10,'1',25,'2',60,'3'],'-',['to-string',['%',['floor',['*',h,3.7]],2]]]};
 const VIAS_TX=[['via-menor',''],['via-terciaria',''],['via-secundaria','m'],['via-primaria','m'],['via-rodovia','m']];
 // carro visto de traseira, para a câmera Pista (desenho próprio, na cor escolhida)
 const TRASEIRA='<svg viewBox="0 0 200 112" aria-hidden="true"><ellipse cx="100" cy="102" rx="96" ry="9" fill="#000" opacity=".35"/><g fill="#14161c"><rect x="10" y="62" width="36" height="40" rx="7"/><rect x="154" y="62" width="36" height="40" rx="7"/></g><path d="M52 40 68 12Q71 8 78 8h44q7 0 10 4l16 28z" fill="var(--gc)"/><path d="M62 40 74 18h52l12 22z" fill="#152033"/><path d="M70 36 78 22h16L84 36z" fill="#fff" opacity=".18"/><path d="M14 56Q18 40 40 38h120q22 2 26 18l2 28q0 8-10 8H22q-10 0-10-8z" fill="var(--gc)"/><path d="M14 72h172l1 12q0 8-10 8H23q-10 0-10-8z" fill="#000" opacity=".28"/><path d="M26 30h148l4 9H22z" fill="var(--gc)"/><path d="M26 30h148l4 9H22z" fill="#000" opacity=".25"/><g class="lz" fill="#e0242c"><rect x="24" y="52" width="48" height="14" rx="4"/><rect x="128" y="52" width="48" height="14" rx="4"/></g><g fill="#ffb3a0" opacity=".8"><rect x="28" y="55" width="12" height="4"/><rect x="160" y="55" width="12" height="4"/></g><rect x="80" y="54" width="40" height="17" rx="3" fill="#f4f6fa"/><rect x="84" y="59" width="32" height="6" fill="#39415a"/><g fill="#0b0c10"><rect x="48" y="82" width="22" height="9" rx="4"/><rect x="130" y="82" width="22" height="9" rx="4"/></g></svg>';
@@ -41,6 +65,8 @@ function ruasEmMetros(m){
     if(m.getLayer('borda-'+id))m.setPaintProperty('borda-'+id,'line-width',lw(1.6));
     if(m.getLayer('brilho-'+id))m.setPaintProperty('brilho-'+id,'line-width',w(x+3));
   }
+  // Neon: faróis e lanternas em metros, um de cada lado do meio da avenida (na Safe ficam parados)
+  for(const [id,lado] of [['neon-fluxo-a',-1],['neon-fluxo-b',1]])if(m.getLayer(id)){m.setPaintProperty(id,'line-offset',w(3.2*lado));m.setPaintProperty(id,'line-width',w(1.2))}
 }
 // 4.16.1: prédio não invade a rua. A largura desenhada da rua é estimada e alguns contornos passam por cima dela:
 // cada canto que cai dentro da faixa é recuado para o lado em que o prédio está. Quem tem o miolo na pista sai.
@@ -486,9 +512,9 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
   // laje lisa em cima de cada prédio: a textura da fachada não vai para o telhado
   function laje(id){
     const l=m.getLayer(id),t='teto-'+id;
-    if(!tex||!l){if(m.getLayer(t))m.removeLayer(t);return}
+    if(!(tex||neon)||!l){if(m.getLayer(t))m.removeLayer(t);return}
     const h=id==='predio3d'?['*',1.25,['max',['coalesce',['get','render_height'],7],6]]:['*',1.25,['get','h']];
-    if(!m.getLayer(t))m.addLayer({id:t,type:'fill-extrusion',source:l.source,...(id==='predio3d'?{'source-layer':'building',minzoom:l.minzoom||14}:{}),paint:{'fill-extrusion-color':noite?'#222c48':'#b9b2a6','fill-extrusion-base':h,'fill-extrusion-height':['+',h,.6],'fill-extrusion-vertical-gradient':false}},m.getLayer('brilho')?'brilho':undefined);
+    if(!m.getLayer(t))m.addLayer({id:t,type:'fill-extrusion',source:l.source,...(id==='predio3d'?{'source-layer':'building',minzoom:l.minzoom||14}:{}),paint:{'fill-extrusion-color':neon?'#10173a':noite?'#222c48':'#b9b2a6','fill-extrusion-base':h,'fill-extrusion-height':['+',h,.6],'fill-extrusion-vertical-gradient':false}},m.getLayer('brilho')?'brilho':undefined);
     m.setLayoutProperty(t,'visibility',m.getLayoutProperty(id,'visibility')||'visible');
   }
   function texturas(){
@@ -498,7 +524,15 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     if(m.getLayer('faixa'))m.setLayoutProperty('faixa','visibility',tex?'none':'visible');
     vesteHD();
   }
-  function veste(){const t=!neon&&state().tex===true;if(t===tex)return;tex=t;texturas()} // Neon: blocos lisos, sem fotos nas fachadas
+  function veste(){if(neon){vesteNeon();return}const t=state().tex===true;if(t===tex)return;tex=t;texturas()}
+  // Neon: cada prédio ganha fachada com janelas acesas (as imagens são feitas uma vez por estilo)
+  let nvFeitos=new Set();
+  function vesteNeon(){
+    if(!ready)return;
+    if(!m.hasImage('nx-0-0'))for(let t=0;t<4;t++)for(let v=0;v<2;v++)m.addImage(`nx-${t}-${v}`,fachadaNeon(t,v),{pixelRatio:2});
+    if(m.getLayer('agua')&&!m.hasImage('nx-reflexo')){m.addImage('nx-reflexo',reflexoNeon(0),{pixelRatio:2});m.setPaintProperty('agua','fill-pattern','nx-reflexo')}
+    for(const id of predioIds())if(!nvFeitos.has(id)){nvFeitos.add(id);m.setPaintProperty(id,'fill-extrusion-pattern',porNeon(id==='predio3d'?'render_height':'h'));m.setPaintProperty(id,'fill-extrusion-vertical-gradient',false);laje(id)}
+  }
   const cor=()=>({'fill-extrusion-color':neon?['interpolate',['linear'],['get','h'],3,'#141b40',10,'#19214b',25,'#1f295a',60,'#2b3a80']:['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':1,'fill-extrusion-vertical-gradient':true});
   let formas=new Map(),volta=[],voltaEm=0; // contornos com altura, em graus
   const contorno=(r,h)=>{let x0=r[0][0],x1=x0,y0=r[0][1],y1=y0;for(const [x,y] of r){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return {r,h,x0,x1,y0,y1}};
@@ -671,7 +705,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     const desl=z=>['literal',[-(2**(z-14))*.9,(2**(z-14))*.7].map(v=>noite?-v:v)];
     m.addLayer({id:t,type:'fill',source:l.source,...(id==='predio3d'?{'source-layer':'building',minzoom:14}:{}),paint:{'fill-color':'#000','fill-opacity':noite?.38:.22,'fill-translate':['interpolate',['exponential',2],['zoom'],14,desl(14),20,desl(20)],'fill-translate-anchor':'map'}},predioIds()[0]);
   }
-  const luzDoCeu=()=>m.setLight(noite?{anchor:'map',position:[1.4,300,40],color:'#9db2ff',intensity:.42}:{anchor:'map',position:[1.3,135,35],color:'#fff2dc',intensity:.5});
+  const luzDoCeu=()=>m.setLight(neon?{anchor:'map',position:[1.2,300,50],color:'#b8c4ff',intensity:.26}:noite?{anchor:'map',position:[1.4,300,40],color:'#9db2ff',intensity:.42}:{anchor:'map',position:[1.3,135,35],color:'#fff2dc',intensity:.5});
   let ruas=null,ruasNovas=true,ruasEm=0,ruasAqui=null; // índice das ruas para recuar os prédios, refeito só quando chegam blocos do mapa
   const crus=new Map(); // bloco -> prédios já ajustados e com quantas ruas foram conferidos
   const fcol=f=>({type:'FeatureCollection',features:f});
@@ -689,7 +723,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     if((andei>200||ruasNovas)&&now-ruasEm>3000){ruasNovas=false;ruasEm=now;ruasAqui=[c0.lng,c0.lat];ruas=indiceRuas(m.querySourceFeatures('v',{sourceLayer:'transportation',filter:['match',['get','class'],Object.keys(ASFALTO),true,false]}),ruasAqui);for(const c of crus.values())c.ver=true;if(cid&&tex)cid.refaz(ruas,ruasAqui)}
     for(const [k,c] of crus){if(!c.ver)continue;c.ver=false;const r=ajustaBloco(k),src=m.getSource('p'+k);if(r&&src){src.setData(fcol(r));break}} // um bloco por vez, sem engasgo
   }
-  const dropBloco=k=>{if(cid)cid.bloco(k,null);crus.delete(k);formas.delete(k);const id='p'+k;if(m.getLayer('teto-'+id))m.removeLayer('teto-'+id);if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);blocos.delete(k)};
+  const dropBloco=k=>{if(cid)cid.bloco(k,null);crus.delete(k);formas.delete(k);const id='p'+k;if(m.getLayer('teto-'+id))m.removeLayer('teto-'+id);if(m.getLayer(id))m.removeLayer(id);if(m.getSource(id))m.removeSource(id);nvFeitos.delete(id);blocos.delete(k)};
   // onde há blocos nossos, os prédios do mapa de base saem de cena (senão ficariam dois no mesmo lugar)
   const base=()=>{const v=[...blocos.values()].some(n=>n>0)?'none':'visible';for(const id of ['predio3d','teto-predio3d'])if(m.getLayer(id))m.setLayoutProperty(id,'visibility',v)};
   function predios(){
@@ -756,9 +790,11 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     }
     return g.getImageData(0,0,n,n);
   }
+  let reflexoEm=0;
   function anima(now){
     if(!ready||hdOn||now-marEm<200||!m.getLayer('mar'))return;marEm=now;
     if(now-marVisto>1500){marVisto=now;temMar=m.queryRenderedFeatures({layers:['mar']}).length>0}
+    if(neon){if(!m.hasImage('nx-reflexo'))return;if(m.getPaintProperty('mar','fill-pattern')!=='nx-reflexo')m.setPaintProperty('mar','fill-pattern','nx-reflexo');return}
     if(!m.hasImage('onda')){m.addImage('onda',ondas(0),{pixelRatio:1});m.setPaintProperty('mar','fill-pattern','onda');return}
     if(temMar)m.updateImage('onda',ondas(now/1000));
   }
@@ -771,7 +807,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
   }
   const layers=()=>{ // traçados por cima do mapa 3D
     if(m.getSource('jogo'))return;
-    if(noite&&!neon)criaPostes(); // Neon: sem poças de luz amarela dos postes
+    if(noite)criaPostes(); // 4.66.0: no Neon também, as ruas têm as poças de luz quente dos postes
     m.addSource('jogo',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     const cap={'line-cap':'round','line-join':'round'},g=['get','g'],larg=(v,min=1.5)=>['interpolate',['exponential',2],['zoom'],14,['max',min,['*',v,.16]],18,['*',v,1],21,['*',v,2.4]],line=(id,filter,paint,layout=cap)=>m.addLayer({id,type:'line',source:'jogo',filter,layout,paint});
     line('brilho',['==',g,'eg'],{'line-color':['get','c'],'line-width':larg(70,8),'line-blur':larg(30,4),'line-opacity':.75});
@@ -793,7 +829,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     sig='';
   };
   m.on('render',()=>desenhos++);
-  m.on('style.load',()=>{if(cid)cid.zera();hdOn=false;elev.zera();sig='';blocos.clear();crus.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};poeCidade();formas=new Map();tex=false;vestido=null}); // o estilo novo vem sem as texturas: veste de novo
+  m.on('style.load',()=>{if(cid)cid.zera();hdOn=false;elev.zera();sig='';blocos.clear();crus.clear();lastBlocos=0;layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};poeCidade();formas=new Map();tex=false;vestido=null;nvFeitos=new Set()}); // o estilo novo vem sem as texturas: veste de novo
   // só assume a tela quando o mapa 3D recebeu blocos de verdade: sem eles ficaria um vazio no lugar do mapa plano
   let bloco=false,carregado=false;
   const assumir=()=>{if(dead||ready||!bloco||!carregado)return;ready=true;clearTimeout(slow);layers();ruasEmMetros(m);luzDoCeu();if(m.getLayer('predio3d')){m.setPaintProperty('predio3d','fill-extrusion-opacity',1);sombra('predio3d')};poeCidade();onReady();raf=requestAnimationFrame(frame)};
@@ -962,10 +998,14 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}
     ritmo(now,dt);
     if(now-lastBlocos>700){lastBlocos=now;predios();arrumaRuas(now)}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
-    if(neon&&now-neonEm>250){neonEm=now;neonHud();neonPerto()}
+    if(neon&&now-neonEm>250){neonEm=now;neonHud();neonPerto();estrelas()}
   }
   // ---------- 4.65.0: Neon (artes do Azure Drive 3D) ----------
   let neonEm=0,pinos=[];const hud=neon?document.createElement('div'):null;
+  // céu estrelado por cima do horizonte roxo: aparece com a câmera baixa, some quando ela olha de cima
+  const ceuEstrelas=neon?document.createElement('div'):null;
+  if(ceuEstrelas){ceuEstrelas.className='neon-estrelas';ceuEstrelas.setAttribute('aria-hidden','true');el.appendChild(ceuEstrelas)}
+  function estrelas(){const p=m.getPitch(),f=Math.max(0,Math.min(1,(p-58)/24));ceuEstrelas.style.height=(f*36).toFixed(1)+'%';ceuEstrelas.hidden=f<=0}
   if(hud){
     const arco=(lado)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="nhg-${lado}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset=".55" stop-color="#2f8bff"/><stop offset="1" stop-color="#2fffe0"/></linearGradient></defs><circle class="nh-base" cx="50" cy="50" r="44"/><circle class="nh-valor" cx="50" cy="50" r="44" stroke="url(#nhg-${lado})"/><circle class="nh-brilho" cx="50" cy="50" r="44" stroke="url(#nhg-${lado})"/></svg>`;
     hud.className='neon-hud';hud.setAttribute('aria-hidden','true');
