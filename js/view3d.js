@@ -785,9 +785,11 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     line('tracejada',['==',g,'d'],{'line-color':['get','c'],'line-width':larg(['get','w']),'line-opacity':['get','o'],'line-dasharray':[1.6,1.2]},{'line-join':'round'});
     m.addLayer({id:'ponto',type:'circle',source:'jogo',filter:['==',g,'p'],paint:{'circle-color':['get','c'],'circle-radius':['get','w'],'circle-stroke-width':3,'circle-stroke-color':'#fff','circle-pitch-alignment':'map'}});
     if(neon){ // rota como faixa ciano brilhante: halo largo desfocado por baixo e miolo claro
-      line('rota-halo',['==',g,'r'],{'line-color':'#00c8ff','line-width':larg(120,16),'line-blur':larg(60,10),'line-opacity':.55});m.moveLayer('rota-halo','rota-borda');
-      m.setPaintProperty('rota-borda','line-color','#19e3ff');m.setPaintProperty('rota-borda','line-blur',larg(8,2));
-      m.setPaintProperty('rota','line-color','#9ffbff');
+      // azul neon das artes: brilho azul largo, faixa azul elétrica e um fio claro no meio
+      line('rota-halo',['==',g,'r'],{'line-color':'#1f6bff','line-width':larg(150,20),'line-blur':larg(75,12),'line-opacity':.6});m.moveLayer('rota-halo','rota-borda');
+      m.setPaintProperty('rota-borda','line-color','#1aa3ff');m.setPaintProperty('rota-borda','line-width',larg(70,10));m.setPaintProperty('rota-borda','line-blur',larg(14,3));
+      m.setPaintProperty('rota','line-color','#27d4ff');m.setPaintProperty('rota','line-width',larg(40,6));
+      line('rota-fio',['==',g,'r'],{'line-color':'#dff8ff','line-width':larg(9,1.5),'line-blur':larg(3,.5),'line-opacity':.9});
     }
     sig='';
   };
