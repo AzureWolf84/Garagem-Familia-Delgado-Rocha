@@ -262,7 +262,7 @@ const M_LAT=110540,mLon=lat=>111320*Math.cos(lat*Math.PI/180);
 // Só rodovia e via expressa: pontezinhas de canal na cidade são planas na vida real.
 const ELEV={alto:5.5,rampa:110,passo:2.5,raio:600,largura:{motorway:11.6,trunk:11}}; // cada pista do viaduto é uma via própria: larga demais, uma cobria a outra
 const E_PONTE=['all',['==',['get','brunnel'],'bridge'],['match',['get','class'],['motorway','trunk'],true,false]];
-function viasElevadas(m){
+function viasElevadas(m,neon){
   let origem=null,feito=0,kx=1,pecas=[],tuneis=[],grade=new Map(),noite=false,trilhas=[],vez=0;
   const CEL=25,chave=(x,y)=>Math.floor(x/CEL)+','+Math.floor(y/CEL);
   const geo=(x,y)=>[origem[0]+x/kx,origem[1]+y/M_LAT];
@@ -282,14 +282,14 @@ function viasElevadas(m){
     }
     return partes;
   }
-  const FONTES=['elev','elev-trilha'];
+  const FONTES=neon?['elev','elev-vidro','elev-trilha']:['elev','elev-trilha']; // 4.66.2: no Neon o tabuleiro e as muretas são de vidro (camada translúcida própria)
   function camadas(){
     for(const id of FONTES){
       if(!m.getSource(id))m.addSource(id,{type:'geojson',data:{type:'FeatureCollection',features:[]},tolerance:0,maxzoom:18});
-      if(!m.getLayer(id))m.addLayer({id,type:'fill-extrusion',source:id,paint:{'fill-extrusion-color':['get','cor'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-vertical-gradient':false}},m.getLayer('brilho')?'brilho':undefined);
+      if(!m.getLayer(id))m.addLayer({id,type:'fill-extrusion',source:id,paint:{'fill-extrusion-color':['get','cor'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','t'],'fill-extrusion-vertical-gradient':false,...(id==='elev-vidro'?{'fill-extrusion-opacity':.4}:{})}},m.getLayer('brilho')?'brilho':undefined);
     }
     // o traço plano do viaduto sai do chão, para a rua de baixo aparecer inteira
-    for(const id of ['borda-rodovia','via-rodovia','brilho-rodovia','borda-primaria','via-primaria','brilho-primaria','faixa']){
+    for(const id of ['borda-rodovia','via-rodovia','brilho-rodovia','borda-primaria','via-primaria','brilho-primaria','faixa','neon-fluxo-a','neon-fluxo-b']){
       if(!m.getLayer(id))continue;const f=m.getFilter(id);if(JSON.stringify(f).includes('brunnel'))continue;
       m.setFilter(id,['all',f,['!',E_PONTE]]);
     }
@@ -347,7 +347,26 @@ function viasElevadas(m){
     }
     return false;
   }
+  // Neon: estrada de vidro suspensa. Tabuleiro e muretas translúcidos azulados, bordas e corrimãos em linhas de luz ciano,
+  // pilares finos e brilhantes; as rampas também sobem em vidro (sem o aterro gramado)
+  function desenhaVidro(){
+    const luz=[],vidro=[],pilar=(q,l,h)=>fatia({...q,len:.7,a:null,b:null,x:q.x,y:q.y},l-.35,l+.35,0,h,'#35c8ff');
+    for(const q of pecas){
+      const w=q.larg/2,h=Math.max(.35,q.h),base=h-.35,ao=q.x*q.ux+q.y*q.uy;
+      vidro.push(fatia(q,-w,w,base,h,'#4aa6ff'));
+      if(h>1.2&&((ao%26)+26)%26<q.len){luz.push(pilar(q,-w*.55,base),pilar(q,w*.55,base))}
+      for(const lado of [-1,1]){const l=lado*w;
+        luz.push(fatia(q,lado<0?-w:w-.22,lado<0?-w+.22:w,base-.05,h+.03,'#2fd8ff')); // borda do tabuleiro acesa
+        if(invade(q,l))continue;
+        if(h>1){vidro.push(fatia(q,lado<0?-w-.05:w-.2,lado<0?-w+.2:w+.05,h,h+1,'#8fd8ff'));luz.push(fatia(q,lado<0?-w-.08:w-.24,lado<0?-w+.24:w+.08,h+.95,h+1.08,'#7ff3ff'))}}
+      if(q.i%2===0){if(q.mao&&w>4)luz.push(fatia(q,-w/3-.1,-w/3+.1,h,h+.03,'#c9f6ff'),fatia(q,w/3-.1,w/3+.1,h,h+.03,'#c9f6ff'));else luz.push(fatia(q,-.12,.12,h,h+.03,'#c9f6ff'))}
+      vidro.push(fatia(q,-w-1.2,w+1.2,0,.03,'#1a5cff')); // clarão azul no chão, embaixo da pista
+    }
+    m.getSource('elev').setData({type:'FeatureCollection',features:luz});
+    if(m.getSource('elev-vidro'))m.getSource('elev-vidro').setData({type:'FeatureCollection',features:vidro});
+  }
   function desenha(){
+    if(neon){desenhaVidro();return}
     const c=noite?{asfalto:'#242a3b',talude:'#1b3124',talude2:'#17291e',sombra:'#04060c',mureta:'#4a5c8a',borda:'#c9d6ff',meio:'#d9b23c',baixo:'#161c2c'}:{asfalto:'#5f6166',talude:'#6f9a52',talude2:'#5f8a45',sombra:'#3c3b38',mureta:'#c9c4b8',borda:'#f4f4ee',meio:'#f2c230',baixo:'#8d8a84'};
     const f=[];
     for(const q of pecas){
@@ -387,7 +406,7 @@ function viasElevadas(m){
   }
   // a pista elevada (ou o aterro) está entre a câmera e o ponto? vale o ângulo de onde se olha
   function tapa(lng,lat,z,olhoLng,olhoLat,olhoZ){
-    if(!origem||!pecas.length)return false;
+    if(neon||!origem||!pecas.length)return false; // Neon: a pista é de vidro, o carro embaixo continua à vista
     const x=(lng-origem[0])*kx,y=(lat-origem[1])*M_LAT,ex=(olhoLng-origem[0])*kx-x,ey=(olhoLat-origem[1])*M_LAT-y,ez=olhoZ-z,dist=Math.hypot(ex,ey);
     const passo=Math.min(1.5,.5*dist/Math.max(.1,ez)); // no máximo meio metro de altura por passo: não salta a laje
     for(let d=.3;d<Math.min(dist,220);d+=passo){
@@ -653,7 +672,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     r.fogo.hidden=false;r.fogo.style.width=r.fogo.style.height=r.pe.style.width;r.fogo.style.transform=r.pe.style.transform;r.fogo.style.zIndex=r.pe.style.zIndex;
   }
   // camada de luz e sombra entre o mapa e os carros, desenhada no chão em perspectiva (no lugar dos filtros pesados do CSS)
-  const elev=viasElevadas(m);
+  const elev=viasElevadas(m,neon);
   let fx=null;
   function efeitos(now){
     if(!fx){fx=document.createElement('canvas');fx.className='ta-fx';m.getCanvas().after(fx)}
