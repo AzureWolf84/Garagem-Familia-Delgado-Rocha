@@ -174,6 +174,17 @@ const GESTOS=['dragPan','touchZoomRotate','touchPitch','dragRotate'],NUNCA=['scr
 // Volume dos carros: a mesma imagem empilhada em alturas diferentes (mais escura embaixo, a original no teto) vira um corpo com altura.
 // A segunda pilha, só do meio do carro, levanta a cabine. Nos carros abertos (monoposto, kart, clássico) não há cabine.
 const ABERTOS=/cars\/r(4|5|9)-/,px=(n,v)=>(n*v).toFixed(1)+'px';
+// 4.64.0: adesivo no teto e faixa pintada na carroceria também no 3D (o desenho plano continua vindo de js/jogo.js)
+const svgUrl=corpo=>`url("data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 72" preserveAspectRatio="none">${corpo}</svg>`)}")`;
+function enfeita3d(r,svg,href){
+  const ad=svg.querySelector('.gj-ad'),fx=svg.querySelector('.gj-fx'),k=(ad?.dataset.v||'')+'|'+(fx?.dataset.v||'')+'|'+href;
+  if(!r.vol||r.vol.dataset.enfeite===k)return;r.vol.dataset.enfeite=k;
+  r.vol.querySelectorAll('.e3').forEach(e=>e.remove());if(!ad&&!fx)return;
+  const alto=(+svg.getAttribute('width'))*.2,aberto=ABERTOS.test(href),cabine='inset(34% 23% 27% 23% round 16% / 12%)';
+  const camada=(z,img,recorte)=>{const d=document.createElement('i');d.className='e3';d.style.backgroundImage=img;d.style.transform=`translateZ(${z.toFixed(1)}px)`;d.style.webkitMaskImage=d.style.maskImage=`url(${href})`;d.style.webkitMaskSize=d.style.maskSize='100% 100%';if(recorte)d.style.clipPath=recorte;r.vol.appendChild(d)};
+  if(fx){const img=svgUrl(fx.querySelector('g[mask]')?.innerHTML||'');camada(alto+.3,img);if(!aberto)camada(alto*1.75+.3,img,cabine)}
+  if(ad){const d=document.createElement('i');d.className='e3 e3-ad';d.style.backgroundImage=svgUrl(ad.innerHTML);d.style.transform=`translateZ(${(alto*(aberto?1.03:1.78)).toFixed(1)}px)`;r.vol.appendChild(d)}
+}
 function volume(box,href,w,h,traffic){
   const v=document.createElement('div');v.className='vol';v.style.width=w+'px';v.style.height=h+'px';
   const alto=w*.2,corpo=traffic?7:10,camada=(z,filtro,cabine)=>{const d=document.createElement('i');d.style.backgroundImage=`url(${href})`;d.style.transform=`translateZ(${z.toFixed(1)}px)`;if(filtro)d.style.filter=filtro;if(cabine)d.style.clipPath=cabine;v.appendChild(d)};
@@ -411,11 +422,13 @@ function postesDe(features,c,raio){
   return out;
 }
 const quadrado=(p,m,h,b,cor)=>{const dx=m/2/mLon(p.lat),dy=m/2/M_LAT;return {type:'Feature',properties:{h,b,cor},geometry:{type:'Polygon',coordinates:[[[p.lon-dx,p.lat-dy],[p.lon+dx,p.lat-dy],[p.lon+dx,p.lat+dy],[p.lon-dx,p.lat+dy],[p.lon-dx,p.lat-dy]]]}}};
-function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
+function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
+  // 4.64.0: o replay pede 60 quadros (carro andando liso); a corrida ao vivo continua a 30 por causa do aquecimento
+  const quadro=1000/(fps===60?60:30),continuo=fps===60,escala=quadro/(1000/60);
   let postes=[],postesEm=null,lastPostes=0;
   const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';el.style.background=ceu(!!night);host.after(el);
   ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
-  let pr=PR0(),soma=0,quadros=0,desenhos=0,medeEm=0,bons=0,movendo=false,oclusaoEm=0,fxEm=0,fxSujo=true,medidor=null,lastCarros=0,proximo=0,ampl=1;
+  let subiuEm=-1e9,firme=false,pr=PR0(),soma=0,quadros=0,desenhos=0,medeEm=0,bons=0,movendo=false,oclusaoEm=0,fxEm=0,fxSujo=true,medidor=null,lastCarros=0,proximo=0,ampl=1;
   let ready=false,dead=false,erros=0,raf=0,last=0,lastShapes=0,sig='',noite=!!night,cam=null,bearing=0;
   const marks=new Map();
   const c0=lmap.getCenter();
@@ -811,7 +824,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       }else if(p.lat!==r.alvo[0]||p.lng!==r.alvo[1]){
         // leitura nova: parte de onde o carro está desenhado e chega lá no tempo que as leituras levam para vir
         const q=r.mk.getLngLat(),salto=Math.hypot((p.lat-q.lat)*M_LAT,(p.lng-q.lng)*mLon(p.lat))>150;
-        r.de=salto?[p.lat,p.lng]:[q.lat,q.lng];r.dur=Math.max(100,Math.min(1200,now-r.em));r.t0=r.em=now;r.alvo=[p.lat,p.lng];
+        r.de=salto?[p.lat,p.lng]:[q.lat,q.lng];r.dur=continuo?0:Math.max(100,Math.min(1200,now-r.em)); // no replay a posição chega a cada quadro: vai direto, sem atrasor.t0=r.em=now;r.alvo=[p.lat,p.lng];
       }
       if(r.t0){const k=r.dur?Math.min(1,(now-r.t0)/r.dur):1;r.pos=[r.de[1]+(r.alvo[1]-r.de[1])*k,r.de[0]+(r.alvo[0]-r.de[0])*k];if(!r.vol)r.mk.setLngLat(r.pos);andou=true;if(k>=1)r.t0=0}
       if(r.vol){ // carros: desenhados sempre sobre o asfalto, corrigindo aos poucos para não pular
@@ -835,6 +848,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
     if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
     r.sc=sc;r.meu=!!sc&&sc.classList.contains('me');r.gc=null;
     if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.id=href.match(/cars\/([rt]\d+)-(\d)/);r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
+    enfeita3d(r,svg,href);
     const turn=car.style.transform||'';r.alt=+svg.getAttribute('height');
     if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.esc=0}
     r.vol.hidden=!!(sc&&sc.hidden);
@@ -909,14 +923,18 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta}){
       medidor.textContent=`${movendo?Math.round(quadros/Math.max(.001,soma)):'parado'}${movendo?' fps':''} · ${Math.round(desenhos*1000/(now-medeEm))} desenhos/s · ${pr}x${hdOn?' · cenário '+cid.nivel:''}`;
     }else if(medidor){medidor.remove();medidor=null}
     if(quadros>6&&soma>.4){
-      const nv=hdOn?cid.nivel:0,r=ajustePr(soma/quadros/2,pr,PR0(s.cam),nv,hdOn,bons);
-      if(r.pr!==pr){pr=r.pr;m.setPixelRatio(pr)}if(hdOn&&r.nivel!==nv)cid.nivel=r.nivel;bons=r.bons;
+      const nv=hdOn?cid.nivel:0,r=ajustePr(soma/quadros/escala,pr,PR0(s.cam),nv,hdOn,bons);
+      // 4.64.0: cada troca de resolução redesenha a tela inteira (pisca). Subiu e logo teve de baixar: fica na menor até o fim
+      const sobe=r.pr>pr||(hdOn&&r.nivel>nv),desce=r.pr<pr||(hdOn&&r.nivel<nv);
+      if(desce&&now-subiuEm<30000)firme=true;
+      if(sobe&&firme){bons=0}
+      else{if(sobe)subiuEm=now;if(r.pr!==pr){pr=r.pr;m.setPixelRatio(pr)}if(hdOn&&r.nivel!==nv)cid.nivel=r.nivel;bons=r.bons}
     }
     soma=quadros=desenhos=0;medeEm=now;
   }
   function frame(now){
     if(dead)return;raf=requestAnimationFrame(frame);
-    if(document.hidden||now<proximo-3)return;proximo=Math.max(proximo+QUADRO,now); // em média, em tela de qualquer frequência
+    if(document.hidden||now<proximo-3)return;proximo=Math.max(proximo+quadro,now); // em média, em tela de qualquer frequência
     const dt=Math.min(.25,(now-(last||now))/1000);last=now;
     const detalhes=now-lastCarros>100;if(detalhes)lastCarros=now;
     const {andou,meu}=markers(now,detalhes);

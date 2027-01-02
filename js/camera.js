@@ -1,12 +1,17 @@
-// Câmera veicular (só no main): grava junto com o trajeto, com velocidade, limite e hora por cima. Sem som.
-// O vídeo nunca sai do aparelho: vai para os downloads e os últimos trechos ficam também no app (botão "Vídeos").
+// Câmera veicular (só no main): imagem ao vivo na tela durante o trajeto. Sem som.
+// 4.64.0: gravar é outra chave (Gravar), desligada por padrão; a câmera ligada só mostra a imagem.
+// Quando grava, o vídeo nunca sai do aparelho: vai para os downloads e os últimos trechos ficam também no app (botão "Vídeos").
 (()=>{'use strict';
 // 4.60.0: ligada de novo, com a imagem visível na tela.
 const ATIVA=true;
-const PREF='garagemCam',TRECHO=180000,GUARDAR=6,L=960,A=540,FPS=20,BANCO='GaragemVideos';
+const PREF='garagemCam',PREF_GRAVA='garagemCamGravar',PREF_TAM='garagemCamTam',TRECHO=180000,GUARDAR=6,L=960,A=540,FPS=20,BANCO='GaragemVideos';
 const $=s=>document.querySelector(s);
 const aviso=t=>window.GFTrajeto?.aviso?.(t);
 const ligada=()=>localStorage.getItem(PREF)==='1';
+const grava=()=>localStorage.getItem(PREF_GRAVA)==='1';
+// tamanho da imagem na tela: 1 = 5% maior que a da 4.63.0; ajustável em "Mover botões" (de 50% a 300%)
+const tamanho=()=>{const n=Number(localStorage.getItem(PREF_TAM));return Number.isFinite(n)&&n>=.5&&n<=3?n:1};
+function poeTamanho(){const q=$('#camVista');if(q)q.style.setProperty('--cam-k',tamanho())}
 let cam=null,abrindo=false; // cam: {tras,frente,tela,rec,desenho,troca}
 
 const video=s=>{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=s;v.play().catch(()=>{});return v};
@@ -61,40 +66,61 @@ function trecho(){ // um arquivo por trecho: nada se perde se o app fechar no me
   rec.start(1000);cam.rec=rec;
 }
 
-async function gravar(){
+async function ligar(){
   if(cam||abrindo||document.hidden)return;abrindo=true;
   try{
     const v=await abrir();
-    if(!querGravar()){soltar(v.tras);soltar(v.frente);return}
-    const tela=document.createElement('canvas');tela.width=L;tela.height=A;
-    cam={...v,tela};desenhar();cam.desenho=setInterval(desenhar,1000/FPS);trecho();
-    cam.troca=setInterval(()=>{const velho=cam.rec;trecho();velho.stop()},TRECHO);
-    selo(v.frente?'GRAVANDO · 2 câmeras':'GRAVANDO');vista(v);
-    if(!v.frente)aviso('Este celular não abre as duas câmeras juntas: gravando só a traseira.');
+    if(!querCamera()){soltar(v.tras);soltar(v.frente);return}
+    cam={...v,tela:null,rec:null,desenho:0,troca:0};vista(v);
+    if(!v.frente&&grava())aviso('Este celular não abre as duas câmeras juntas: gravando só a traseira.');
+    regrava();
   }catch(e){
     aviso(e?.name==='NotAllowedError'?'Câmera sem permissão. Libere a câmera para este site nas configurações do Chrome.':'Não consegui abrir a câmera.');marcar(false);
   }finally{abrindo=false}
 }
+// grava só com a chave Gravar ligada; ligar ou desligar durante o trajeto não fecha a câmera
+function regrava(){
+  if(!cam)return;
+  if(grava()&&!cam.rec){
+    const tela=document.createElement('canvas');tela.width=L;tela.height=A;cam.tela=tela;desenhar();cam.desenho=setInterval(desenhar,1000/FPS);trecho();
+    cam.troca=setInterval(()=>{const velho=cam.rec;trecho();velho.stop()},TRECHO);
+    selo(cam.frente?'GRAVANDO · 2 câmeras':'GRAVANDO');
+  }else if(!grava()&&cam.rec){
+    clearInterval(cam.desenho);clearInterval(cam.troca);if(cam.rec.state!=='inactive')cam.rec.stop();cam.rec=null;cam.tela=null;selo('');
+  }
+}
 function parar(){
   if(!cam)return;clearInterval(cam.desenho);clearInterval(cam.troca);
-  if(cam.rec.state!=='inactive')cam.rec.stop();
+  if(cam.rec&&cam.rec.state!=='inactive')cam.rec.stop();
   soltar(cam.tras);soltar(cam.frente);cam=null;selo('');vista(null);
 }
 
-function vista(v){ // imagem ao vivo no canto, enquanto grava
+function vista(v){ // imagem ao vivo no canto, durante o trajeto (dentro do desenho do cronômetro: gira junto e entra em "Mover botões")
   $('#camVista')?.remove();if(!v)return;const q=document.createElement('div');q.id='camVista';q.append(v.tras);if(v.frente)q.append(v.frente);
-  $('#timeAttack').appendChild(q);for(const x of q.children)x.play().catch(()=>{});
+  ($('#taStage')||$('#timeAttack')).appendChild(q);poeTamanho();for(const x of q.children)x.play().catch(()=>{});window.GFShow?.aplicar?.();
 }
+// em "Mover botões", com o carro parado, um quadro no lugar da imagem para posicionar e ajustar o tamanho
+function molde(on){
+  const q=$('#camVista');
+  if(!on){if(q&&q.classList.contains('cam-molde'))q.remove();return}
+  if(q)return;const d=document.createElement('div');d.id='camVista';d.className='cam-molde';
+  d.innerHTML='<div class="cam-q">📹 Câmera</div>'+(localStorage.getItem('garagemCamDuas')==='0'?'':'<div class="cam-q cam-q2">🙂</div>');
+  ($('#taStage')||$('#timeAttack')).appendChild(d);poeTamanho();window.GFShow?.aplicar?.();
+}
+function muda(passo){const n=Math.round(Math.max(.5,Math.min(3,tamanho()+passo))*100)/100;localStorage.setItem(PREF_TAM,String(n));poeTamanho();return n}
+function padrao(){localStorage.removeItem(PREF_TAM);poeTamanho()}
 function selo(t){let s=$('#camSelo');if(!t){s?.remove();return}if(!s){s=document.createElement('div');s.id='camSelo';$('#timeAttack').appendChild(s)}s.textContent=t}
-const querGravar=()=>{const r=$('#timeAttack');return ligada()&&!r.hidden&&r.dataset.state==='running'};
-const conferir=()=>{if(querGravar()&&!document.hidden)gravar();else parar()};
+const querCamera=()=>{const r=$('#timeAttack');return ligada()&&!r.hidden&&r.dataset.state==='running'};
+const conferir=()=>{if(querCamera()&&!document.hidden)ligar();else parar()};
+function marcarGrava(on){localStorage.setItem(PREF_GRAVA,on?'1':'0');const b=$('#camGravar');if(b){b.setAttribute('aria-checked',on?'true':'false');b.classList.toggle('on',on);b.hidden=!ligada()}}
 
-function marcar(on){localStorage.setItem(PREF,on?'1':'0');const b=$('#camToggle');if(b){b.setAttribute('aria-checked',on?'true':'false');b.classList.toggle('on',on)}}
+function marcar(on){localStorage.setItem(PREF,on?'1':'0');const b=$('#camToggle');if(b){b.setAttribute('aria-checked',on?'true':'false');b.classList.toggle('on',on)}const g=$('#camGravar');if(g)g.hidden=!on}
 // ao ligar (parado), mostra por alguns segundos o que as câmeras veem: serve para pedir a permissão e ajustar o suporte
 async function mirar(){
   try{
     const v=await abrir(),q=document.createElement('div');q.id='camMira';q.append(v.tras);if(v.frente)q.append(v.frente);
-    const p=document.createElement('p');p.textContent=v.frente?'As duas câmeras funcionam. A gravação começa junto com o trajeto.':'Este celular abre uma câmera por vez: será gravada a traseira.';q.append(p);
+    localStorage.setItem('garagemCamDuas',v.frente?'1':'0');
+    const p=document.createElement('p');p.textContent=(v.frente?'As duas câmeras funcionam.':'Este celular abre uma câmera por vez: fica só a traseira.')+(grava()?' A gravação começa junto com o trajeto.':' A imagem aparece na tela durante o trajeto, sem gravar.');q.append(p);
     $('#timeAttack').appendChild(q);
     const fim=()=>{clearTimeout(t);q.remove();soltar(v.tras);soltar(v.frente);conferir()},t=setTimeout(fim,7000);q.onclick=fim;
   }catch(e){marcar(false);aviso('Não consegui abrir a câmera. Confira a permissão de câmera deste site.')}
@@ -120,11 +146,16 @@ document.addEventListener('DOMContentLoaded',()=>{
     const v=$('#camListaBtn');v.hidden=true;v.addEventListener('click',lista);
     tx('readonly',s=>s.count()).then(n=>{v.hidden=!n}).catch(()=>{});return;
   }
-  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){b.hidden=true;$('#camListaBtn').hidden=true;return}
-  marcar(ligada());
-  b.addEventListener('click',()=>{const on=!ligada();marcar(on);if(!on)parar();else if(root.dataset.state==='running')gravar();else mirar()});
+  if(!navigator.mediaDevices?.getUserMedia){b.hidden=true;$('#camListaBtn').hidden=true;return}
+  // chave Gravar, logo depois da Câmera (desligada por padrão)
+  const g=document.createElement('button');g.type='button';g.className='ta-switch';g.id='camGravar';g.setAttribute('role','switch');g.innerHTML='<span>⏺ Gravar</span><i class="knob" aria-hidden="true"></i>';b.after(g);
+  if(!window.MediaRecorder){g.remove();localStorage.setItem(PREF_GRAVA,'0')}
+  marcar(ligada());marcarGrava(grava());
+  b.addEventListener('click',()=>{const on=!ligada();marcar(on);if(!on)parar();else if(root.dataset.state==='running')ligar();else mirar()});
+  g.addEventListener('click',()=>{marcarGrava(!grava());regrava()});
   $('#camListaBtn').addEventListener('click',lista);
   new MutationObserver(conferir).observe(root,{attributes:true,attributeFilter:['data-state','hidden']});
   document.addEventListener('visibilitychange',conferir);
 });
+window.GFCam={molde,muda,padrao,tamanho};
 })();

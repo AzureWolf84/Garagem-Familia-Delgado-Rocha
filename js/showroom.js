@@ -92,7 +92,7 @@ document.addEventListener('click',e=>{
 });
 
 // ---------- posição dos botões do cronômetro ----------
-const MOVEIS=['.ta-actions','.ta-zoom','#taRecenter','#ta3dBtn','#taTexBtn','#taCompass','#taGauge','#taTime','#taRadarMark','#taClose','#taRotate'];
+const MOVEIS=['.ta-actions','.ta-zoom','#taRecenter','#ta3dBtn','#taTexBtn','#taCompass','#taGauge','#taTime','#taRadarMark','#taClose','#taRotate','#camVista']; // 4.64.0: a imagem da câmera também se move
 const POS='garagemBotoes';
 const lerPos=()=>{try{const p=JSON.parse(localStorage.getItem(POS));return p&&typeof p==='object'?p:{}}catch(e){return {}}};
 const palco=()=>document.querySelector('.ta-stage');
@@ -122,16 +122,19 @@ let vigia=0;
 function editar(liga){
   const s=palco();if(liga===editando)return;editando=liga;arrasto=null;
   s.classList.toggle('gs-editando',liga);s.querySelector('.gs-edicao')?.remove();
+  window.GFCam?.molde?.(liga); // quadro da câmera para posicionar e ajustar o tamanho
   // os ouvintes só existem durante a edição: fora dela não atrasam a rolagem nem seguram toques
   for(const t of EVENTOS)window[liga?'addEventListener':'removeEventListener'](t,segura,{capture:true,passive:false});
   clearInterval(vigia);
   if(!liga)return;
   vigia=setInterval(()=>{if($('#timeAttack').hidden)editar(false)},300); // fechou o cronômetro: acaba a edição
   const d=document.createElement('div');d.className='gs-edicao';
-  d.innerHTML='<span>Arraste os botões para onde quiser</span><button type="button" class="btn small primary">Pronto</button><button type="button" class="btn small">Padrão</button>';
-  const [ok,padrao]=d.querySelectorAll('button');
+  d.innerHTML='<span>Arraste os botões para onde quiser</span>'+(window.GFCam?'<span class="gs-cam">Câmera <button type="button" class="btn small" data-cam="-" aria-label="Diminuir a imagem da câmera">−</button><b></b><button type="button" class="btn small" data-cam="+" aria-label="Aumentar a imagem da câmera">+</button></span>':'')+'<button type="button" class="btn small primary">Pronto</button><button type="button" class="btn small">Padrão</button>';
+  const [ok,padrao]=d.querySelectorAll('button:not([data-cam])');
+  const pct=()=>{const b=d.querySelector('.gs-cam b');if(b)b.textContent=Math.round(window.GFCam.tamanho()*100)+'%'};
+  d.querySelectorAll('[data-cam]').forEach(b=>b.addEventListener('click',()=>{window.GFCam.muda(b.dataset.cam==='+'?.1:-.1);pct()}));pct();
   ok.addEventListener('click',()=>editar(false));
-  padrao.addEventListener('click',()=>{const t=lerPos();delete t[leiaute()];localStorage.setItem(POS,JSON.stringify(t));aplicar()});
+  padrao.addEventListener('click',()=>{const t=lerPos();delete t[leiaute()];localStorage.setItem(POS,JSON.stringify(t));window.GFCam?.padrao?.();pct();aplicar()});
   s.appendChild(d);
 }
 
