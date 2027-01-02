@@ -252,3 +252,10 @@ body>.chave-tela,body>.chave-toast{position:fixed;z-index:400}
     radial-gradient(1.6px 1.6px at 40px 70px,rgba(255,255,255,.9),transparent),radial-gradient(1px 1px at 170px 120px,#fff,transparent),radial-gradient(.8px .8px at 240px 40px,#fff,transparent);
   background-size:260px 150px,260px 150px,260px 150px,260px 150px,260px 150px,260px 150px,410px 230px,410px 230px,410px 230px;
   -webkit-mask-image:linear-gradient(#000 45%,transparent);mask-image:linear-gradient(#000 45%,transparent)}
+/* 4.66.3: luzes do Neon bem mais evidentes (como na arte): lanterna em barra vermelha contínua com brilho, faróis branco-azulados e carroceria refletindo a cidade */
+.ta-3d.neon .vol .lanterna.l{left:9%;width:82%;height:7%;border-radius:40%;background:linear-gradient(90deg,#ff5a7a,#ff1f4f 20%,#ff1f4f 80%,#ff5a7a);box-shadow:0 0 6px 3px #ff2a5a,0 0 16px 7px rgba(255,40,120,.85),0 0 34px 14px rgba(255,40,190,.45)}
+.ta-3d.neon .vol .lanterna.r{display:none}
+.ta-3d.neon .vol .farol{background:radial-gradient(circle,#fff 35%,#d6f0ff 60%,rgba(160,215,255,0) 74%);box-shadow:0 0 8px 4px rgba(200,235,255,.95),0 0 20px 8px rgba(120,200,255,.55)}
+.ta-3d.neon .vol .reflexo{display:block;opacity:calc(.35 + var(--luz,0)*.65);background:radial-gradient(circle at var(--lx,50%) var(--ly,30%),rgba(235,245,255,.9),rgba(130,200,255,.55) 24%,rgba(210,80,255,.3) 50%,rgba(210,80,255,0) 72%)}
+.ta-3d.neon .m3 .tf~.vol .lanterna.l{box-shadow:0 0 5px 2px #ff2a5a,0 0 12px 5px rgba(255,40,120,.6)}
+.ta-3d.neon .m3 .tf~.vol .farol{box-shadow:0 0 6px 3px rgba(200,235,255,.8)}
