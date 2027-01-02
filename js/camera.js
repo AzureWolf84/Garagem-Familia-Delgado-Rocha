@@ -110,7 +110,7 @@ function molde(on){
 function muda(passo){const n=Math.round(Math.max(.5,Math.min(3,tamanho()+passo))*100)/100;localStorage.setItem(PREF_TAM,String(n));poeTamanho();return n}
 function padrao(){localStorage.removeItem(PREF_TAM);poeTamanho()}
 function selo(t){let s=$('#camSelo');if(!t){s?.remove();return}if(!s){s=document.createElement('div');s.id='camSelo';$('#timeAttack').appendChild(s)}s.textContent=t}
-const querCamera=()=>{const r=$('#timeAttack');return ligada()&&!r.hidden&&r.dataset.state==='running'};
+const querCamera=()=>{const r=$('#timeAttack');return ligada()&&!r.hidden&&r.dataset.state==='running'&&!r.dataset.previa}; // 4.64.1: a prévia de "Mover botões" não liga a câmera
 const conferir=()=>{if(querCamera()&&!document.hidden)ligar();else parar()};
 function marcarGrava(on){localStorage.setItem(PREF_GRAVA,on?'1':'0');const b=$('#camGravar');if(b){b.setAttribute('aria-checked',on?'true':'false');b.classList.toggle('on',on);b.hidden=!ligada()}}
 
@@ -151,7 +151,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   const g=document.createElement('button');g.type='button';g.className='ta-switch';g.id='camGravar';g.setAttribute('role','switch');g.innerHTML='<span>⏺ Gravar</span><i class="knob" aria-hidden="true"></i>';b.after(g);
   if(!window.MediaRecorder){g.remove();localStorage.setItem(PREF_GRAVA,'0')}
   marcar(ligada());marcarGrava(grava());
-  b.addEventListener('click',()=>{const on=!ligada();marcar(on);if(!on)parar();else if(root.dataset.state==='running')ligar();else mirar()});
+  b.addEventListener('click',()=>{const on=!ligada();marcar(on);if(!on)parar();else if(root.dataset.state==='running'&&!root.dataset.previa)ligar();else mirar()});
   g.addEventListener('click',()=>{marcarGrava(!grava());regrava()});
   $('#camListaBtn').addEventListener('click',lista);
   new MutationObserver(conferir).observe(root,{attributes:true,attributeFilter:['data-state','hidden']});

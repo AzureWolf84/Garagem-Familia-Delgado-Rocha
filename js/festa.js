@@ -16,7 +16,7 @@ const TRENO='<svg xmlns="http://www.w3.org/2000/svg" width="220" height="60" vie
 const treno=new Image();let voo=null,espera=3;
 let cena=null,cv=null,ctx=null,raf=0,antes=0,parts=[],fogos=0,W=0,H=0,atual;
 const calmo=matchMedia('(prefers-reduced-motion: reduce)');
-const emCorrida=()=>document.querySelector('#timeAttack[data-state="running"]:not([hidden])');
+const emCorrida=()=>document.querySelector('#timeAttack[data-state="running"]:not([hidden]):not([data-previa])');
 const rnd=(a,b)=>a+Math.random()*(b-a),CORES=['#ffd23f','#ff5fa8','#38d6ff','#7dffb2','#fff'];
 function semear(){
   parts=[];const f=atual;W=cv.width=innerWidth;H=cv.height=innerHeight;

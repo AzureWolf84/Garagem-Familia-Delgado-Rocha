@@ -92,11 +92,13 @@ document.addEventListener('click',e=>{
 });
 
 // ---------- posição dos botões do cronômetro ----------
-const MOVEIS=['.ta-actions','.ta-zoom','#taRecenter','#ta3dBtn','#taTexBtn','#taCompass','#taGauge','#taTime','#taRadarMark','#taClose','#taRotate','#camVista']; // 4.64.0: a imagem da câmera também se move
+const MOVEIS=['.ta-actions','.ta-zoom','#taRecenter','#ta3dBtn','#taTexBtn','#taCompass','#taGauge','#taTime','#taRadarMark','#taClose','#taRotate','#camVista','.ta-plate','.ta-music']; // 4.64.0: a imagem da câmera também se move
 const POS='garagemBotoes';
 const lerPos=()=>{try{const p=JSON.parse(localStorage.getItem(POS));return p&&typeof p==='object'?p:{}}catch(e){return {}}};
 const palco=()=>document.querySelector('.ta-stage');
-const leiaute=()=>palco().classList.contains('ta-land')?'h':'v';
+// 4.64.1: a tela da corrida tem posições próprias (hc/vc), separadas das do menu (h/v)
+const naCorrida=()=>document.querySelector('#timeAttack')?.dataset.state==='running';
+const leiaute=()=>(palco().classList.contains('ta-land')?'h':'v')+(naCorrida()?'c':'');
 let editando=false,arrasto=null;
 function aplicar(){
   const s=palco();if(!s||!s.offsetWidth)return;const p=lerPos()[leiaute()]||{};
@@ -119,23 +121,41 @@ function segura(e){
 }
 const EVENTOS=['pointerdown','pointermove','pointerup','pointercancel','click','touchstart','mousedown','dblclick'];
 let vigia=0;
+// prévia da tela da corrida com o carro parado: o desenho é o da corrida, mas nada do trajeto começa
+let previa=null;
+function prevCorrida(liga){
+  const r=$('#timeAttack');if(!r)return;
+  if(liga&&!previa){
+    previa={start:$('#taStart')?.hidden,stop:$('#taStop')?.hidden,opts:$('#taOptions')?.hidden};
+    r.dataset.previa='1';r.dataset.state='running';
+    if($('#taStart'))$('#taStart').hidden=true;if($('#taStop'))$('#taStop').hidden=false;if($('#taOptions'))$('#taOptions').hidden=true;
+  }else if(!liga&&previa){
+    delete r.dataset.previa;r.dataset.state=ta.state;
+    if(ta.state==='idle'){if($('#taStart'))$('#taStart').hidden=previa.start;if($('#taStop'))$('#taStop').hidden=previa.stop;if($('#taOptions'))$('#taOptions').hidden=previa.opts}
+    previa=null;
+  }
+  window.GFCam?.molde?.(!!previa); // o quadro da câmera só existe na corrida
+  aplicar();
+}
 function editar(liga){
   const s=palco();if(liga===editando)return;editando=liga;arrasto=null;
   s.classList.toggle('gs-editando',liga);s.querySelector('.gs-edicao')?.remove();
-  window.GFCam?.molde?.(liga); // quadro da câmera para posicionar e ajustar o tamanho
+  if(!liga)prevCorrida(false);
   // os ouvintes só existem durante a edição: fora dela não atrasam a rolagem nem seguram toques
   for(const t of EVENTOS)window[liga?'addEventListener':'removeEventListener'](t,segura,{capture:true,passive:false});
   clearInterval(vigia);
   if(!liga)return;
-  vigia=setInterval(()=>{if($('#timeAttack').hidden)editar(false)},300); // fechou o cronômetro: acaba a edição
+  vigia=setInterval(()=>{if($('#timeAttack').hidden||ta.state!=='idle')editar(false)},300); // fechou o cronômetro ou largou: acaba a edição
   const d=document.createElement('div');d.className='gs-edicao';
-  d.innerHTML='<span>Arraste os botões para onde quiser</span>'+(window.GFCam?'<span class="gs-cam">Câmera <button type="button" class="btn small" data-cam="-" aria-label="Diminuir a imagem da câmera">−</button><b></b><button type="button" class="btn small" data-cam="+" aria-label="Aumentar a imagem da câmera">+</button></span>':'')+'<button type="button" class="btn small primary">Pronto</button><button type="button" class="btn small">Padrão</button>';
-  const [ok,padrao]=d.querySelectorAll('button:not([data-cam])');
+  d.innerHTML='<span class="gs-modo" role="group" aria-label="Qual tela"><button type="button" class="btn small" data-tela="menu" aria-pressed="false">Menu</button><button type="button" class="btn small" data-tela="corrida" aria-pressed="true">Corrida</button></span><span>Arraste os botões para onde quiser</span>'+(window.GFCam?'<span class="gs-cam">Câmera <button type="button" class="btn small" data-cam="-" aria-label="Diminuir a imagem da câmera">−</button><b></b><button type="button" class="btn small" data-cam="+" aria-label="Aumentar a imagem da câmera">+</button></span>':'')+'<button type="button" class="btn small primary" data-ed="ok">Pronto</button><button type="button" class="btn small" data-ed="padrao">Padrão</button>';
+  const ok=d.querySelector('[data-ed="ok"]'),padrao=d.querySelector('[data-ed="padrao"]');
+  const tela=t=>{prevCorrida(t==='corrida');d.querySelectorAll('[data-tela]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tela===t)));const c=d.querySelector('.gs-cam');if(c)c.hidden=t!=='corrida'};
+  d.querySelectorAll('[data-tela]').forEach(b=>b.addEventListener('click',()=>tela(b.dataset.tela)));
   const pct=()=>{const b=d.querySelector('.gs-cam b');if(b)b.textContent=Math.round(window.GFCam.tamanho()*100)+'%'};
   d.querySelectorAll('[data-cam]').forEach(b=>b.addEventListener('click',()=>{window.GFCam.muda(b.dataset.cam==='+'?.1:-.1);pct()}));pct();
   ok.addEventListener('click',()=>editar(false));
   padrao.addEventListener('click',()=>{const t=lerPos();delete t[leiaute()];localStorage.setItem(POS,JSON.stringify(t));window.GFCam?.padrao?.();pct();aplicar()});
-  s.appendChild(d);
+  s.appendChild(d);tela('corrida'); // abre na tela da corrida, a que mais precisa de ajuste
 }
 
 // ---------- retrospectiva do mês ----------
