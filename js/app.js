@@ -906,7 +906,7 @@ function view3dUi(){
   const r=$('#ta3dBtn');if(r){r.textContent=prox;r.setAttribute('aria-label',prox==='2D'?'Ver o mapa plano':prox==='Neon'?'Ver em Neon':'Ver em 3D');r.hidden=!ta.map}
 }
 // 3D → Neon → 2D → 3D
-function cycleView(){const v=viewPref(),falhou=v!=='2d'&&!V3.ctl&&Date.now()<V3.retryAt;setPref2('garagemTaView',falhou?v:v==='3d'?'neon':v==='neon'?'2d':'3d');V3.retryAt=0;view3dApply()}
+function cycleView(){const v=viewPref(),falhou=v!=='2d'&&!V3.ctl&&Date.now()<V3.retryAt;setPref2('garagemTaView',falhou?v:v==='3d'?'neon':v==='neon'?'2d':'3d');V3.retryAt=0;view3dApply();if(thTrocou()&&!document.hidden)thMenu()} // troca a música do menu na hora (Neon tem a dela)
 // dia e noite: automático pela posição do sol, ou fixo pela escolha. À noite o mapa escurece e os carros acendem os faróis
 const LIGHTS=[['auto','Auto'],['day','Dia'],['night','Noite']];
 const lightPref=()=>{let v;try{v=localStorage.getItem('garagemTaLight')}catch(e){}return LIGHTS.some(x=>x[0]===v)?v:'auto'};
@@ -3336,12 +3336,13 @@ async function voiceFile(n,seq){
   const a=new Audio(`audio/${n}.mp3`);VO.stop=()=>{a.onended=null;a.pause()};a.onended=()=>voiceEnd(seq);VO.until=Date.now()+11000;setTimeout(()=>voiceEnd(seq),11000);await a.play();
 }
 // --- músicas do app: na espera da largada, sorteadas (de dia umas, de noite outras, sem repetir a anterior); uma na chegada ---
-const THEMES={dia:['audio/tema-menu.mp3','audio/tema-menu-2.mp3'],noite:['audio/tema-noite-1.mp3','audio/tema-noite-2.mp3'],chefe:'audio/tema-chefe.mp3',madrugada:['audio/tema-madrugada.mp3'],fim:'audio/tema-fim.mp3',perfeito:'audio/tema-perfect.mp3',natalDia:['audio/tema-natal-dia.mp3'],natalNoite:['audio/tema-natal-noite.mp3'],anonovoDia:['audio/tema-anonovo-dia.mp3'],anonovoNoite:['audio/tema-anonovo-noite.mp3']},TH_VOL=.7,TH_DUCK=.08;
+const THEMES={dia:['audio/tema-menu.mp3','audio/tema-menu-2.mp3'],noite:['audio/tema-noite-1.mp3','audio/tema-noite-2.mp3'],chefe:'audio/tema-chefe.mp3',madrugada:['audio/tema-madrugada.mp3'],fim:'audio/tema-fim.mp3',perfeito:'audio/tema-perfect.mp3',natalDia:['audio/tema-natal-dia.mp3'],neon:['audio/tema-neon.mp3'],natalNoite:['audio/tema-natal-noite.mp3'],anonovoDia:['audio/tema-anonovo-dia.mp3'],anonovoNoite:['audio/tema-anonovo-noite.mp3']},TH_VOL=.7,TH_DUCK=.08;
 const TH={audio:null,name:null,duck:false,faixa:''};
 // das 22:00 às 05:30 (hora do aparelho) toca a música da madrugada; fora disso, o mesmo dia e noite do mapa (automático pelo sol, ou o que foi escolhido em Mapa)
 const madrugada=(d=new Date())=>{const m=d.getHours()*60+d.getMinutes();return m>=1320||m<330};
 // Natal e Ano Novo (js/festa.js) têm música própria: a da noite das 22:00 às 05:30, a do dia no resto
-const thLista=()=>{const f=window.GFFesta?.qual();return THEMES[f?f+(madrugada()?'Noite':'Dia'):madrugada()?'madrugada':nightNow()?'noite':'dia']};
+// 4.66.1: com o mapa Neon escolhido, o menu toca a música própria dele (Neon Velocity), no lugar das outras e das de festa
+const thLista=()=>{if(viewPref()==='neon')return THEMES.neon;const f=window.GFFesta?.qual();return THEMES[f?f+(madrugada()?'Noite':'Dia'):madrugada()?'madrugada':nightNow()?'noite':'dia']};
 function thMenu(){const l=thLista(),outras=l.filter(x=>x!==TH.faixa);const de=outras.length?outras:l;TH.faixa=de[Math.random()*de.length|0];TH.audio.src=TH.faixa;TH.audio.play().catch(()=>{})}
 const thTrocou=()=>TH.name==='menu'&&!thLista().includes(TH.faixa); // anoiteceu ou amanheceu com o app parado
 function themeStop(){if(TH.audio){TH.audio.pause();TH.audio.removeAttribute('src');TH.audio.load()}TH.name=null}
