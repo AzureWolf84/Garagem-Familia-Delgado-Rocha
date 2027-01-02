@@ -824,7 +824,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
       }else if(p.lat!==r.alvo[0]||p.lng!==r.alvo[1]){
         // leitura nova: parte de onde o carro está desenhado e chega lá no tempo que as leituras levam para vir
         const q=r.mk.getLngLat(),salto=Math.hypot((p.lat-q.lat)*M_LAT,(p.lng-q.lng)*mLon(p.lat))>150;
-        r.de=salto?[p.lat,p.lng]:[q.lat,q.lng];r.dur=continuo?0:Math.max(100,Math.min(1200,now-r.em)); // no replay a posição chega a cada quadro: vai direto, sem atrasor.t0=r.em=now;r.alvo=[p.lat,p.lng];
+        r.de=salto?[p.lat,p.lng]:[q.lat,q.lng];r.dur=continuo?0:Math.max(100,Math.min(1200,now-r.em));r.t0=r.em=now;r.alvo=[p.lat,p.lng]; // no replay a posição chega a cada quadro: vai direto, sem atraso
       }
       if(r.t0){const k=r.dur?Math.min(1,(now-r.t0)/r.dur):1;r.pos=[r.de[1]+(r.alvo[1]-r.de[1])*k,r.de[0]+(r.alvo[0]-r.de[0])*k];if(!r.vol)r.mk.setLngLat(r.pos);andou=true;if(k>=1)r.t0=0}
       if(r.vol){ // carros: desenhados sempre sobre o asfalto, corrigindo aos poucos para não pular
