@@ -207,3 +207,42 @@ body>.chave-tela,body>.chave-toast{position:fixed;z-index:400}
 @keyframes compraEntra{from{scale:.2;rotate:-25deg;opacity:0}}
 @media (prefers-reduced-motion:reduce){.compra-carro,.confete i{animation:none!important}.confete{display:none}}
 .compra-tela{overflow:hidden}
+/* 4.65.0: vista Neon (artes do Azure Drive 3D) */
+.ta-3d.neon .vol .farol,.ta-3d.neon .vol .lanterna,.ta-3d.neon .vol .facho{display:block}
+.ta-3d.neon .vol .facho{background:linear-gradient(to top,rgba(150,225,255,.85),rgba(120,200,255,.35) 45%,rgba(120,200,255,0) 92%)}
+.ta-3d.neon .vol .lanterna{opacity:1;height:6%;background:#ff2a4a;box-shadow:0 0 8px 3px #ff2a4a,0 0 18px 6px rgba(255,40,90,.6)}
+.ta-3d.neon .vol.eu::after{content:"";position:absolute;left:8%;right:8%;top:96%;height:340%;border-radius:40% 40% 0 0;pointer-events:none;
+  background:linear-gradient(to bottom,rgba(255,40,190,.85),rgba(190,40,255,.45) 45%,rgba(120,40,255,0));filter:blur(4px);transform:translateZ(.4px)}
+.neon-pino{width:30px;height:40px;pointer-events:none;filter:drop-shadow(0 0 6px #22e6ff)}
+.neon-pino::before{content:"";position:absolute;inset:0 0 10px;border-radius:50% 50% 50% 0;transform:rotate(-45deg) scale(.78);background:radial-gradient(circle at 50% 45%,#b8fdff,#22e6ff 55%,#0aa6d6);box-shadow:0 0 10px 2px rgba(34,230,255,.8)}
+.neon-pino::after{content:"";position:absolute;left:50%;bottom:0;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#aefcff;box-shadow:0 0 8px 3px #22e6ff}
+.neon-pino i{position:absolute;left:0;right:0;top:5px;text-align:center;color:#05334a;font:900 15px/1 system-ui,sans-serif;font-style:normal}
+.neon-hud{position:absolute;inset:0;z-index:2;pointer-events:none;color:#e8f4ff;font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+.neon-hud .nh-topo{position:absolute;left:18%;right:18%;top:11%;display:flex;justify-content:center;gap:18px;padding-bottom:6px;border-bottom:1.5px solid rgba(220,235,255,.55);font:700 clamp(12px,2.2vmin,17px)/1.2 system-ui,sans-serif;letter-spacing:.02em;text-shadow:0 0 6px rgba(120,200,255,.6)}
+.neon-hud .nh-topo span{display:inline-flex;align-items:center;gap:5px}
+.neon-hud .nh-topo svg{width:1.1em;height:1.1em;fill:none;stroke:#e8f4ff;stroke-width:2;stroke-linecap:round}
+.neon-hud .nh-topo [hidden]{display:none}
+.neon-hud .nh-bussola{position:absolute;left:4%;top:20%;width:clamp(44px,9vmin,64px);aspect-ratio:1;border-radius:50%;border:2.5px solid #22e6ff;display:grid;place-items:center;background:rgba(10,30,70,.35);box-shadow:0 0 10px rgba(34,230,255,.7),inset 0 0 8px rgba(34,230,255,.45)}
+.neon-hud .nh-bussola::before,.neon-hud .nh-bussola::after{content:"";position:absolute;background:#22e6ff;box-shadow:0 0 4px #22e6ff}
+.neon-hud .nh-bussola::before{left:50%;top:-16%;width:2.5px;height:132%;margin-left:-1.25px;clip-path:polygon(0 0,100% 0,100% 14%,0 14%,0 86%,100% 86%,100% 100%,0 100%)}
+.neon-hud .nh-bussola::after{top:50%;left:-16%;height:2.5px;width:132%;margin-top:-1.25px;clip-path:polygon(0 0,14% 0,14% 100%,0 100%,0 0,86% 0,100% 0,100% 100%,86% 100%)}
+.neon-hud .nh-n{font:900 clamp(16px,3.4vmin,24px)/1 system-ui,sans-serif;font-style:normal;color:#fff;text-shadow:0 0 6px #22e6ff}
+.neon-hud .nh-manobra{position:absolute;right:3%;top:18%;display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:16px;background:rgba(120,150,220,.2);border:1.5px solid rgba(200,225,255,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.neon-hud .nh-manobra[hidden]{display:none}
+.neon-hud .nh-seta{width:clamp(28px,6vmin,40px);height:clamp(28px,6vmin,40px);fill:#22e6ff;filter:drop-shadow(0 0 4px #22e6ff)}
+.neon-hud .nh-seta text{fill:#05334a}
+.neon-hud .nh-manobra b{display:block;font:800 clamp(16px,3.6vmin,26px)/1 system-ui,sans-serif}
+.neon-hud .nh-manobra small{display:block;max-width:34vmin;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:clamp(10px,1.9vmin,13px);color:#b9d4ff}
+.neon-hud .nh-arco{position:absolute;top:50%;width:clamp(120px,27vmin,210px);aspect-ratio:1;transform:translateY(-45%);display:grid;place-items:center}
+.neon-hud .nh-arco.esq{left:-4%}.neon-hud .nh-arco.dir{right:-4%}
+.neon-hud .nh-arco svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.neon-hud .nh-arco circle{fill:none;transform-origin:50% 50%;stroke-linecap:round}
+.neon-hud .nh-base{stroke:rgba(80,120,220,.28);stroke-width:7}
+.neon-hud .nh-valor{stroke-width:7}
+.neon-hud .nh-brilho{stroke-width:13;opacity:.35;filter:blur(3px)}
+.neon-hud .nh-arco b{position:relative;font:900 clamp(22px,5.4vmin,40px)/1 system-ui,sans-serif;text-shadow:0 0 10px rgba(160,220,255,.85)}
+.neon-hud .nh-arco.esq b{margin-left:-22%}.neon-hud .nh-arco.dir b{margin-right:-22%}
+.neon-hud .nh-arco small{position:absolute;top:60%;font-size:clamp(9px,1.7vmin,12px);color:#9fc0ff}
+.neon-hud .nh-arco.esq small{left:26%}.neon-hud .nh-arco.dir small{right:22%}
+.neon-hud.acima .nh-arco.esq b{color:#ff5a7a;text-shadow:0 0 10px #ff2a4a}
+[data-neon] #taCompass{display:none}

@@ -12,6 +12,10 @@ const PAL={
  night:{bg:'#0a1020',land:'#0d1428',grass:'#0f2a25',wood:'#0c231f',sand:'#2a2618',water:'#06224a',waterLine:'#1a5aa8',school:'#171a33',hosp:'#24162b',
   bld:'#182545',bldTop:'#22335c',bldLine:'#3d5a99',shadow:'rgba(0,0,0,.55)',rail:'#46507a',path:'#2c3a5c',
   casing:'#04070f',motor:'#ff5fa8',primary:'#ffb02e',secondary:'#38d6ff',minor:'#3a4f7d',mark:'#dfe9ff',text:'#e8f2ff',halo:'#060b18',place:'#ffffff',waterText:'#6fb4ff'}};
+// 4.65.0: Neon (artes do Azure Drive 3D): cidade azul-escura em blocos, ruas apagadas com borda ciano fraca, céu roxo no horizonte
+const NEON={bg:'#070c22',land:'#0b1230',grass:'#0c1a33',wood:'#0b1830',sand:'#141a38',water:'#081a4a',waterLine:'#1f6fe0',school:'#0d1434',hosp:'#0d1434',
+  bld:'#161e44',bldTop:'#222c60',bldLine:'#3a4fa0',shadow:'rgba(0,0,0,.6)',rail:'#2a3570',path:'#1a2452',
+  casing:'#1d5fd6',motor:'#1a2350',primary:'#1a2350',secondary:'#18204a',minor:'#151c42',mark:'#6fb8ff',text:'#8fb4ff',halo:'#050a1c',place:'#b9d4ff',waterText:'#4f8fff'};
 // Natal (neve, vias vermelhas e verdes) e Ano Novo (noite de festa, vias douradas)
 const FESTA={
  natal:{day:{bg:'#f4f8fb',land:'#e9f0f6',grass:'#cfe8d8',wood:'#3f9d68',water:'#9fd4f5',waterLine:'#5fb0e0',bld:'#f0d9d9',bldTop:'#ffffff',bldLine:'#c8102e',casing:'#8f1023',motor:'#c8102e',primary:'#e3354b',secondary:'#1f8a50',minor:'#ffffff',place:'#0b4a2c'},
@@ -37,8 +41,8 @@ function enfeite(nome){
 }
 const enfeitar=m=>m.on('styleimagemissing',e=>{if(/^festa-/.test(e.id)&&!m.hasImage(e.id))m.addImage(e.id,enfeite(e.id),{pixelRatio:1.5})});
 const zw=(...s)=>['interpolate',['exponential',1.5],['zoom'],...s];
-function style(night,d3){
-  const f=window.GFFesta?.qual(),n=night?'night':'day',c={...PAL[n],...(f?FESTA[f][n]:null)},v='v';
+function style(night,d3,neon){
+  const f=neon?null:window.GFFesta?.qual(),n=night||neon?'night':'day',c=neon?{...NEON}:{...PAL[n],...(f?FESTA[f][n]:null)},v='v';
   const L=(id,type,sl,o={})=>({id,type,source:v,'source-layer':sl,...o});
   const cls=(...x)=>['match',['get','class'],x,true,false];
   const ln={'line-cap':'round','line-join':'round'};
@@ -63,7 +67,7 @@ function style(night,d3){
     L('caminho','line','transportation',{minzoom:15,filter:cls('path','track'),paint:{'line-color':c.path,'line-width':1.5,'line-dasharray':[2,2]}}),
     L('trilho','line','transportation',{filter:cls('rail','transit'),paint:{'line-color':c.rail,'line-width':2,'line-dasharray':[4,2]}})];
   for(const [id,k,,w] of roads)layers.push(L(`borda-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':c.casing,'line-width':wid(w,z=>z<12?.6:z<15?1.6:3.5)}}));
-  if(night)for(const [id,k,cor,w] of roads.slice(2))layers.push(L(`brilho-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':cor,'line-opacity':.45,'line-blur':zw(10,4,16,14),'line-width':wid(w,z=>z<12?2:10)}}));
+  if(night&&!neon)for(const [id,k,cor,w] of roads.slice(2))layers.push(L(`brilho-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':cor,'line-opacity':.45,'line-blur':zw(10,4,16,14),'line-width':wid(w,z=>z<12?2:10)}}));
   for(const [id,k,cor,w] of roads)layers.push(L(`via-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':cor,'line-width':zw(...w)}}));
   layers.push(L('faixa','line','transportation',{minzoom:16,filter:cls('motorway','trunk','primary','secondary'),paint:{'line-color':night?c.mark:c.casing,'line-opacity':.65,'line-width':1.4,'line-dasharray':[6,6]}}));
   const txt=(size,font='Noto Sans Regular')=>({'text-field':['coalesce',['get','name:pt'],['get','name']],'text-font':[font],'text-size':size});
@@ -79,7 +83,8 @@ function style(night,d3){
     const alt=['interpolate',['linear'],['zoom'],14,0,15,['*',1.25,['max',['coalesce',['get','render_height'],7],6]]];
     const primeiroNome=layers.findIndex(l=>l.type==='symbol');
     layers.splice(primeiroNome,0,L('predio3d','fill-extrusion','building',{minzoom:14,paint:{'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],7],0,c.bld,18,c.bldTop,60,night?'#3a5496':'#fffaf0'],'fill-extrusion-height':alt,'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':.93,'fill-extrusion-vertical-gradient':true}}));
-    out.sky=night?{'sky-color':'#050b22','horizon-color':'#3a2f7a','fog-color':'#0d1630','sky-horizon-blend':.6,'horizon-fog-blend':.6,'fog-ground-blend':.7}
+    if(neon)layers[layers.findIndex(l=>l.id==='predio3d')].paint['fill-extrusion-color']=['interpolate',['linear'],['coalesce',['get','render_height'],7],0,'#141b40',18,'#1e2858',60,'#2b3a80'];
+    out.sky=neon?{'sky-color':'#070d2e','horizon-color':'#6a4f96','fog-color':'#121a44','sky-horizon-blend':.75,'horizon-fog-blend':.55,'fog-ground-blend':.6}:night?{'sky-color':'#050b22','horizon-color':'#3a2f7a','fog-color':'#0d1630','sky-horizon-blend':.6,'horizon-fog-blend':.6,'fog-ground-blend':.7}
       :{'sky-color':'#5db8ff','horizon-color':'#dff2ff','fog-color':'#f2eee2','sky-horizon-blend':.6,'horizon-fog-blend':.5,'fog-ground-blend':.75};
   }
   if(f){const icones=f==='natal'?['festa-arvore','festa-presente','festa-boneco']:['festa-fogos','festa-taca','festa-balao'];
