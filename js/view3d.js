@@ -31,7 +31,7 @@ const porAltura=(prop,n)=>['step',['coalesce',['get',prop],7],`tx-${n}-0`,10,`tx
 // 0 casas, 1 prédios, 2 escritórios, 3 arranha-céus de vidro; duas versões de cada para a rua não ficar repetida
 function fachadaNeon(tipo,v){
   const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d',{willReadFrequently:true}),r=acaso(101+tipo*7+v*3);
-  const [base,col,lin,aceso]=[['#111938',3,2,.38],['#131b42',4,5,.5],['#161f4c',6,8,.62],['#15245c',8,10,.74]][tipo];
+  const [base,col,lin,aceso]=[['#15143a',3,2,.32],['#171844',4,5,.44],['#1a1b4e',6,8,.56],['#18205e',8,10,.7]][tipo]; // 4.66.3: blocos azul-arroxeados, luz mais suave
   x.fillStyle=base;x.fillRect(0,0,128,128);
   if(tipo===3){const g=x.createLinearGradient(0,0,128,0);g.addColorStop(0,'rgba(80,140,255,.16)');g.addColorStop(.5,'rgba(120,200,255,.05)');g.addColorStop(1,'rgba(80,140,255,.16)');x.fillStyle=g;x.fillRect(0,0,128,128)}
   const w=128/col,h=128/lin,mx=tipo===3?w*.08:w*.22,my=tipo===3?h*.14:h*.26;
@@ -705,11 +705,17 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
         g.globalAlpha=loja?.8*(+sc.style.getPropertyValue('--gja')||1):noite?.5:.28;g.fillStyle=gr;g.fillRect(c.x-px,c.y-px,px*2,px*2);g.restore()}
       const farol=!transito&&sc.classList.contains('gj-farol')&&sc.style.getPropertyValue('--farol');
       if((noite||farol)&&!feito&&farol!=='transparent'){
-        const forte=farol&&sc.classList.contains('gj-forte'),fim=transito?1.9:forte?4:2.9,forca=transito?.2:farol?.65:.4;
-        for(const l of [-.16,.16]){const a0=P(.45,l),a1=P(fim,l*3.4),gr=g.createLinearGradient(a0.x,a0.y,a1.x,a1.y);gr.addColorStop(0,farol?farol+'b0':`rgba(255,240,180,${forca})`);gr.addColorStop(1,farol?farol+'00':'rgba(255,240,180,0)');
+        // 4.66.3: no Neon os faróis jogam um cone branco-azulado forte e comprido (nos outros carros, proporcional)
+        const forte=farol&&sc.classList.contains('gj-forte'),fim=neon?(transito?2.8:forte?5.2:4.4):transito?1.9:forte?4:2.9,forca=neon?(transito?.42:.85):transito?.2:farol?.65:.4,fc=neon?'205,235,255':'255,240,180';
+        for(const l of [-.16,.16]){const a0=P(.45,l),a1=P(fim,l*3.4),gr=g.createLinearGradient(a0.x,a0.y,a1.x,a1.y);gr.addColorStop(0,farol?farol+'b0':`rgba(${fc},${forca})`);gr.addColorStop(1,farol?farol+'00':`rgba(${fc},0)`);
           poli([[.45,l-.07],[fim,l*3.4-.55],[fim+.18,l*3.4],[fim,l*3.4+.55],[.45,l+.07]],gr);halo(.48,l,.16,'255,250,215',.9)}
       }
-      if(noite||freio)for(const l of [-.17,.17])halo(-.5,l,freio?.42:.2,'255,40,30',freio?.95:.6);
+      if(neon){ // lanterna em barra vermelha contínua com brilho forte e o reflexo magenta espalhando pela pista atrás do carro
+        const k=transito?.6:1,fim=-.5-(transito?1.6:2.8),a0=P(-.5,0),a1=P(fim,0),gr=g.createLinearGradient(a0.x,a0.y,a1.x,a1.y);
+        gr.addColorStop(0,`rgba(255,40,170,${(.8*k).toFixed(2)})`);gr.addColorStop(.45,`rgba(215,40,255,${(.38*k).toFixed(2)})`);gr.addColorStop(1,'rgba(150,40,255,0)');
+        poli([[-.48,-.36],[fim,-.75],[fim-.2,0],[fim,.75],[-.48,.36]],gr);
+        for(const l of [-.2,0,.2])halo(-.5,l,freio?.5:.34,'255,45,90',(freio?1:.85)*k);
+      }else if(noite||freio)for(const l of [-.17,.17])halo(-.5,l,freio?.42:.2,'255,40,30',freio?.95:.6);
       for(const [lado,l] of [['turn-l',-.24],['turn-r',.24]])if(cls.contains(lado)){anima=true;if(pisca){halo(.42,l,.22,'255,176,0',.95);halo(-.46,l,.22,'255,176,0',.95)}}
       if(fogo){anima=true;const pos=window.GFCars.escapes(r.id?+r.id[1].slice(1):0)[0],meia=pos.length<2?.09:pos.length<3?.07:pos.length<4?.055:.04,c=.34*treme; // uma chama por escapamento
         for(const p of pos){const l=p*.22;poli([[-.5,l-meia],[-.5-c,l],[-.5,l+meia]],'rgba(255,110,20,.85)');poli([[-.5,l-meia/2],[-.5-c*.6,l],[-.5,l+meia/2]],'rgba(255,235,150,.95)')}halo(-.62,0,.36,'255,130,30',.45)}
@@ -724,7 +730,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,
     const desl=z=>['literal',[-(2**(z-14))*.9,(2**(z-14))*.7].map(v=>noite?-v:v)];
     m.addLayer({id:t,type:'fill',source:l.source,...(id==='predio3d'?{'source-layer':'building',minzoom:14}:{}),paint:{'fill-color':'#000','fill-opacity':noite?.38:.22,'fill-translate':['interpolate',['exponential',2],['zoom'],14,desl(14),20,desl(20)],'fill-translate-anchor':'map'}},predioIds()[0]);
   }
-  const luzDoCeu=()=>m.setLight(neon?{anchor:'map',position:[1.2,300,50],color:'#b8c4ff',intensity:.26}:noite?{anchor:'map',position:[1.4,300,40],color:'#9db2ff',intensity:.42}:{anchor:'map',position:[1.3,135,35],color:'#fff2dc',intensity:.5});
+  const luzDoCeu=()=>m.setLight(neon?{anchor:'map',position:[1.2,300,50],color:'#c4b6ff',intensity:.3}:noite?{anchor:'map',position:[1.4,300,40],color:'#9db2ff',intensity:.42}:{anchor:'map',position:[1.3,135,35],color:'#fff2dc',intensity:.5});
   let ruas=null,ruasNovas=true,ruasEm=0,ruasAqui=null; // índice das ruas para recuar os prédios, refeito só quando chegam blocos do mapa
   const crus=new Map(); // bloco -> prédios já ajustados e com quantas ruas foram conferidos
   const fcol=f=>({type:'FeatureCollection',features:f});
