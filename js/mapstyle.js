@@ -13,7 +13,8 @@ const PAL={
   bld:'#182545',bldTop:'#22335c',bldLine:'#3d5a99',shadow:'rgba(0,0,0,.55)',rail:'#46507a',path:'#2c3a5c',
   casing:'#04070f',motor:'#ff5fa8',primary:'#ffb02e',secondary:'#38d6ff',minor:'#3a4f7d',mark:'#dfe9ff',text:'#e8f2ff',halo:'#060b18',place:'#ffffff',waterText:'#6fb4ff'}};
 // 4.65.0: Neon (artes do Azure Drive 3D): cidade azul-escura em blocos, ruas apagadas com borda ciano fraca, céu roxo no horizonte
-const NEON={bg:'#070c22',land:'#0b1230',grass:'#0c1a33',wood:'#0b1830',sand:'#141a38',water:'#081a4a',waterLine:'#1f6fe0',school:'#0d1434',hosp:'#0d1434',
+// 4.66.0: quadras em azul e verde-azulado, água mais clara para o brilho da margem aparecer
+const NEON={bg:'#081030',land:'#0d1a40',grass:'#0b3036',wood:'#0a282d',sand:'#141c3c',water:'#0b2d6e',waterLine:'#4aa8ff',school:'#0d1434',hosp:'#0d1434',
   bld:'#161e44',bldTop:'#222c60',bldLine:'#3a4fa0',shadow:'rgba(0,0,0,.6)',rail:'#2a3570',path:'#1a2452',
   casing:'#1d5fd6',motor:'#1a2350',primary:'#1a2350',secondary:'#18204a',minor:'#151c42',mark:'#6fb8ff',text:'#8fb4ff',halo:'#050a1c',place:'#b9d4ff',waterText:'#4f8fff'};
 // Natal (neve, vias vermelhas e verdes) e Ano Novo (noite de festa, vias douradas)
@@ -69,6 +70,18 @@ function style(night,d3,neon){
   for(const [id,k,,w] of roads)layers.push(L(`borda-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':c.casing,'line-width':wid(w,z=>z<12?.6:z<15?1.6:3.5)}}));
   if(night&&!neon)for(const [id,k,cor,w] of roads.slice(2))layers.push(L(`brilho-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':cor,'line-opacity':.45,'line-blur':zw(10,4,16,14),'line-width':wid(w,z=>z<12?2:10)}}));
   for(const [id,k,cor,w] of roads)layers.push(L(`via-${id}`,'line','transportation',{filter:cls(...k),layout:ln,paint:{'line-color':cor,'line-width':zw(...w)}}));
+  if(neon){ // 4.66.0: cidade Neon detalhada: luz quente dos postes nas ruas, viadutos e avenidas com fluxo de faróis, margem da água brilhando e pontos de interesse acesos
+    const vias=['minor','tertiary','secondary','primary','trunk','motorway'],grandes=['motorway','trunk','primary'],ponte=['==',['get','brunnel'],'bridge'];
+    layers.push(L('neon-agua-brilho','line','water',{paint:{'line-color':'#3f8cff','line-opacity':.55,'line-width':zw(11,1.5,16,10,19,26),'line-blur':zw(11,1.5,16,8,19,20)}}),
+      L('neon-luz-ruas','line','transportation',{minzoom:13,filter:cls(...vias),layout:ln,paint:{'line-color':'#ffae45','line-opacity':.2,'line-width':zw(13,2,16,22,19,80),'line-blur':zw(13,2,16,16,19,56)}}),
+      L('neon-viaduto','line','transportation',{filter:['all',ponte,cls(...vias)],layout:ln,paint:{'line-color':'#39c6ff','line-opacity':.55,'line-width':zw(11,2,16,26,19,80),'line-blur':zw(11,2,16,14,19,40)}}),
+      L('neon-viaduto-borda','line','transportation',{minzoom:13,filter:['all',ponte,cls(...vias)],layout:ln,paint:{'line-color':'#bff0ff','line-opacity':.8,'line-gap-width':zw(13,4,16,16,19,50),'line-width':zw(13,.6,16,1.6,19,3)}}),
+      L('neon-fluxo-a','line','transportation',{minzoom:13,filter:cls(...grandes),paint:{'line-color':'#fff1cc','line-width':zw(13,1,16,3,19,9),'line-blur':zw(13,.5,16,1.2,19,3),'line-offset':zw(13,-1,16,-4,19,-14),'line-dasharray':[0,0,.6,3]}}),
+      L('neon-fluxo-b','line','transportation',{minzoom:13,filter:cls(...grandes),paint:{'line-color':'#ff3550','line-width':zw(13,1,16,3,19,9),'line-blur':zw(13,.5,16,1.2,19,3),'line-offset':zw(13,1,16,4,19,14),'line-dasharray':[0,0,.6,3]}}));
+    const poi=['<',['coalesce',['get','rank'],99],40],corPoi=['match',['get','class'],['restaurant','cafe','fast_food','bar','pub','ice_cream'],'#ff4fd8',['shop','grocery','clothing_store','convenience'],'#ffb347',['fuel'],'#2fffe0',['hospital','pharmacy'],'#ff5a6e',['school','college','university','library'],'#9a86ff','#38d6ff'];
+    layers.push(L('neon-poi-halo','circle','poi',{minzoom:14.5,filter:poi,paint:{'circle-color':corPoi,'circle-radius':zw(14.5,4,17,14,19,34),'circle-blur':1,'circle-opacity':.75,'circle-pitch-alignment':'map'}}),
+      L('neon-poi-miolo','circle','poi',{minzoom:14.5,filter:poi,paint:{'circle-color':'#ffffff','circle-radius':zw(14.5,1,17,3,19,7),'circle-opacity':.9,'circle-pitch-alignment':'map'}}));
+  }
   layers.push(L('faixa','line','transportation',{minzoom:16,filter:cls('motorway','trunk','primary','secondary'),paint:{'line-color':night?c.mark:c.casing,'line-opacity':.65,'line-width':1.4,'line-dasharray':[6,6]}}));
   const txt=(size,font='Noto Sans Regular')=>({'text-field':['coalesce',['get','name:pt'],['get','name']],'text-font':[font],'text-size':size});
   const tp=(cor,w=1.8)=>({'text-color':cor,'text-halo-color':c.halo,'text-halo-width':w});
@@ -84,7 +97,7 @@ function style(night,d3,neon){
     const primeiroNome=layers.findIndex(l=>l.type==='symbol');
     layers.splice(primeiroNome,0,L('predio3d','fill-extrusion','building',{minzoom:14,paint:{'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','render_height'],7],0,c.bld,18,c.bldTop,60,night?'#3a5496':'#fffaf0'],'fill-extrusion-height':alt,'fill-extrusion-base':['coalesce',['get','render_min_height'],0],'fill-extrusion-opacity':.93,'fill-extrusion-vertical-gradient':true}}));
     if(neon)layers[layers.findIndex(l=>l.id==='predio3d')].paint['fill-extrusion-color']=['interpolate',['linear'],['coalesce',['get','render_height'],7],0,'#141b40',18,'#1e2858',60,'#2b3a80'];
-    out.sky=neon?{'sky-color':'#070d2e','horizon-color':'#6a4f96','fog-color':'#121a44','sky-horizon-blend':.75,'horizon-fog-blend':.55,'fog-ground-blend':.6}:night?{'sky-color':'#050b22','horizon-color':'#3a2f7a','fog-color':'#0d1630','sky-horizon-blend':.6,'horizon-fog-blend':.6,'fog-ground-blend':.7}
+    out.sky=neon?{'sky-color':'#050a26','horizon-color':'#7a56a8','fog-color':'#1a2058','sky-horizon-blend':.8,'horizon-fog-blend':.7,'fog-ground-blend':.42}:night?{'sky-color':'#050b22','horizon-color':'#3a2f7a','fog-color':'#0d1630','sky-horizon-blend':.6,'horizon-fog-blend':.6,'fog-ground-blend':.7}
       :{'sky-color':'#5db8ff','horizon-color':'#dff2ff','fog-color':'#f2eee2','sky-horizon-blend':.6,'horizon-fog-blend':.5,'fog-ground-blend':.75};
   }
   if(f){const icones=f==='natal'?['festa-arvore','festa-presente','festa-boneco']:['festa-fogos','festa-taca','festa-balao'];

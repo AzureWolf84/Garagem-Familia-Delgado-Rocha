@@ -1,6 +1,8 @@
 // Clima de festa por data do aparelho: Natal (24 a 26/12) e Ano Novo (31/12 a 02/01). Só visual e música; nenhum dado muda.
 (()=>{'use strict';
-const qual=(d=new Date())=>{const m=d.getMonth()+1,x=d.getDate();return m===12&&x>=24&&x<=26?'natal':(m===12&&x===31)||(m===1&&x<=2)?'anonovo':null};
+// 4.66.0: datas no horário de Brasília. Natal de 24 a 27/12 e Ano Novo de 31/12 a 02/01, até 23h59 do último dia; depois volta ao normal, todo ano
+const diaBR=d=>{try{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',month:'numeric',day:'numeric'}).formatToParts(d);return [+p.find(x=>x.type==='month').value,+p.find(x=>x.type==='day').value]}catch{return [d.getMonth()+1,d.getDate()]}};
+const qual=(d=new Date())=>{const [m,x]=diaBR(d);return m===12&&x>=24&&x<=27?'natal':(m===12&&x===31)||(m===1&&x<=2)?'anonovo':null};
 const auge=(d=new Date())=>d.getMonth()===0&&d.getDate()===1;
 const ano=(d=new Date())=>d.getMonth()===11?d.getFullYear()+1:d.getFullYear();
 const frase=(d=new Date())=>qual(d)==='natal'?'Feliz Natal!':qual(d)==='anonovo'?(d.getMonth()===11?`Vem aí ${ano(d)}!`:`Feliz ${ano(d)}!`):'';
