@@ -43,12 +43,12 @@ function camera(c){
 }
 function alterna3d(b){
   const RP=S.RP;
-  if(S.v3){S.v3.stop();S.v3=null;S.base?.pause?.(false);RP.el.querySelector('.rp-mapbox').removeAttribute('data-view')}
+  if(S.v3){S.v3.stop();S.v3=null;RP.em3d=false;S.base?.pause?.(false);RP.el.querySelector('.rp-mapbox').removeAttribute('data-view')}
   else if(window.GF3D&&window.maplibregl&&window.GFMap.temGL()){
-    S.v3=window.GF3D.start(window.L,RP.map,{host:RP.el.querySelector('.rp-map'),night:S.deps.noite(),
+    S.v3=window.GF3D.start(window.L,RP.map,{host:RP.el.querySelector('.rp-map'),night:S.deps.noite(),fps:60,
       state:()=>({pos:S.eu?[S.eu.lat,S.eu.lon]:null,follow:S.cam==='seguir',geral:S.cam==='geral',head:S.eu?.head||0,speed:S.eu?.kmh||0,cam:CAMS3D[S.cam3],tex:true,fps:false,sinaisVer:0,sinais:()=>[],parado:!RP.playing,girado:false}),
       onLivre:()=>camera('livre'),onVolta:()=>camera('seguir'),
-      onReady:()=>{if(!S)return;RP.el.querySelector('.rp-mapbox').dataset.view='3d';S.base?.pause?.(true)},
+      onReady:()=>{if(!S)return;RP.el.querySelector('.rp-mapbox').dataset.view='3d';RP.em3d=true;S.base?.pause?.(true)},
       onFail:()=>{if(S){S.v3=null;S.deps.notify('A vista 3D não abriu neste aparelho.')}}});
   }else{S.deps.notify('Este aparelho não abre a vista 3D.');return}
   b.setAttribute('aria-pressed',String(!!S.v3));RP.el.querySelector('[data-rpx="cam3"]').hidden=!S.v3;
@@ -63,8 +63,8 @@ function quadro(RP,eu,carro){
   const m=S.log.reduce((s,e)=>e[1]==='m'&&e[0]<=t?s+e[2]:s,0);S.moedas.hidden=!S.log.length;S.moedas.textContent=`🪙 ${m}`;
   if(S.musica){if(RP.playing&&S.musica.paused&&t<RP.total)S.musica.play().catch(()=>{});else if(!RP.playing&&!S.musica.paused&&t>=RP.total)S.musica.pause()}
   if(S.cam==='seguir'&&!S.v3&&RP.playing){const p=RP.map.latLngToContainerPoint([eu.lat,eu.lon]),z=RP.map.getSize();if(Math.abs(p.x-z.x/2)>z.x*.15||Math.abs(p.y-z.y/2)>z.y*.15)RP.map.panTo([eu.lat,eu.lon],{animate:false})}
-  else if(S.v3&&S.cam==='seguir')RP.map.panTo([eu.lat,eu.lon],{animate:false});
+  else if(S.v3&&S.cam==='seguir'&&Date.now()-(S.panEm||0)>1000){S.panEm=Date.now();RP.map.panTo([eu.lat,eu.lon],{animate:false})} // 4.64.0: a câmera 3D segue o carro sozinha; mexer no mapa plano a cada quadro derrubava os quadros
 }
-function fechar(){if(!S)return;S.musica?.pause();S.voz?.pause();try{S.v3?.stop();S.ctx?.close()}catch(e){}S=null}
+function fechar(){if(!S)return;S.RP.em3d=false;S.musica?.pause();S.voz?.pause();try{S.v3?.stop();S.ctx?.close()}catch(e){}S=null}
 return {montar,quadro,fechar};
 })();

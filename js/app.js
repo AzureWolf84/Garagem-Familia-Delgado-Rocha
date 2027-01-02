@@ -2430,9 +2430,13 @@ function rpDraw(){
   for(const c of RP.cars){const s=ghostState(c.tr,t);c.mk.setLatLng([s.lat,s.lon]);if(s.head!==null)c.d.querySelector('.gh-car').style.transform=`rotate(${s.head}deg)`;c.d.classList.toggle('done',!c.main&&!!s.end);window.GFCars.boost(c.d,s.kmh,c.boost);carFx(c.fx||(c.fx={}),c.d,s.kmh,t);if(c.main)me=s}
   if(!me)return;
   window.GFReplay?.quadro(RP,me,RP.cars[RP.cars.length-1].d);
-  const k=me.end?tr.length:me.i,pts=tr.slice(0,k).map(p=>[p[0],p[1]]);pts.push([me.lat,me.lon]);
-  const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}
-  RP.done.setLatLngs(pts);RP.over.setLatLngs(over);
+  const k=me.end?tr.length:me.i;
+  // SAFE-4.64.0: no 3D, a linha percorrida só muda ao passar por um ponto da trilha (refazer a linha a cada quadro derrubava os quadros do 3D)
+  if(!RP.em3d||RP.doneK!==k||RP.done3d!==RP.em3d){
+    RP.doneK=k;RP.done3d=!!RP.em3d;const pts=tr.slice(0,k).map(p=>[p[0],p[1]]);if(!RP.em3d||pts.length<2)pts.push([me.lat,me.lon]);
+    const over=[];for(let i=1,open=false;i<pts.length;i++){const bad=!!tr[Math.min(i,tr.length-1)][4];if(bad){if(!open)over.push([pts[i-1]]);over[over.length-1].push(pts[i])}open=bad}
+    RP.done.setLatLngs(pts);RP.over.setLatLngs(over);
+  }
   const kmh=Math.round(me.kmh),bad=!me.end&&!!tr[Math.min(me.i,tr.length-1)][4],sp=RP.el.querySelector('.rp-speed');
   sp.textContent=`${kmh} km/h${me.lim?` · limite ${me.lim}`:''}${bad?' · ⚠ acima':''}`;sp.classList.toggle('bad',bad);
   RP.el.querySelector('.rp-time').textContent=`${rpClock(t)} / ${rpClock(RP.total)}`;
@@ -3723,14 +3727,21 @@ function wakeOff(){try{if(ta.wake)ta.wake.release()}catch(e){}ta.wake=null}
 function taActualLandscape(){return matchMedia('(orientation: landscape)').matches}
 function applyTaOrientation(){
   const st=$('#taStage');if(!st)return;
-  const want=ta.orient,land=want==='landscape';
+  const want=ta.orient,land=want==='landscape',open=!$('#timeAttack').hidden;
   const coarse=matchMedia('(pointer: coarse)').matches;
-  const mismatch=ta.state!=='finished'&&!ta.locked&&coarse&&(land!==taActualLandscape());
+  // SAFE-4.64.0: a trava do sistema pode se perder (saída da tela cheia); aí o app gira o desenho e tenta travar de novo, e os botões não encolhem
+  if(open&&ta.locked&&coarse&&land!==taActualLandscape()&&Date.now()-(ta.lockAt||0)>900){ta.locked=false;taRelock()}
+  const mismatch=open&&ta.state!=='finished'&&!ta.locked&&coarse&&(land!==taActualLandscape());
   st.classList.toggle('ta-land',land);
   st.classList.toggle('ta-rot-cw',mismatch&&land);
   st.classList.toggle('ta-rot-ccw',mismatch&&!land);
   const b=$('#taRotate');if(b){b.hidden=true;b.setAttribute('aria-label',land?'Mudar para vertical':'Mudar para horizontal');b.querySelector('span').textContent=land?'Vertical':'Horizontal'}
   taMapLayout();
+}
+async function taRelock(){ // sem toque (o app instalado costuma aceitar); se não der, fica o desenho girado até o próximo toque
+  const so=screen.orientation;if(!so||typeof so.lock!=='function'||$('#timeAttack').hidden)return;
+  try{await so.lock(ta.orient);ta.locked=true;ta.lockAt=Date.now()}catch(e){ta.locked=false}
+  applyTaOrientation();
 }
 async function setTaOrientation(mode){
   ta.orient=mode;try{localStorage.setItem(TA_ORIENT_KEY,mode)}catch(e){}
@@ -3740,6 +3751,7 @@ async function setTaOrientation(mode){
     try{await so.lock(mode);ta.locked=true}catch(e){
       try{await taFullscreen();await so.lock(mode);ta.locked=true}catch(e2){ta.locked=false}
     }
+    if(ta.locked)ta.lockAt=Date.now();
   }
   applyTaOrientation();
   // se a trava foi aceita mas a tela não girou (alguns aparelhos), o app gira o desenho
@@ -3779,7 +3791,7 @@ function setTaState(s){
 function openTimeAttack(){
   if(!activeVehicles().length){notify('Cadastre um veículo antes de usar o cronômetro de trajeto.');return}
   taFullscreen();
-  if(ta.state==='finished'&&ta.pending){showTa();return}
+  if(ta.state==='finished'&&ta.pending){showTa();setTaOrientation(ta.orient);return}
   ta.orient='landscape';
   // 3.8.0: as chaves lembram a última escolha; o mapa ligado traz junto o limite da via
   ta.useMap=prefOn('garagemTaMap',false);ta.limitOnline=prefOn('garagemTaLimit',ta.useMap);ta.ghostsOn=false;ta.trafficOn=false;
@@ -3789,7 +3801,7 @@ function openTimeAttack(){
   viradaAno();buildGauge();taOptionsUi();loadVoices();radarLoad();sfxLoad();
   try{ta.gaugeMini=localStorage.getItem('garagemTaGaugeMini')==='1'}catch(e){ta.gaugeMini=false}
   $('#timeAttack').dataset.gauge=ta.gaugeMini?'mini':'full';
-  setTaState('idle');showTa();restoreMusicChoice();musicUi();renderGhostInfo();
+  setTaState('idle');showTa();setTaOrientation(ta.orient);restoreMusicChoice();musicUi();renderGhostInfo(); // SAFE-4.64.0: trava já ao abrir, dentro do toque (a largada é automática, sem toque)
   if(ta.useMap)taMapOn();
   themePlay('menu');
   autoPacks();
@@ -3842,7 +3854,7 @@ function stopTa(fim){
   ta.pending.bruscos=Math.max(ta.bruscos||0,(ta.pending.suave&&ta.pending.suave.eventos)||0);ta.boss=false;ta.bossRota=null;
 
 
-  releaseTaOrientation();setTaState('finished');applyTaOrientation();
+  setTaState('finished');applyTaOrientation(); // SAFE-4.64.0: a tela não gira na chegada; volta ao normal só ao fechar o cronômetro
   taMapFit(ta.pending.track);
   openTaSaveForm();
 }
@@ -4052,7 +4064,10 @@ function installTimeAttack(){
   $('#taPlate').addEventListener('click',()=>{if(MU.cur)openMusic()}); // com música tocando, a placa abre as fontes
   $('#taClose').addEventListener('click',()=>{if(ta.state==='running'){abortTa();return}if(ta.state==='finished'&&ta.pending){discardTa();return}setTaState('idle');hideTa()});
   $('#taRotate').addEventListener('click',()=>setTaOrientation(ta.orient==='landscape'?'portrait':'landscape'));
-  matchMedia('(orientation: landscape)').addEventListener('change',applyTaOrientation);
+  matchMedia('(orientation: landscape)').addEventListener('change',()=>{applyTaOrientation();setTimeout(applyTaOrientation,1000)});
+  document.addEventListener('fullscreenchange',()=>{if(!$('#timeAttack').hidden)setTimeout(()=>{applyTaOrientation();if(!document.fullscreenElement)taRelock()},300)});
+  $('#timeAttack').addEventListener('pointerdown',()=>{const st=$('#taStage');if(st&&(st.classList.contains('ta-rot-cw')||st.classList.contains('ta-rot-ccw')))setTaOrientation(ta.orient)},true);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!$('#timeAttack').hidden)taRelock()});
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&ta.state==='running'){wakeOn();updateTaView()}});
   window.addEventListener('beforeunload',e=>{if(ta.state==='running'||ta.pending){e.preventDefault();e.returnValue=''}});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#timeAttack').hidden&&!$('#modalBack').classList.contains('open')&&!$('#confirmBack').classList.contains('open')&&ta.state==='idle'){hideTa()}});
@@ -5075,7 +5090,7 @@ window.cgToggleTheme=function(){
 await hydrateBlobs();requestPersistentStorage();wire();installExtensions();installV14Events();installBackgroundOptions();installV16Events();installV18Events();installGuideEvents();installSettingsEvents();installDecimalInputs();installUiEvents();installConfirmEvents();installTripEvents();installMergeEvents();installSearchEvents();installV17Events();installTabSync();installSheets();installTableLabels();installMoreMenus();installTimeAttack();
 viradaAno();document.addEventListener('visibilitychange',()=>{if(!document.hidden)viradaAno()});
   if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(e=>{window.__swErr=String((e&&e.message)||e)});if(window.GFGaragem)window.GFGaragem.ligar({get data(){return data},$,esc,uid,money,fmtDate,today,isoDate,ymOf,recurringDue,vehicleById,vehicleName,activeVehicle,activeVehicles,persist,notify,openModal,closeModal,askConfirm,refreshAll,download,fuelMetrics,setPage,openDocumentForm,openRecordForm,openTimeAttack,PAGE_RENDER});
-  if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,carSvg,prefCar,emLigacao:()=>!!CALL.quiet});
+  if(window.GFJogo)window.GFJogo.ligar({get data(){return data},ta,$,esc,persist,notify,refreshAll,today,isoDate,shop,shopCredit,barrado,isClean,haversine,PAGE_RENDER,carSvg,prefCar,emLigacao:()=>!!CALL.quiet,temaPara:()=>themeStop()});
   if(window.GFViagem)window.GFViagem.ligar({ta,NAV,$,esc,notify,barrado,say,VOICES,VO,navSet,rtGraph,rtRota,rtTrechos,rtNaRua,rtKm,rtM,rtList,addrFind,myPosition,routeRuns,routeSummary,fmtDur,PAGE_RENDER,emLigacao:()=>!!CALL.quiet});
   if(window.GFChaves)chUi=window.GFChaves.ligar({$,ta,CARS,esc,notas:coNotas,espera:()=>Math.max(0,perfectAte-Date.now())});
   if(window.GFShow)window.GFShow.ligar({visivel,temSelo,openFines,SEC,chaves:()=>{const c=shop().ch;return {total:chTotal(c),camp:c.c.length,mapa:c.m,corrida:chCorrida(c),viagem:c.v,rota:c.r}},get data(){return data},ta,$,esc,notify,CARS,EXO,KART,CAR_COLORS,carColor,carSvg,PRECO,REVENDA,carLivre,shopBuy,shop,prefCar,money,isoDate,ymOf,download,PAGE_RENDER,
