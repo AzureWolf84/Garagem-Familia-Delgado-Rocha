@@ -3,7 +3,12 @@
 (()=>{'use strict';
 const PITCH=62,ZOOM_EXTRA=1;
 // câmeras à escolha: inclinação, aproximação em relação ao zoom do mapa plano e quanto o carro desce na tela
-const CAMS={normal:{pitch:PITCH,z:0,top:.42},atras:{pitch:74,z:2.4,top:.5},pista:{pitch:79,z:3.4,top:.44},alta:{pitch:34,z:-.6,top:.2}};
+const CAMS={normal:{pitch:PITCH,z:0,top:.42},atras:{pitch:74,z:2.4,top:.5},pista:{pitch:79,z:3.4,top:.44},alta:{pitch:34,z:-.6,top:.2},
+  // 4.65.0: câmeras das artes do Azure Drive 3D
+  perseguicao:{pitch:81,z:2.9,top:.6}, // baixa, atrás do carro, olhando a avenida e o horizonte
+  navegacao:{pitch:66,z:1.9,top:.52}, // alta e próxima, em perspectiva entre os prédios
+  cima:{pitch:40,z:2.8,top:.38}, // de cima, inclinada, logo atrás do carro
+  aerea:{pitch:56,z:-1.8,top:.3}}; // visão aérea ampla da cidade com a rota
 // gestos do próprio mapa: arrastar, pinça (aproxima e gira) e dois dedos para inclinar
 // --- texturas (4.14.0): fotos em tex/ (geradas no Figma); a versão da noite é escurecida aqui, com algumas janelas acesas
 const FOTOS={},NOMES_TX=['casas','fachada','vidro','asfalto']; // a ordem das três primeiras é a da altura do prédio
@@ -169,6 +174,7 @@ function ajustePr(media,pr,teto,nivel,hd,bons){
   return {pr,nivel,bons:0};
 }
 // céu acima do horizonte (aparece nas câmeras baixas)
+const ceuNeon='linear-gradient(#060b26,#111a48 30%,#3a3577 52%,#6a4f96 62%)';
 const ceu=n=>n?'linear-gradient(#030816,#0d1b3d 35%,#27406e 55%)':'linear-gradient(#5aa9ee,#a9d6fb 30%,#e4f2ff 55%)';
 const GESTOS=['dragPan','touchZoomRotate','touchPitch'],NUNCA=['dragRotate','scrollZoom','boxZoom','keyboard','doubleClickZoom'];
 // Volume dos carros: a mesma imagem empilhada em alturas diferentes (mais escura embaixo, a original no teto) vira um corpo com altura.
@@ -422,18 +428,18 @@ function postesDe(features,c,raio){
   return out;
 }
 const quadrado=(p,m,h,b,cor)=>{const dx=m/2/mLon(p.lat),dy=m/2/M_LAT;return {type:'Feature',properties:{h,b,cor},geometry:{type:'Polygon',coordinates:[[[p.lon-dx,p.lat-dy],[p.lon+dx,p.lat-dy],[p.lon+dx,p.lat+dy],[p.lon-dx,p.lat+dy],[p.lon-dx,p.lat-dy]]]}}};
-function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
+function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps,neon,painel}){
   // 4.64.0: o replay pede 60 quadros (carro andando liso); a corrida ao vivo continua a 30 por causa do aquecimento
   const quadro=1000/(fps===60?60:30),continuo=fps===60,escala=quadro/(1000/60);
   let postes=[],postesEm=null,lastPostes=0;
-  const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d';el.style.background=ceu(!!night);host.after(el);
+  const ml=window.maplibregl,el=document.createElement('div');el.className='ta-3d'+(neon?' neon':'');el.style.background=neon?ceuNeon:ceu(!!night);host.after(el);if(neon)night=true; // Neon: sempre noite, faróis e lanternas acesos
   ml.setWorkerUrl('js/vendor/maplibre-gl-csp-worker.js');
   let subiuEm=-1e9,firme=false,pr=PR0(),soma=0,quadros=0,desenhos=0,medeEm=0,bons=0,movendo=false,oclusaoEm=0,fxEm=0,fxSujo=true,medidor=null,lastCarros=0,proximo=0,ampl=1;
   let ready=false,dead=false,erros=0,raf=0,last=0,lastShapes=0,sig='',noite=!!night,cam=null,bearing=0;
   const marks=new Map();
   const c0=lmap.getCenter();
   let m;
-  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,centerClampedToGround:false,fadeDuration:0,pixelRatio:PR0()})}
+  try{m=new ml.Map({container:el,style:window.GFMap.style(noite,true,neon),center:[c0.lng,c0.lat],zoom:lmap.getZoom()+ZOOM_EXTRA-1,pitch:PITCH,maxPitch:82,interactive:true,attributionControl:false,centerClampedToGround:false,fadeDuration:0,pixelRatio:PR0()})}
   catch(e){el.remove();onFail();return null}
   // toque livre (4.12.0): só com o carro parado. Enquanto há dedo na tela a câmera não mexe, senão ela interromperia o gesto
   let euEm=null;
@@ -466,7 +472,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
     semPostes();
   }
   const predioIds=()=>['predio3d',...[...blocos.keys()].map(k=>'p'+k)].filter(id=>m.getLayer(id));
-  function vidro(){const c=state().cam,b=c==='atras'||c==='pista'?c:'';if(b===baixa)return;baixa=b;semPostes()}
+  function vidro(){const c=state().cam,b=c==='atras'||c==='pista'?c:c==='perseguicao'?'atras':'';if(b===baixa)return;baixa=b;semPostes()}
   function semPostes(){if(m.getLayer('poste'))m.setLayoutProperty('poste','visibility',baixa==='pista'||hdOn?'none':'visible')}
   // devolve falso enquanto alguma foto ainda não chegou; quando chegar, veste de novo
   function imagens(){
@@ -492,8 +498,8 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
     if(m.getLayer('faixa'))m.setLayoutProperty('faixa','visibility',tex?'none':'visible');
     vesteHD();
   }
-  function veste(){const t=state().tex===true;if(t===tex)return;tex=t;texturas()}
-  const cor=()=>({'fill-extrusion-color':['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':1,'fill-extrusion-vertical-gradient':true});
+  function veste(){const t=!neon&&state().tex===true;if(t===tex)return;tex=t;texturas()} // Neon: blocos lisos, sem fotos nas fachadas
+  const cor=()=>({'fill-extrusion-color':neon?['interpolate',['linear'],['get','h'],3,'#141b40',10,'#19214b',25,'#1f295a',60,'#2b3a80']:['interpolate',['linear'],['get','h'],3,noite?'#182545':'#d9ccb8',10,noite?'#22335c':'#e8ddc9',25,noite?'#2c4274':'#f1e8da',60,noite?'#3a5496':'#fffaf0'],'fill-extrusion-height':['*',1.25,['get','h']],'fill-extrusion-opacity':1,'fill-extrusion-vertical-gradient':true});
   let formas=new Map(),volta=[],voltaEm=0; // contornos com altura, em graus
   const contorno=(r,h)=>{let x0=r[0][0],x1=x0,y0=r[0][1],y1=y0;for(const [x,y] of r){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}return {r,h,x0,x1,y0,y1}};
   // prédios perto da câmera, já em metros em torno do centro (refeito 2 vezes por segundo)
@@ -765,7 +771,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
   }
   const layers=()=>{ // traçados por cima do mapa 3D
     if(m.getSource('jogo'))return;
-    if(noite)criaPostes();
+    if(noite&&!neon)criaPostes(); // Neon: sem poças de luz amarela dos postes
     m.addSource('jogo',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     const cap={'line-cap':'round','line-join':'round'},g=['get','g'],larg=(v,min=1.5)=>['interpolate',['exponential',2],['zoom'],14,['max',min,['*',v,.16]],18,['*',v,1],21,['*',v,2.4]],line=(id,filter,paint,layout=cap)=>m.addLayer({id,type:'line',source:'jogo',filter,layout,paint});
     line('brilho',['==',g,'eg'],{'line-color':['get','c'],'line-width':larg(70,8),'line-blur':larg(30,4),'line-opacity':.75});
@@ -777,6 +783,13 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
     line('rota-borda',['==',g,'r'],{'line-color':'#fff','line-width':larg(62,9)});line('rota',['==',g,'r'],{'line-color':['get','c'],'line-width':larg(44,6)});
     line('tracejada',['==',g,'d'],{'line-color':['get','c'],'line-width':larg(['get','w']),'line-opacity':['get','o'],'line-dasharray':[1.6,1.2]},{'line-join':'round'});
     m.addLayer({id:'ponto',type:'circle',source:'jogo',filter:['==',g,'p'],paint:{'circle-color':['get','c'],'circle-radius':['get','w'],'circle-stroke-width':3,'circle-stroke-color':'#fff','circle-pitch-alignment':'map'}});
+    if(neon){ // rota como faixa ciano brilhante: halo largo desfocado por baixo e miolo claro
+      // azul neon das artes: brilho azul largo, faixa azul elétrica e um fio claro no meio
+      line('rota-halo',['==',g,'r'],{'line-color':'#1f6bff','line-width':larg(150,20),'line-blur':larg(75,12),'line-opacity':.6});m.moveLayer('rota-halo','rota-borda');
+      m.setPaintProperty('rota-borda','line-color','#1aa3ff');m.setPaintProperty('rota-borda','line-width',larg(70,10));m.setPaintProperty('rota-borda','line-blur',larg(14,3));
+      m.setPaintProperty('rota','line-color','#27d4ff');m.setPaintProperty('rota','line-width',larg(40,6));
+      line('rota-fio',['==',g,'r'],{'line-color':'#dff8ff','line-width':larg(9,1.5),'line-blur':larg(3,.5),'line-opacity':.9});
+    }
     sig='';
   };
   m.on('render',()=>desenhos++);
@@ -803,7 +816,7 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
     });
     const k=f.map(x=>{const c=x.geometry.coordinates,e=Array.isArray(c[0])?c[c.length-1]:c;return x.properties.g+x.properties.c+(x.properties.w||'')+c.length+':'+e[0]+','+e[1]}).join('|');
     temCura=f.some(x=>x.properties.g==='eg');
-    if(k!==sig&&m.getSource('jogo')){sig=k;if(cid){cid.cura(f.filter(x=>x.properties.g==='eg').map(x=>x.geometry.coordinates));cid.rota(f.filter(x=>x.properties.g==='r').map(x=>x.geometry.coordinates))}m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'&&x.properties.g!=='r'))}
+    if(k!==sig&&m.getSource('jogo')){sig=k;if(neon)neonPinos(f.filter(x=>x.properties.g==='r').map(x=>x.geometry.coordinates));if(cid){cid.cura(f.filter(x=>x.properties.g==='eg').map(x=>x.geometry.coordinates));cid.rota(f.filter(x=>x.properties.g==='r').map(x=>x.geometry.coordinates))}m.getSource('jogo').setData({type:'FeatureCollection',features:f});elev.trilha(f.filter(x=>x.geometry.type==='LineString'&&x.properties.g!=='d'&&x.properties.g!=='r'))}
   }
   // carrinhos, radares e brilhos: o próprio desenho muda de casa, e o app continua mexendo nele como antes
   function markers(now,detalhes){
@@ -845,8 +858,8 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
     const car=r.box.querySelector('.gh-car'),svg=car&&car.querySelector('svg'),img=svg&&svg.querySelector(':scope>image:not(.gc-fire)');
     r.moeda=r.box.querySelector('.coin');
     if(!img)return;const href=img.getAttribute('href'),sc=r.box.querySelector('.gh,.tf');
-    r.sc=sc;r.meu=!!sc&&sc.classList.contains('me');r.gc=null;
-    if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.id=href.match(/cars\/([rt]\d+)-(\d)/);r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.turn=null}
+    r.sc=sc;r.meu=!!sc&&sc.classList.contains('me');r.gc=null;if(r.vol)r.vol.classList.toggle('eu',r.meu);
+    if(r.href!==href){if(r.vol)r.vol.remove();r.href=href;r.id=href.match(/cars\/([rt]\d+)-(\d)/);r.vol=volume(r.box,href,+svg.getAttribute('width'),+svg.getAttribute('height'),!!r.box.querySelector('.tf'));r.vol.classList.toggle('eu',!!r.meu);r.turn=null}
     enfeita3d(r,svg,href);
     const turn=car.style.transform||'';r.alt=+svg.getAttribute('height');
     if(r.turn!==turn){r.turn=turn;r.graus=parseFloat((turn.match(/rotate\((-?[\d.]+)deg/)||[])[1]);r.esc=0}
@@ -949,10 +962,49 @@ function start(L,lmap,{host,night,state,onReady,onFail,onLivre,onVolta,fps}){
     if(movendo||andou||fxSujo||now-fxEm>66){fxEm=now;fxSujo=!!efeitos(now)}
     ritmo(now,dt);
     if(now-lastBlocos>700){lastBlocos=now;predios();arrumaRuas(now)}if(now-lastPostes>900){lastPostes=now;luzDasRuas()}
+    if(neon&&now-neonEm>250){neonEm=now;neonHud();neonPerto()}
+  }
+  // ---------- 4.65.0: Neon (artes do Azure Drive 3D) ----------
+  let neonEm=0,pinos=[];const hud=neon?document.createElement('div'):null;
+  if(hud){
+    const arco=(lado)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="nhg-${lado}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset=".55" stop-color="#2f8bff"/><stop offset="1" stop-color="#2fffe0"/></linearGradient></defs><circle class="nh-base" cx="50" cy="50" r="44"/><circle class="nh-valor" cx="50" cy="50" r="44" stroke="url(#nhg-${lado})"/><circle class="nh-brilho" cx="50" cy="50" r="44" stroke="url(#nhg-${lado})"/></svg>`;
+    hud.className='neon-hud';hud.setAttribute('aria-hidden','true');
+    hud.innerHTML=`<div class="nh-topo"><span class="nh-dist"><svg viewBox="0 0 24 24"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22z"/><circle cx="12" cy="9.5" r="2.6"/></svg><span></span></span><span class="nh-tempo"><svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M9.5 3h5"/></svg><span></span></span></div><div class="nh-bussola"><i class="nh-n">N</i></div><div class="nh-manobra" hidden><svg viewBox="0 0 48 48" class="nh-seta"></svg><div><b></b><small></small></div></div><div class="nh-arco esq">${arco('e')}<b class="nh-vel">0</b><small>km/h</small></div><div class="nh-arco dir">${arco('d')}<b class="nh-lim">--</b><small>limite</small></div>`;
+    el.appendChild(hud);
+  }
+  const C_ARCO=2*Math.PI*44,VISIVEL=.36;
+  function poeArco(q,frac,lado){ // arco de 36% do círculo, aberto para dentro da tela
+    const v=q.querySelector('.nh-valor'),b=q.querySelector('.nh-base'),g=q.querySelector('.nh-brilho'),tot=C_ARCO*VISIVEL,ini=lado==='e'?180-VISIVEL*180:-VISIVEL*180;
+    for(const c of [b,v,g])c.style.transform=`rotate(${ini}deg)`;
+    b.style.strokeDasharray=`${tot} ${C_ARCO}`;const f=Math.max(0,Math.min(1,frac));
+    const arcoV=`${(tot*f).toFixed(1)} ${C_ARCO}`;v.style.strokeDasharray=arcoV;g.style.strokeDasharray=arcoV;
+    if(lado==='d'){v.style.strokeDashoffset=g.style.strokeDashoffset=`${-(tot*(1-f)).toFixed(1)}`} // o da direita enche de baixo para cima
+  }
+  function neonHud(){
+    const s=state(),p=painel?painel():{},kmh=Number.isFinite(s.speed)?Math.round(s.speed):0,lim=p.lim||0;
+    hud.querySelector('.nh-vel').textContent=kmh;poeArco(hud.querySelector('.nh-arco.esq'),kmh/(lim?Math.max(lim*1.25,60):160),'e');
+    hud.querySelector('.nh-lim').textContent=lim||'--';poeArco(hud.querySelector('.nh-arco.dir'),lim?Math.min(1,kmh/lim):0,'d');
+    hud.classList.toggle('acima',!!lim&&kmh>lim);
+    hud.querySelector('.nh-bussola').style.transform=`rotate(${(-m.getBearing()).toFixed(1)}deg)`;
+    const di=hud.querySelector('.nh-dist'),te=hud.querySelector('.nh-tempo');di.hidden=!p.dist;te.hidden=!p.tempo;di.lastChild.textContent=p.dist||'';te.lastChild.textContent=p.tempo||'';
+    const mb=hud.querySelector('.nh-manobra');mb.hidden=!p.seta;
+    if(p.seta){const sv=mb.querySelector('svg');if(sv.dataset.k!==p.seta){sv.dataset.k=p.seta;sv.innerHTML=p.seta}mb.querySelector('b').textContent=p.falta||'';mb.querySelector('small').textContent=p.rua||''}
+  }
+  function neonPinos(linhas){ // marcadores ciano ao longo da rota, a cada 280 m
+    for(const q of pinos)q.mk.remove();pinos=[];
+    for(const l of linhas){let acum=0;for(let i=1;i<l.length&&pinos.length<80;i++){const [x0,y0]=l[i-1],[x1,y1]=l[i],d=Math.hypot((x1-x0)*mLon(y0),(y1-y0)*M_LAT);
+      let falta=280-acum;while(d>=falta&&pinos.length<80){const t=falta/d,ll=[x0+(x1-x0)*t,y0+(y1-y0)*t],e=document.createElement('div');e.className='neon-pino';e.innerHTML='<i>↑</i>';
+        pinos.push({ll,mk:new ml.Marker({element:e,anchor:'bottom',rotationAlignment:'viewport',pitchAlignment:'viewport'}).setLngLat(ll)});falta+=280}
+      acum=(acum+d)%280}}
+    neonPerto();
+  }
+  function neonPerto(){ // só os próximos (até 1,6 km do carro) ficam no mapa
+    const c=euEm||m.getCenter();
+    for(const q of pinos){const d=Math.hypot((q.ll[0]-c.lng)*mLon(c.lat),(q.ll[1]-c.lat)*M_LAT),ver=d<1600&&d>25;if(ver&&!q.on){q.mk.addTo(m);q.on=true}else if(!ver&&q.on){q.mk.remove();q.on=false}}
   }
   const ro=new ResizeObserver(()=>{if(!dead)m.resize()});ro.observe(el);
   const api={
-    setNight(n){n=!!n;if(n===noite||dead)return;noite=n;if(cid)cid.noite(n);el.style.background=ceu(n);m.setStyle(window.GFMap.style(n,true),{diff:false})},
+    setNight(n){n=!!n||!!neon;if(n===noite||dead)return;noite=n;if(cid)cid.noite(n);el.style.background=neon?ceuNeon:ceu(n);m.setStyle(window.GFMap.style(n,true,neon),{diff:false})},
     get ready(){return ready},map:m,carro:()=>euEm,
     arrasta(dx,dy,dz){livre=true;m.panBy([-dx,-dy],{duration:0});if(dz)m.setZoom(m.getZoom()+dz)},
     get cidade(){return cid},stop(){if(dead)return;dead=true;if(cid)cid.para();clearTimeout(slow);cancelAnimationFrame(raf);ro.disconnect();for(const e of ['touchend','touchcancel','mouseup'])window.removeEventListener(e,soltou,{capture:true});for(const [l,r] of marks)drop(l,r);try{m.remove()}catch(e){}el.remove()},

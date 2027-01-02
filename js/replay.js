@@ -2,7 +2,7 @@
 // efeitos comprados), com música, câmera à escolha (2D ou 3D) e velocidade até a viagem inteira em 3 minutos.
 window.GFReplay=(()=>{'use strict';
 const MUSICAS=[['','Sem música'],['audio/tema-menu.mp3','Tema do menu'],['audio/tema-menu-2.mp3','Tema do menu 2'],['audio/tema-noite-1.mp3','Noite 1'],['audio/tema-noite-2.mp3','Noite 2'],['audio/tema-madrugada.mp3','Madrugada'],['audio/tema-chefe.mp3','Chefe'],['audio/tema-natal-dia.mp3','Natal'],['audio/tema-anonovo-dia.mp3','Ano Novo']];
-const CAMS=[['seguir','🎥 Seguindo'],['geral','🗺️ Visão geral'],['livre','✋ Livre']],CAMS3D=['normal','atras','pista','alta'],NOMES3D={normal:'Normal',atras:'Atrás',pista:'Pista',alta:'Alta'};
+const CAMS=[['seguir','🎥 Seguindo'],['geral','🗺️ Visão geral'],['livre','✋ Livre']],CAMS3D=['normal','atras','pista','alta','perseguicao','navegacao','cima','aerea'],NOMES3D={normal:'Normal',atras:'Atrás',pista:'Pista',alta:'Alta',perseguicao:'Perseguição',navegacao:'Navegação',cima:'De cima',aerea:'Aérea'};
 let S=null;
 const nota=(f,t0,d,ctx)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=f;g.gain.setValueAtTime(.12,ctx.currentTime+t0);g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+t0+d);o.connect(g);g.connect(ctx.destination);o.start(ctx.currentTime+t0);o.stop(ctx.currentTime+t0+d)};
 function som(){try{const c=S.ctx||(S.ctx=new(window.AudioContext||window.webkitAudioContext)());c.resume();nota(988,0,.09,c);nota(1319,.08,.3,c)}catch(e){}}
@@ -45,7 +45,8 @@ function alterna3d(b){
   const RP=S.RP;
   if(S.v3){S.v3.stop();S.v3=null;RP.em3d=false;S.base?.pause?.(false);RP.el.querySelector('.rp-mapbox').removeAttribute('data-view')}
   else if(window.GF3D&&window.maplibregl&&window.GFMap.temGL()){
-    S.v3=window.GF3D.start(window.L,RP.map,{host:RP.el.querySelector('.rp-map'),night:S.deps.noite(),fps:60,
+    S.v3=window.GF3D.start(window.L,RP.map,{host:RP.el.querySelector('.rp-map'),night:S.deps.noite(),fps:60,neon:localStorage.getItem('garagemTaView')==='neon', // 4.65.0: com a vista Neon escolhida no cronômetro, o replay também abre em Neon
+      painel:()=>({lim:S?.eu?.lim||0,tempo:RP.el.querySelector('.rp-time')?.textContent.split(' / ')[0]||''}),
       state:()=>({pos:S.eu?[S.eu.lat,S.eu.lon]:null,follow:S.cam==='seguir',geral:S.cam==='geral',head:S.eu?.head||0,speed:S.eu?.kmh||0,cam:CAMS3D[S.cam3],tex:true,fps:false,sinaisVer:0,sinais:()=>[],parado:!RP.playing,girado:false}),
       onLivre:()=>camera('livre'),onVolta:()=>camera('seguir'),
       onReady:()=>{if(!S)return;RP.el.querySelector('.rp-mapbox').dataset.view='3d';RP.em3d=true;S.base?.pause?.(true)},

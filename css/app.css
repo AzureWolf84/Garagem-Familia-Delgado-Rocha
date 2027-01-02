@@ -1620,3 +1620,5 @@ path.nav-anda{animation:navAnda .9s linear infinite}@keyframes navAnda{to{stroke
 .gj-nova{position:absolute;top:4px;right:4px;padding:1px 6px;border-radius:999px;background:#ff3b30;color:#fff;font:800 10px/1.6 system-ui,sans-serif;font-style:normal}
 .gj-res .gj-res-ok{font-weight:700;color:#19c37d}
 .gj-grade .gj-item{padding:8px 6px}
+/* SAFE-4.65.0: vista Neon com o carro andando: só velocidade, limite e rota (bússola e tempo somem) */
+#timeAttack.movendo .neon-hud :is(.nh-bussola,.nh-tempo){display:none!important}

@@ -863,25 +863,38 @@ function camBtnBind(b){
   b.addEventListener('contextmenu',e=>e.preventDefault());
   b.addEventListener('click',()=>{if(!longo)cycleCam()});
 }
-const viewPref=()=>{try{return localStorage.getItem('garagemTaView')==='2d'?'2d':'3d'}catch(e){return '3d'}};
+const viewPref=()=>{try{const v=localStorage.getItem('garagemTaView');return v==='2d'||v==='neon'?v:'3d'}catch(e){return '3d'}}; // 4.65.0: 3D, Neon ou 2D
 function view3dOff(){
   const c=V3.ctl;V3.ctl=null;if(c)c.stop();
-  const root=$('#timeAttack');if(root)delete root.dataset.view;if(TA_MAP.base&&ta.map)TA_MAP.base.pause(false);view3dUi();
+  const root=$('#timeAttack');if(root){delete root.dataset.view;delete root.dataset.neon}if(TA_MAP.base&&ta.map)TA_MAP.base.pause(false);view3dUi();
 }
 function view3dApply(){
-  if(!ta.map||viewPref()!=='3d'||Date.now()<V3.retryAt||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(V3.ctl)view3dOff();else view3dUi();return}
-  if(V3.ctl){view3dUi();return}
-  V3.ctl=window.GF3D.start(window.L,ta.map,{host:$('#taMap'),night:nightNow(),
+  if(!ta.map||viewPref()==='2d'||Date.now()<V3.retryAt||!window.GF3D||!window.maplibregl||!window.GFMap.temGL()){if(V3.ctl)view3dOff();else view3dUi();return}
+  const neon=viewPref()==='neon';
+  if(V3.ctl&&V3.neon===neon){view3dUi();return}
+  if(V3.ctl)view3dOff(); // troca entre 3D e Neon: abre de novo com o outro desenho
+  V3.neon=neon;
+  V3.ctl=window.GF3D.start(window.L,ta.map,{host:$('#taMap'),night:nightNow(),neon,painel:neonPainel,
     state:()=>{const me=ta.mapMe&&ta.meEl&&!ta.meEl.hidden?ta.mapMe.getLatLng():null;return {pos:me?[me.lat,me.lng]:ta.mapCenter,follow:ta.follow&&!ta.overview,geral:ta.overview,head:ta.head,speed:ta.speed,cam:camPref(),tex:texPref(),fps:fpsPref(),sinaisVer:ROAD.sigVer,sinais:roadSigns,parado:!(Number.isFinite(ta.speed)&&ta.speed>=8),girado:$('#timeAttack').classList.contains('ta-map-rot')}},
     // toque no mapa 3D (só parado): a câmera fica onde você deixar até o alvo ser tocado ou o carro andar
     onLivre:()=>{setOverview(false,true);ta.follow=false;$('#taRecenter').hidden=false},
     onVolta:()=>{ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:false})},
-    onReady:()=>{$('#timeAttack').dataset.view='3d';if(TA_MAP.base)TA_MAP.base.pause(true);view3dUi()},
+    onReady:()=>{$('#timeAttack').dataset.view='3d';if(V3.neon)$('#timeAttack').dataset.neon='1';if(TA_MAP.base)TA_MAP.base.pause(true);view3dUi()},
     onFail:()=>{V3.ctl=null;V3.retryAt=Date.now()+60000;view3dUi();notify('A vista 3D ainda não abriu (internet lenta ou aparelho sem suporte): mapa plano por enquanto, vou tentar de novo.')}});
   view3dUi();
 }
-// câmeras do 3D: o botão alterna e a escolha fica guardada no aparelho
-const CAMERAS=[['normal','Normal'],['atras','Atrás'],['pista','Pista'],['alta','Alta']];
+// SAFE-4.65.0: painel da vista Neon (limite, distância e tempo que faltam, próxima curva). Sem rota, o relógio e os km do trajeto só aparecem parado
+function neonPainel(){
+  const lim=currentLimit()?.value||0,o={lim};
+  if(NAV.r&&NAV.state!=='arrived'){
+    o.dist=NAV.left>=1000?`${fmtKm(Math.round(NAV.left/100)/10)} km`:`${Math.round(NAV.left/10)*10} m`;
+    const kmh=ta.state==='running'&&ta.avgSpeed>10?ta.avgSpeed:35,min=Math.max(1,Math.round(NAV.left/1000/kmh*60));o.tempo=min>=60?`${Math.floor(min/60)} h ${min%60} min`:`${min} min`;
+    const px=navProxima();if(px&&window.GFNav){o.seta=window.GFNav.desenho(px.m);o.falta=px.dist>=1000?`${fmtKm(Math.round(px.dist/100)/10)} km`:`${Math.max(0,Math.round(px.dist/10)*10)} m`;o.rua=px.m.nome||window.GFNav.texto(px.m)||''}
+  }else if(ta.state!=='idle'&&!$('#timeAttack').classList.contains('movendo')){o.tempo=$('#taTime')?.textContent||'';const km=ta.gps&&ta.gps.meters?ta.gps.meters/1000:0;if(km)o.dist=`${fmtKm(Math.round(km*10)/10)} km`}
+  return o;
+}
+// câmeras do 3D: o botão alterna e a escolha fica guardada no aparelho (4.65.0: mais 4, das artes do Azure Drive 3D)
+const CAMERAS=[['normal','Normal'],['atras','Atrás'],['pista','Pista'],['alta','Alta'],['perseguicao','Perseguição'],['navegacao','Navegação'],['cima','De cima'],['aerea','Aérea']];
 const texPref=()=>{try{return localStorage.getItem('garagemTaTex')!=='0'}catch(e){return true}};
 function texUi(){const b=$('#taTexBtn');if(b){b.setAttribute('aria-pressed',String(texPref()));b.querySelector('span').textContent=texPref()?'Textura':'Liso'}}
 const camPref=()=>{try{const c=localStorage.getItem('garagemTaCam');return CAMERAS.some(x=>x[0]===c)?c:'normal'}catch(e){return 'normal'}};
@@ -889,10 +902,11 @@ function camUi(){const b=$('#taCamBtn');if(b)b.querySelector('span').textContent
 function cycleCam(){const i=CAMERAS.findIndex(x=>x[0]===camPref());setPref2('garagemTaCam',CAMERAS[(i+1)%CAMERAS.length][0]);camUi();setOverview(false);ta.follow=true;$('#taRecenter').hidden=true;if(ta.map&&ta.mapCenter)ta.map.setView(ta.mapCenter,Math.max(ta.map.getZoom(),16),{animate:false})}
 function view3dUi(){
   camUi();texUi();
-  const on=viewPref()==='3d'&&Date.now()>=V3.retryAt,b=$('#taViewBtn');if(b)b.querySelector('small').textContent=on?'3D':'2D';
-  const r=$('#ta3dBtn');if(r){r.textContent=on?'2D':'3D';r.setAttribute('aria-label',on?'Ver o mapa plano':'Ver em 3D');r.hidden=!ta.map}
+  const v=viewPref(),on=v!=='2d'&&Date.now()>=V3.retryAt,nome=on?(v==='neon'?'Neon':'3D'):'2D',prox=!on?'3D':v==='3d'?'Neon':'2D',b=$('#taViewBtn');if(b)b.querySelector('small').textContent=nome;
+  const r=$('#ta3dBtn');if(r){r.textContent=prox;r.setAttribute('aria-label',prox==='2D'?'Ver o mapa plano':prox==='Neon'?'Ver em Neon':'Ver em 3D');r.hidden=!ta.map}
 }
-function cycleView(){setPref2('garagemTaView',V3.ctl||viewPref()!=='3d'?(viewPref()==='3d'?'2d':'3d'):'3d');V3.retryAt=0;view3dApply()}
+// 3D → Neon → 2D → 3D
+function cycleView(){const v=viewPref(),falhou=v!=='2d'&&!V3.ctl&&Date.now()<V3.retryAt;setPref2('garagemTaView',falhou?v:v==='3d'?'neon':v==='neon'?'2d':'3d');V3.retryAt=0;view3dApply()}
 // dia e noite: automático pela posição do sol, ou fixo pela escolha. À noite o mapa escurece e os carros acendem os faróis
 const LIGHTS=[['auto','Auto'],['day','Dia'],['night','Noite']];
 const lightPref=()=>{let v;try{v=localStorage.getItem('garagemTaLight')}catch(e){}return LIGHTS.some(x=>x[0]===v)?v:'auto'};
